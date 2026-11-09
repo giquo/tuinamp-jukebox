@@ -1,0 +1,186 @@
+# TUInamp Jukebox — Feature List
+
+TUInamp Jukebox is inspired by both Winamp and Musicmatch Jukebox. It aims to bring a modern TUI look to playing local audio and streams from the terminal.
+
+- Built in **Rust** with **Ratatui** (+ crossterm), as a project to learn the language.
+- AI assisted, for production speed and for explanations during development.
+- Uses **Nerd Fonts** glyphs for buttons, with a plain Unicode/ASCII fallback when they're not available.
+- Keyboard-first (vim motions), with mouse support added on top.
+
+> Legend: `❓` = open question / decision pending. `(later)` = not MVP.
+
+See [`layout-mockup.md`](layout-mockup.md) for the ASCII layout.
+
+---
+
+## List of features
+
+### Music Player Panel
+Displays the track currently playing.
+
+#### Head unit
+- Show the current time of the playing track. Clicking it (or a key) cycles between **elapsed time** and **remaining time** (shown negative, e.g. `-02:47`).
+- Show the quality: bitrate in kbps (plus sample rate, e.g. `320 kbps · 44.1 kHz`; mark VBR).
+- Show a bar visualization (spectrum analyzer via FFT), plus other views if feasible (oscilloscope, VU meter).
+- Show the track name (scroll/marquee if too long, Winamp style).
+
+#### Control Buttons
+- **Previous track**, disabled if there isn't one.
+  - ❓ After ~3 s into a track, does Previous restart the current track (common behavior) or always jump back?
+  - ❓ In shuffle mode, does Previous follow the shuffle history?
+- **Play/Pause**, toggles icon and action depending on whether the track is playing or paused.
+- **Stop**. ❓ Resets position to 0; does Play afterwards restart the same track?
+- **Next track**, disabled if there isn't one.
+- **Position seek bar**.
+- **Volume bar**, with a clickable speaker button to mute/unmute.
+- **Shuffle** button.
+- **Repeat** button, cycles through: `repeat playlist` → `repeat single track` → `off`.
+
+#### Playback engine (later)
+- Gapless playback.
+- ReplayGain (track/album).
+- Crossfade.
+- **Equalizer** (10-band, Winamp style) with presets.
+
+---
+
+### Current Playlist Panel
+A panel with 3 tabs: **Playlist | Saved Playlists | Queue**.
+
+- *Playlist* plays a list of tracks and can be edited live.
+- *Queue* plays songs and removes each one from the list after playing (FIFO).
+
+❓ **Queue vs Playlist priority:** proposed: queued tracks play first; when the queue is empty, playback resumes the playlist where it left off (Winamp/foobar style).
+❓ Do shuffle/repeat apply to the queue, or only to the playlist? (Proposed: playlist only.)
+
+#### Playlist
+Holds the list of tracks being played. The user can save those tracks as a new playlist or overwrite a saved one.
+
+- Display the list of tracks to be played, highlighting the current one.
+- The current playlist is **always editable** (reorder, remove, add).
+- If it was loaded from a saved playlist, display its name. If it has been modified since loading, mark it dirty with `*` (e.g. `Discovery*`).
+- **Save** button: overwrites the saved playlist it came from. Disabled if it isn't a saved playlist or there are no changes.
+- **Save as** button: saves the tracks as a new playlist.
+- Clear playlist.
+- Info: total time and track count.
+
+#### Saved Playlists
+A list of saved playlists. When focusing a single element, show:
+- Load (replace current playlist) / append to current playlist.
+- Edit (rename).
+- Delete (with confirmation).
+- Total time and track count of this playlist.
+
+❓ Storage format: `.m3u8` (interoperable with other players) vs JSON/TOML (easier to extend). Proposed: `.m3u8`.
+
+#### Queue
+A FIFO of songs. Each queued track is removed after being played or skipped. It displays:
+- The upcoming queued tracks.
+- A **history** of tracks already played from this queue session, dimmed/greyed. The history is kept until the queue becomes empty, then it's cleared.
+- **Save as playlist** button: saves history + upcoming tracks as a new playlist.
+- Total time of the *upcoming* songs, which updates as songs are played or removed.
+
+❓ Is the queue (and its history) persisted on app restart?
+
+---
+
+### Main Panel
+Holds the following tabs: **Library | Radio | YouTube Music**.
+
+#### Music Library
+Displays the user's local music in 3 sub-panes (Musicmatch style):
+
+1. **Album Artist** (switchable to **Artist**)
+2. **Album**
+3. **Tracks**
+
+Each sub-pane lists its category, including an **All** entry.
+
+- Tracks with no Album Artist tag fall back to Artist. Compilations are grouped under "Various Artists".
+- ❓ Playing order for "All": proposed album artist → year → album → disc → track number.
+- ❓ Enter/double-click on a track: replace playlist, append to playlist, or queue? Proposed: Enter = play (replace playlist with the current selection), `a` = append, `q` = queue.
+- **Search / filter** (`/`, vim style) across artist/album/title.
+- Sorting options (name, year, date added).
+- Library management:
+  - Configurable music folders.
+  - Initial scan plus rescan (later: file watching for changes).
+  - Tag cache in SQLite so startup doesn't re-read every file.
+- Tag editing (later).
+
+#### Radio Station (later)
+- Play Icecast/Shoutcast HTTP streams.
+- Show "now playing" from the stream's ICY metadata.
+- Station discovery via the radio-browser.info API; save favorite stations.
+
+#### YouTube Music (later, optional)
+- No official API: would rely on yt-dlp or an unofficial client (like a port of `ytmusicapi`).
+- These break often and are in a terms-of-service gray area, so keep this as the last, optional feature.
+
+---
+
+### UI / UX
+- Album art display (`ratatui-image`: Kitty / Sixel / halfblocks fallback). (later)
+- Themes / color schemes, the TUI equivalent of Winamp skins.
+- Nerd Font glyphs with an ASCII fallback option.
+- Help overlay (`?`) listing keybindings.
+- Status bar: current mode, key hints, messages.
+- Mouse support: click buttons, seek/volume bars, select list items, scroll.
+  - Ratatui has no built-in click handling: store each widget's `Rect` and hit-test mouse events manually.
+
+### Vim motions
+- `j`/`k` move, `h`/`l` switch pane, `gg`/`G` top/bottom, `Ctrl-d`/`Ctrl-u` half page.
+- `/` search, `n`/`N` next/previous match.
+- `Tab` cycles panels, number keys switch tabs.
+- `Space` play/pause; `<`/`>` previous/next; `-`/`+` volume; `m` mute.
+- `dd` remove from playlist/queue, `p` paste (move tracks), `v` visual selection for multiple tracks.
+- Keybindings remappable via config.
+- ❓ Modes: just Normal + Search, or also Visual/Command (`:save name`, `:q`)?
+
+### System integration
+- **MPRIS** (`mpris-server` crate): media keys, desktop widgets, `playerctl`.
+- Desktop notification on track change (optional).
+- Last.fm / ListenBrainz scrobbling. (later)
+- Lyrics (`.lrc` files, synced). (later)
+
+### Config & state
+- Config file in TOML (`~/.config/tuinamp/config.toml`): music folders, theme, keybindings, glyph mode.
+- Restore last session: playlist, current track and position, volume, shuffle/repeat state.
+
+---
+
+## Technical notes
+
+### Audio backend (decide first)
+| Option | Pros | Cons |
+|---|---|---|
+| `rodio` + `symphonia` (pure Rust) | You learn the most; easy access to samples for the visualizer/EQ | Seeking, gapless, HTTP streaming are on you |
+| `libmpv` bindings | Every format, radio, YouTube (via yt-dlp), gapless and EQ almost free | Less learning; visualizer samples are harder to get |
+
+Proposed: hide the backend behind a `Player` trait so it can be swapped later.
+
+### Architecture
+- Audio runs on its own thread; the UI loop is separate.
+- Communication over channels: `Command`s go to the player (play, pause, seek…), `Event`s come back (position, track ended, error).
+- A single `App` state updated by messages (Elm-style), which keeps the borrow checker happy.
+
+### Crates to look at
+- `ratatui`, `crossterm`: UI and input.
+- `rodio`, `symphonia`, `cpal`: audio.
+- `rustfft`: visualizer.
+- `lofty`: tag/duration reading.
+- `rusqlite`: library cache.
+- `serde` + `toml`: config.
+- `mpris-server`: Linux media integration.
+- `ratatui-image`: album art.
+
+---
+
+## Roadmap
+1. Play a single local file: play/pause/stop/seek/volume, head unit with time + kbps.
+2. Playlist: next/previous, shuffle, repeat.
+3. Library: scan, 3-pane browser, SQLite cache.
+4. Queue + saved playlists.
+5. Vim motions, config file, MPRIS.
+6. Visualizer, EQ.
+7. Radio.
+8. YouTube Music.
