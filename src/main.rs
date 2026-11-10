@@ -868,7 +868,7 @@ const USAGE: &str = "\
 Usage: tuinamp [--theme NAME] [FOLDER...]   open the TUI, scanning FOLDERs (default: ~/Music)
        tuinamp scan [FOLDER...]             scan only, print a report, no TUI
 
-Themes: terminal, catppuccin-mocha, tokyo-night, nightfox, onedark (T cycles them)";
+Press T in the app to cycle themes.";
 
 /// `tuinamp scan`: run the scanner in the terminal, without the UI.
 /// Handy for testing and for timing the scan.
@@ -899,14 +899,16 @@ fn main() -> Result<()> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => {
-                println!("{USAGE}");
+                println!("{USAGE}\nThemes: {}", theme::names());
                 return Ok(());
             }
             "--theme" => {
                 let name = args.next().unwrap_or_default();
-                theme = theme::find(&name).ok_or_else(|| {
-                    color_eyre::eyre::eyre!("unknown theme {name:?}\n\n{USAGE}")
-                })?;
+                let Some(found) = theme::find(&name) else {
+                    eprintln!("Unknown theme {name:?}.\nAvailable: {}", theme::names());
+                    std::process::exit(2);
+                };
+                theme = found;
             }
             _ => roots.push(PathBuf::from(arg)),
         }
