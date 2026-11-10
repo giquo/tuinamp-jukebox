@@ -105,7 +105,29 @@ Each sub-pane lists its category, including an **All** entry.
   - Configurable music folders.
   - Initial scan plus rescan (later: file watching for changes).
   - Tag cache in SQLite so startup doesn't re-read every file.
-- Tag editing (later).
+- Tag editing: see [Tag editor](#tag-editor-later) below.
+
+#### Tag editor (later)
+The library shows tags exactly as they are in the files (no automatic merging of
+"ARTURO GIRALDO JR." and "Arturo Giraldo Jr."), so the user can spot inconsistencies
+and fix them here.
+
+- **Single-track dialog:** a form with title, artist, album artist, album, year, genre,
+  track number/total, disc number/total, compilation flag. Read-only info below it:
+  path, format, duration, bitrate, sample rate.
+- **Bulk editing:** edit several tracks at once. The selection comes from:
+  - an entry in the Artist or Album pane (all its tracks), or
+  - a visual selection (`v`) in the Tracks pane.
+  Fields with the same value on every selected track show that value; fields that differ
+  show `<multiple values>` and are left untouched unless the user types something.
+  Typical uses: fix the album artist or year of a whole album, mark an album as a compilation.
+- Bulk helpers (nice to have): auto-number tracks in the current order; fill tags from the
+  file name (`%track% - %title%`) and vice versa.
+- Before saving, show a summary ("Change album artist on 14 files?") and ask to confirm.
+- Writing uses `lofty` (it writes ID3v2, Vorbis comments, MP4 atoms...). After a save, update
+  the SQLite row straight away so the library refreshes without a rescan.
+- Files that can't be written (WMA, unreadable tags, read-only folders) are listed with the reason.
+- ❓ Keybinding: `e` = edit tags of the selection?
 
 #### Radio Station (later)
 - Play Icecast/Shoutcast HTTP streams.
@@ -120,7 +142,7 @@ Each sub-pane lists its category, including an **All** entry.
 
 ### UI / UX
 - Album art display (`ratatui-image`: Kitty / Sixel / halfblocks fallback). (later)
-- Themes / color schemes, the TUI equivalent of Winamp skins.
+- Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). Persisting the choice comes with the config file.
 - Nerd Font glyphs with an ASCII fallback option.
 - Help overlay (`?`) listing keybindings.
 - Status bar: current mode, key hints, messages.
@@ -128,7 +150,8 @@ Each sub-pane lists its category, including an **All** entry.
   - Ratatui has no built-in click handling: store each widget's `Rect` and hit-test mouse events manually.
 
 ### Vim motions
-- `j`/`k` move, `h`/`l` switch pane, `gg`/`G` top/bottom, `Ctrl-d`/`Ctrl-u` half page.
+- `j`/`k` move, `Ctrl-h/j/k/l` move focus between panels (Player, Playlist, Artist, Album, Tracks), `gg`/`G` top/bottom, `Ctrl-d`/`Ctrl-u` half page.
+- Search mode (`/`) recolors the library panel (thick border + search color) and the status badge, so it's obvious where keys go.
 - `/` search, `n`/`N` next/previous match.
 - `Tab` cycles panels, number keys switch tabs.
 - `Space` play/pause; `<`/`>` previous/next; `-`/`+` volume; `m` mute.
@@ -178,9 +201,10 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 ## Roadmap
 1. Play a single local file: play/pause/stop/seek/volume, head unit with time + kbps.
 2. Playlist: next/previous, shuffle, repeat.
-3. Library: scan, 3-pane browser, SQLite cache.
+3. Library: scan, 3-pane browser, SQLite cache. (done: scan, cache, browser, search, themes)
 4. Queue + saved playlists.
 5. Vim motions, config file, MPRIS.
-6. Visualizer, EQ.
-7. Radio.
-8. YouTube Music.
+6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5).
+7. Visualizer, EQ.
+8. Radio.
+9. YouTube Music.
