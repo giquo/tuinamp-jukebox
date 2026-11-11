@@ -8,6 +8,7 @@ mod columns;
 mod library;
 mod player;
 mod playlist;
+mod settings;
 mod spectrum;
 mod theme;
 
@@ -20,7 +21,7 @@ use std::{
 use color_eyre::Result;
 use library::{
     Library,
-    browse::{ArtistMode, Browser},
+    browse::{AlbumSort, ArtistMode, Browser},
     scan::{self, ScanEvent, ScanReport},
 };
 use player::Audio;
@@ -37,9 +38,23 @@ use ratatui::{
     },
 };
 use spectrum::Analyzer;
+use settings::Settings;
 use theme::{THEMES, Theme};
 
 // Nerd Font glyphs (Font Awesome set included in Nerd Fonts).
+// Panel and tab titles (Nerd Font, Material Design set).
+const TITLE_PLAYER: &str = "\u{f025} TUInamp Jukebox"; // fa-headphones
+const TITLE_PLAYLIST: &str = "\u{f0cb8} Playlist"; // md-playlist_music
+const TITLE_MANAGE: &str = "\u{f0900} Manage"; // md-playlist_edit
+const TITLE_QUEUE: &str = "\u{f0411} Queue"; // md-playlist_play
+const TITLE_LIBRARY: &str = "\u{f0ba9} Library"; // md-library_shelves
+const TITLE_RADIO: &str = "\u{f0439} Radio"; // md-radio
+const TITLE_YOUTUBE: &str = "\u{f05c3} Youtube"; // md-youtube
+const TITLE_ALBUM_ARTIST: &str = "\u{f0849} Album Artist"; // md-account_group
+const TITLE_ARTIST: &str = "\u{f0803} Artist"; // md-account_music
+const TITLE_ALBUM: &str = "\u{f0025} Album"; // md-album
+const TITLE_TRACKS: &str = "\u{f0387} Tracks"; // md-music_note
+
 const ICON_PREV: &str = "\u{f048}";
 const ICON_PLAY: &str = "\u{f04b}";
 const ICON_PAUSE: &str = "\u{f04c}";
@@ -69,7 +84,7 @@ enum Repeat {
 enum PlayFrom {
     /// The playlist.
     Playlist,
-    /// Started with Space in the library's Tracks pane. Holds a snapshot of
+    /// Started with Enter in the library's Tracks pane. Holds a snapshot of
     /// what's queued from there: the whole Tracks pane if the playlist was
     /// empty, or just that one track if it wasn't (afterwards the playlist
     /// takes over again). A snapshot, so browsing elsewhere doesn't change
@@ -111,6 +126,9 @@ struct App {
     saved_state: TableState,
     /// Index into `theme::THEMES`.
     theme: usize,
+    settings_path: PathBuf,
+    /// Settings as last written to disk, to tell when they need saving.
+    saved_settings: Settings,
 
     // ── library ──
     lib: Library,
@@ -123,6 +141,9 @@ struct App {
     track_col: usize,
     /// True while typing a search after `/`.
     searching: bool,
+    /// Keys typed so far of a multi-key command (`g…` go to, Space leader
+    /// commands), waiting for the rest.
+    pending: Option<String>,
     db_path: PathBuf,
     roots: Vec<PathBuf>,
     /// Messages from the background scanner, while a scan is running.
@@ -150,7 +171,12 @@ struct App {
 }
 
 impl App {
-    fn new(db_path: PathBuf, roots: Vec<PathBuf>, theme: usize) -> Self {
+    fn new(
+        db_path: PathBuf,
+        roots: Vec<PathBuf>,
+        settings: Settings,
+        settings_path: PathBuf,
+    ) -> Self {
         // Load the cached library from SQLite: instant, no files are opened.
         // Then rescan in the background to pick up changes since last time.
         let (db, tracks, mut status) = match library::db::open(&db_path) {
@@ -160,7 +186,7 @@ impl App {
             },
             Err(e) => (None, Vec::new(), format!("Library DB error: {e}")),
         };
-        let volume = 70;
+        let volume = settings.volume;
         let audio = match Audio::new() {
             Ok(a) => {
                 a.set_volume(volume);
@@ -173,31 +199,36 @@ impl App {
         };
         let lib = Library::new(tracks);
         let mut browser = Browser::new();
+        browser.mode = settings.artist_mode;
+        browser.album_sort = settings.album_sort;
         browser.rebuild(&lib);
         let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone()));
         Self {
             quit: false,
             confirm_quit: false,
             playing: false,
-            show_remaining: false,
+            show_remaining: settings.show_remaining,
             position: 0.0,
             playlist: Playlist::default(),
             volume,
             muted: false,
-            shuffle: false,
-            repeat: Repeat::Playlist,
+            shuffle: settings.shuffle,
+            repeat: settings.repeat,
             playlist_tab: 0,
             main_tab: 0,
             focus: Focus::Library(0),
             playlist_state: TableState::default(),
             saved_state: TableState::default().with_selected(Some(0)),
-            theme,
+            theme: settings.theme,
+            settings_path,
+            saved_settings: settings,
             lib,
             browser,
             pane_states: Default::default(),
             track_state: TableState::default(),
             track_col: 0,
             searching: false,
+            pending: None,
             db_path,
             roots,
             scan_rx,
@@ -219,6 +250,30 @@ impl App {
         &THEMES[self.theme]
     }
 
+    fn settings(&self) -> Settings {
+        Settings {
+            theme: self.theme,
+            album_sort: self.browser.album_sort,
+            artist_mode: self.browser.mode,
+            volume: self.volume,
+            shuffle: self.shuffle,
+            repeat: self.repeat,
+            show_remaining: self.show_remaining,
+        }
+    }
+
+    /// Write the settings file if anything in it changed since last time.
+    fn save_settings(&mut self) {
+        let now = self.settings();
+        if now == self.saved_settings {
+            return;
+        }
+        match now.save(&self.settings_path) {
+            Ok(()) => self.saved_settings = now,
+            Err(e) => self.status = format!("Couldn't save settings: {e}"),
+        }
+    }
+
     fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         let tick = Duration::from_millis(50);
         while !self.quit {
@@ -228,6 +283,7 @@ impl App {
                 if let Event::Key(key) = event::read()? {
                     if key.kind == KeyEventKind::Press {
                         self.on_key(key);
+                        self.save_settings();
                     }
                 }
             }
@@ -404,9 +460,9 @@ impl App {
         }
     }
 
-    /// Space in the Tracks pane. On the track that's loaded it's plain
+    /// Enter in the Tracks pane. On the track that's loaded it's plain
     /// pause/resume; on any other row it starts that track.
-    fn space_in_tracks(&mut self) {
+    fn enter_in_tracks(&mut self) {
         let b = &self.browser;
         let selected = b
             .tracks
@@ -529,7 +585,7 @@ impl App {
             (_, n) if skipped > 0 => format!("Added {n} tracks ({skipped} already there)"),
             (_, n) => format!("Added {n} tracks"),
         };
-        // Step to the next track, so pressing ⏎ repeatedly adds a run of
+        // Step to the next track, so pressing p repeatedly adds a run of
         // songs. Also when it was already there, so you never get stuck.
         if pane == 2 {
             self.browser.move_selection(&self.lib, 2, 1);
@@ -678,12 +734,46 @@ impl App {
         }
     }
 
+    /// Next key of a multi-key command. Anything unknown (or Esc) just
+    /// cancels the prefix.
+    fn on_prefixed_key(&mut self, mut seq: String, code: KeyCode) {
+        let KeyCode::Char(c) = code else { return };
+        seq.push(c);
+        match seq.as_str() {
+            // Space leader: sort albums by title / year.
+            " s" => self.pending = Some(seq),
+            " st" => self.browser.set_album_sort(&self.lib, AlbumSort::Title),
+            " sy" => self.browser.set_album_sort(&self.lib, AlbumSort::Year),
+            "gg" => self.scroll(isize::MIN / 2),
+            "gp" | "gm" | "gq" => {
+                self.focus = Focus::Playlist;
+                self.playlist_tab = match c {
+                    'p' => 0,
+                    'm' => 1,
+                    _ => 2,
+                };
+            }
+            "gr" | "gl" | "gt" => {
+                self.main_tab = 0;
+                self.focus = Focus::Library(match c {
+                    'r' => 0,
+                    'l' => 1,
+                    _ => 2,
+                });
+            }
+            _ => {}
+        }
+    }
+
     fn on_key(&mut self, key: KeyEvent) {
         if self.confirm_quit {
             return self.on_confirm_quit_key(key.code);
         }
         if self.searching {
             return self.on_search_key(key.code);
+        }
+        if let Some(prefix) = self.pending.take() {
+            return self.on_prefixed_key(prefix, key.code);
         }
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
@@ -710,14 +800,20 @@ impl App {
             }
             KeyCode::Char('u') => self.rescan(),
             KeyCode::Char('T') => self.cycle_theme(),
-            KeyCode::Char(' ') if self.focus == Focus::Library(2) => self.space_in_tracks(),
-            KeyCode::Char(' ') => self.toggle_play(),
-            KeyCode::Char('x') => self.stop(),
             KeyCode::Enter => match self.focus {
-                Focus::Library(pane) => self.add_to_playlist(pane),
+                Focus::Library(2) => self.enter_in_tracks(),
                 Focus::Playlist if self.playlist_tab == 0 => self.play_selected(),
-                _ => {}
+                _ => self.toggle_play(),
             },
+            KeyCode::Char('c') => self.toggle_play(),
+            KeyCode::Char('x') => self.stop(),
+            KeyCode::Char('p') => {
+                if let Focus::Library(pane) = self.focus {
+                    self.add_to_playlist(pane)
+                }
+            }
+            KeyCode::Char('g') => self.pending = Some("g".into()),
+            KeyCode::Char(' ') => self.pending = Some(" ".into()),
             KeyCode::Char('d') | KeyCode::Delete
                 if self.focus == Focus::Playlist && self.playlist_tab == 0 =>
             {
@@ -755,7 +851,7 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => self.scroll(-1),
             KeyCode::PageDown => self.scroll(20),
             KeyCode::PageUp => self.scroll(-20),
-            KeyCode::Char('g') | KeyCode::Home => self.scroll(isize::MIN / 2),
+            KeyCode::Home => self.scroll(isize::MIN / 2),
             KeyCode::Char('G') | KeyCode::End => self.scroll(isize::MAX / 2),
             // Side-scroll the track table's columns. `draw` clamps the
             // offset to what's actually worth scrolling to.
@@ -801,9 +897,18 @@ impl App {
 
     fn draw_player(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
-        let block = panel(t, " TUInamp Jukebox ", self.focus == Focus::Player);
+        let block = panel(t, "", self.focus == Focus::Player);
         let inner = block.inner(area);
         frame.render_widget(block, area);
+        let [title_bar, inner] =
+            Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+        bar(
+            frame,
+            title_bar,
+            tabs(t, &[TITLE_PLAYER], 0),
+            None,
+            Line::default(),
+        );
 
         let [head, track, seek, _, controls] = Layout::vertical([
             Constraint::Length(5),
@@ -880,7 +985,7 @@ impl App {
                 Span::from(e.title.as_str()).bold(),
                 Span::from(format!(" - {} - {}", e.artist, e.album)).fg(t.muted),
             ]),
-            None => Line::from("Nothing loaded: add tracks from the library with ⏎".fg(t.dim)),
+            None => Line::from("Nothing loaded: add tracks from the library with p".fg(t.dim)),
         };
         frame.render_widget(Paragraph::new(track_line), track);
 
@@ -945,27 +1050,62 @@ impl App {
         );
     }
 
+    /// Right side of the playlist's bottom row: what the current tab holds.
+    fn playlist_count(&self) -> String {
+        match self.playlist_tab {
+            0 => {
+                let total = (self.playlist.total_ms() / 1000) as u32;
+                format!("{} trk · {} ", self.playlist.len(), hmmss(total))
+            }
+            1 => format!("{} playlists ", SAVED.len()),
+            _ => {
+                // Everything after the current track is still to come.
+                let start = self.playlist.current.map_or(0, |c| c + 1);
+                let next = self.playlist.entries.get(start..).unwrap_or_default();
+                let ms: u64 = next.iter().map(|e| e.duration_ms as u64).sum();
+                format!("{} up next · {} ", next.len(), hmmss((ms / 1000) as u32))
+            }
+        }
+    }
+
     fn draw_playlist(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let focused = self.focus == Focus::Playlist;
-        let total = (self.playlist.total_ms() / 1000) as u32;
-        let block = panel(t, "", focused)
-            .title(tabs(t, &["Playlist", "Manage", "Queue"], self.playlist_tab))
-            .title_bottom(Line::from(" [Save] [Save as] ").left_aligned())
-            .title_bottom(Line::from(" Untitled* ".fg(t.accent)).centered())
-            .title_bottom(
-                Line::from(format!(" {} trk · {} ", self.playlist.len(), hmmss(total)))
-                    .right_aligned(),
-            );
+        let block = panel(t, "", focused);
         let inner = block.inner(area);
         frame.render_widget(block, area);
+        let [tab_bar, inner, status_bar] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(1),
+        ])
+        .areas(inner);
+        bar(
+            frame,
+            tab_bar,
+            tabs(t, &[TITLE_PLAYLIST, TITLE_MANAGE, TITLE_QUEUE], self.playlist_tab),
+            None,
+            Line::default(),
+        );
+        bar(
+            frame,
+            status_bar,
+            Line::from(vec![
+                Span::raw(" "),
+                Span::from(" Save ").bg(t.surface).fg(t.fg),
+                Span::raw(" "),
+                Span::from(" Save as ").bg(t.surface).fg(t.fg),
+            ]),
+            Some(Line::from("Untitled*".fg(t.accent).bold())),
+            Line::from(self.playlist_count().fg(t.dim)),
+        );
 
         match self.playlist_tab {
             0 if self.playlist.is_empty() => centered_message(
                 t,
                 frame,
                 inner,
-                "Empty. Press ⏎ on a track, album or artist in the library to add it.",
+                "Empty. Press p on a track, album or artist in the library to add it.",
             ),
             0 => {
                 // Wide enough for the biggest row number.
@@ -1091,11 +1231,18 @@ impl App {
             } else {
                 BorderType::Rounded
             })
-            .border_style(border)
-            .title(tabs(t, &["Library", "Radio", "Youtube"], self.main_tab))
-            .title(search.right_aligned());
+            .border_style(border);
         let inner = block.inner(area);
         frame.render_widget(block, area);
+        let [tab_bar, inner] =
+            Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+        bar(
+            frame,
+            tab_bar,
+            tabs(t, &[TITLE_LIBRARY, TITLE_RADIO, TITLE_YOUTUBE], self.main_tab),
+            None,
+            search,
+        );
 
         if self.main_tab != 0 {
             let msg = [
@@ -1108,9 +1255,9 @@ impl App {
         }
 
         let [artist_area, album_area, track_area] = Layout::horizontal([
-            Constraint::Percentage(22),
             Constraint::Percentage(25),
-            Constraint::Percentage(53),
+            Constraint::Percentage(25),
+            Constraint::Percentage(50),
         ])
         .areas(inner);
 
@@ -1119,16 +1266,24 @@ impl App {
 
         // Artist pane
         let artist_title = match b.mode {
-            ArtistMode::AlbumArtist => " Album Artist ",
-            ArtistMode::Artist => " Artist ",
+            ArtistMode::AlbumArtist => TITLE_ALBUM_ARTIST,
+            ArtistMode::Artist => TITLE_ARTIST,
         };
+        let artist_body = titled_pane(
+            t,
+            frame,
+            artist_area,
+            panel(t, "", focused(0)),
+            artist_title,
+            &position(b.sel[0], b.artists.len()),
+        );
         // Row 0 of both panes is "All", so the real entries start at 1.
         let sel = Some(b.sel[0]);
         let shown = visible_rows(
             self.pane_states[0].offset_mut(),
             sel,
             b.artists.len() + 1,
-            artist_area.height.saturating_sub(2) as usize,
+            artist_body.height as usize,
         );
         let items = shown.clone().map(|i| {
             let item = match i {
@@ -1138,20 +1293,27 @@ impl App {
             item.style(stripe(t, i))
         });
         let list = List::new(items)
-            .block(panel(t, artist_title, focused(0)))
             .highlight_symbol("▸ ")
             .highlight_style(selection(t, focused(0)));
         let mut state = ListState::default().with_selected(slice_state(sel, &shown));
-        frame.render_stateful_widget(list, artist_area, &mut state);
+        frame.render_stateful_widget(list, artist_body, &mut state);
 
         // Album pane: "Discovery  2001", plus the artist when showing All.
         let show_album_artist = b.sel[0] == 0;
+        let album_body = titled_pane(
+            t,
+            frame,
+            album_area,
+            panel(t, "", focused(1)),
+            TITLE_ALBUM,
+            &position(b.sel[1], b.albums.len()),
+        );
         let sel = Some(b.sel[1]);
         let shown = visible_rows(
             self.pane_states[1].offset_mut(),
             sel,
             b.albums.len() + 1,
-            album_area.height.saturating_sub(2) as usize,
+            album_body.height as usize,
         );
         let items = shown.clone().map(|i| {
             let item = if i == 0 {
@@ -1170,11 +1332,10 @@ impl App {
             item.style(stripe(t, i))
         });
         let list = List::new(items)
-            .block(panel(t, " Album ", focused(1)))
             .highlight_symbol("▸ ")
             .highlight_style(selection(t, focused(1)));
         let mut state = ListState::default().with_selected(slice_state(sel, &shown));
-        frame.render_stateful_widget(list, album_area, &mut state);
+        frame.render_stateful_widget(list, album_body, &mut state);
 
         // Track pane
         let total_ms: u64 = b
@@ -1182,13 +1343,31 @@ impl App {
             .iter()
             .map(|&i| self.lib.items[i].track.duration_ms as u64)
             .sum();
-        let block = panel(t, " Tracks ", focused(2)).title_bottom(
-            Line::from(format!(
-                " {} tracks · {} ",
-                b.tracks.len(),
-                hmmss((total_ms / 1000) as u32)
-            ))
-            .right_aligned(),
+        let track_body = titled_pane(
+            t,
+            frame,
+            track_area,
+            panel(t, "", focused(2)),
+            TITLE_TRACKS,
+            // Tracks has no "All" row, so row 0 is track 1.
+            &position((b.sel[2] + 1).min(b.tracks.len()), b.tracks.len()),
+        );
+        // Track count and total time on the last row inside the box.
+        let [track_body, footer] =
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(track_body);
+        bar(
+            frame,
+            footer,
+            Line::default(),
+            None,
+            Line::from(
+                format!(
+                    "{} tracks · {} ",
+                    b.tracks.len(),
+                    hmmss((total_ms / 1000) as u32)
+                )
+                .fg(t.dim),
+            ),
         );
         if b.tracks.is_empty() {
             let msg = if self.scan_rx.is_some() && self.lib.len() == 0 {
@@ -1198,13 +1377,10 @@ impl App {
             } else {
                 "No tracks found"
             };
-            let inner = block.inner(track_area);
-            frame.render_widget(block, track_area);
-            centered_message(t, frame, inner, msg);
+            centered_message(t, frame, track_body, msg);
             return;
         }
-        // Inner width = pane minus its two border cells.
-        let view = columns::view(track_area.width.saturating_sub(2), &mut self.track_col);
+        let view = columns::view(track_body.width, &mut self.track_col);
         let last = view.cols.len() - 1;
         let header = view.cols.iter().enumerate().map(|(n, c)| {
             // Arrows on the edges of the scrolling part hint at hidden columns.
@@ -1219,12 +1395,12 @@ impl App {
         });
         let loaded = self.loaded.as_ref();
         let sel = Some(b.sel[2]);
-        // Height minus two border rows and the header row.
+        // Body height minus the column header row.
         let shown = visible_rows(
             self.track_state.offset_mut(),
             sel,
             b.tracks.len(),
-            track_area.height.saturating_sub(3) as usize,
+            track_body.height.saturating_sub(1) as usize,
         );
         let rows = b.tracks[shown.clone()]
             .iter()
@@ -1242,23 +1418,46 @@ impl App {
             });
         let table = Table::new(rows, view.cols.iter().map(|c| c.constraint()))
             .header(Row::new(header).fg(t.dim).bold())
-            .block(block)
             .row_highlight_style(selection(t, focused(2)));
         let mut state = TableState::default().with_selected(slice_state(sel, &shown));
-        frame.render_stateful_widget(table, track_area, &mut state);
+        frame.render_stateful_widget(table, track_body, &mut state);
     }
 
     fn draw_status(&self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         // What Enter / d do depends on the focused panel, so say so.
         let context: &[(&str, &str)] = match self.focus {
-            Focus::Library(2) => &[("⏎", "add to playlist"), ("␣", "play from here")],
-            Focus::Library(_) => &[("⏎", "add to playlist")],
+            Focus::Library(2) => &[("p", "add to playlist"), ("⏎", "play from here")],
+            Focus::Library(_) => &[("p", "add to playlist")],
             Focus::Playlist if self.playlist_tab == 0 => &[("⏎", "play"), ("d", "remove")],
             Focus::Player => &[("hl", "seek")],
             _ => &[],
         };
-        let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if self.searching {
+        let pending = self.pending.as_deref();
+        let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if pending == Some(" ") {
+            (" SPACE ", t.search, &[("s", "sort albums…"), ("Esc", "cancel")])
+        } else if pending == Some(" s") {
+            (
+                " SORT ALBUMS ",
+                t.search,
+                &[("t", "title A–Z"), ("y", "year"), ("Esc", "cancel")],
+            )
+        } else if pending == Some("g") {
+            (
+                " GO TO ",
+                t.search,
+                &[
+                    ("p", "playlist"),
+                    ("m", "manage"),
+                    ("q", "queue"),
+                    ("r", "artist"),
+                    ("l", "album"),
+                    ("t", "tracks"),
+                    ("g", "top"),
+                    ("Esc", "cancel"),
+                ],
+            )
+        } else if self.searching {
             (
                 " SEARCH ",
                 t.search,
@@ -1282,7 +1481,8 @@ impl App {
                     ("jk", "move"),
                     ("hl", "columns"),
                     ("/", "search"),
-                    ("␣", "play/pause"),
+                    ("c", "play/pause"),
+                    ("g", "go to"),
                     ("<>", "prev/next"),
                     ("+-", "vol"),
                     ("s", "shuffle"),
@@ -1299,7 +1499,7 @@ impl App {
             Span::from(mode).bg(mode_color).fg(t.on_accent).bold(),
             Span::raw(" "),
         ];
-        let keys = if self.searching {
+        let keys = if self.searching || self.pending.is_some() {
             keys
         } else {
             &[context, keys].concat()
@@ -1388,6 +1588,38 @@ fn panel<'a>(t: &Theme, title: &'a str, focused: bool) -> Block<'a> {
         .title(title)
 }
 
+/// "X/Y" for a pane title: selected entry X of Y. In the artist and album
+/// panes row 0 is "All", so the real entries are 1..=Y and All shows as 0.
+fn position(x: usize, y: usize) -> String {
+    format!("{x}/{y}")
+}
+
+/// Draws a closed box with `title` in bold on its first inner row (and
+/// `right` dimmed on the same row's right edge) and a blank row under it,
+/// and returns the area left for the pane's content.
+fn titled_pane(
+    t: &Theme,
+    frame: &mut Frame,
+    area: Rect,
+    block: Block,
+    title: &str,
+    right: &str,
+) -> Rect {
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let [head, _, body] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(inner);
+    // Style the spans, not the lines: a Line's own style covers its whole
+    // row, so the second one would recolor the first.
+    frame.render_widget(Line::from(format!(" {title}").fg(t.fg).bold()), head);
+    frame.render_widget(Line::from(format!("{right} ").fg(t.dim)).right_aligned(), head);
+    body
+}
+
 /// Which rows of a `len`-row list fit in `height`, scrolled so `selected`
 /// stays in view. `offset` (the first visible row) is kept between frames,
 /// so the list only scrolls when the selection reaches an edge.
@@ -1444,21 +1676,28 @@ fn selection(t: &Theme, focused: bool) -> Style {
 }
 
 /// Tabs rendered inside a border title: " Playlist │ Manage │ Queue "
+/// Tabs drawn like nvim buffers: the selected one is a filled accent chip,
+/// the rest plain muted text on the bar.
 fn tabs(t: &Theme, names: &[&str], selected: usize) -> Line<'static> {
-    let mut spans = vec![Span::raw(" ")];
-    for (i, name) in names.iter().enumerate() {
-        if i > 0 {
-            spans.push(Span::from(" │ ").fg(t.dim));
-        }
-        let s = Span::from(name.to_string());
-        spans.push(if i == selected {
-            s.fg(t.accent).bold().underlined()
+    let spans = names.iter().enumerate().map(|(i, name)| {
+        let s = Span::from(format!(" {name} "));
+        if i == selected {
+            s.bg(t.accent).fg(t.on_accent).bold()
         } else {
             s.fg(t.muted)
-        });
+        }
+    });
+    Line::from(spans.collect::<Vec<_>>())
+}
+
+/// A one-row bar like nvim's tabline or statusline, on the normal
+/// background: `left` and `right` hug the edges, `center` sits in the middle.
+fn bar(frame: &mut Frame, area: Rect, left: Line, center: Option<Line>, right: Line) {
+    frame.render_widget(left, area);
+    if let Some(center) = center {
+        frame.render_widget(center.centered(), area);
     }
-    spans.push(Span::raw(" "));
-    Line::from(spans)
+    frame.render_widget(right.right_aligned(), area);
 }
 
 /// A borderless "button": glyph with a background highlight.
@@ -1575,7 +1814,8 @@ fn main() -> Result<()> {
 
     let mut args = std::env::args().skip(1).peekable();
     let scan_mode = args.next_if(|a| a == "scan").is_some();
-    let mut theme = 0;
+    let settings_path = settings::default_path();
+    let mut settings = Settings::load(&settings_path);
     let mut roots = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -1589,7 +1829,9 @@ fn main() -> Result<()> {
                     eprintln!("Unknown theme {name:?}.\nAvailable: {}", theme::names());
                     std::process::exit(2);
                 };
-                theme = found;
+                // Remembered, as if picked with T.
+                settings.theme = found;
+                let _ = settings.save(&settings_path);
             }
             _ => roots.push(PathBuf::from(arg)),
         }
@@ -1603,7 +1845,7 @@ fn main() -> Result<()> {
         return scan_only(db_path, roots);
     }
     let mut terminal = ratatui::init();
-    let result = App::new(db_path, roots, theme).run(&mut terminal);
+    let result = App::new(db_path, roots, settings, settings_path).run(&mut terminal);
     ratatui::restore();
     result
 }

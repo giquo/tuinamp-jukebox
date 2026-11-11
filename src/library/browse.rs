@@ -25,8 +25,18 @@ pub struct AlbumEntry {
     pub tracks: usize,
 }
 
+/// How the album pane is ordered.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AlbumSort {
+    /// A to Z by album title.
+    Title,
+    /// Oldest first, like a discography; title breaks ties.
+    Year,
+}
+
 pub struct Browser {
     pub mode: ArtistMode,
+    pub album_sort: AlbumSort,
     /// What the user typed after `/`.
     pub query: String,
     /// Pane contents, without the "All" entry.
@@ -43,6 +53,7 @@ impl Browser {
     pub fn new() -> Self {
         Self {
             mode: ArtistMode::AlbumArtist,
+            album_sort: AlbumSort::Title,
             query: String::new(),
             artists: Vec::new(),
             albums: Vec::new(),
@@ -103,6 +114,12 @@ impl Browser {
         };
         self.sel = [0; 3];
         self.rebuild(lib);
+    }
+
+    /// Re-sort the album pane, keeping the selected album selected.
+    pub fn set_album_sort(&mut self, lib: &Library, sort: AlbumSort) {
+        self.album_sort = sort;
+        self.reload(lib);
     }
 
     pub fn set_query(&mut self, lib: &Library, query: String) {
@@ -199,11 +216,13 @@ impl Browser {
                 }
             }
         }
-        // One artist: chronological, like a discography. All: alphabetical.
-        if artist.is_some() {
-            albums.sort_by_cached_key(|a| (a.year, normalize(&a.name)));
-        } else {
-            albums.sort_by_cached_key(|a| (normalize(&a.name), normalize(&a.album_artist)));
+        match self.album_sort {
+            AlbumSort::Title => albums
+                .sort_by_cached_key(|a| (normalize(&a.name), normalize(&a.album_artist))),
+            AlbumSort::Year => albums.sort_by_cached_key(|a| {
+                // Albums with no year go last.
+                (a.year.is_none(), a.year, normalize(&a.name), normalize(&a.album_artist))
+            }),
         }
         self.albums = albums;
         self.sel[1] = self.sel[1].min(self.albums.len());
