@@ -857,6 +857,20 @@ impl App {
         }
     }
 
+    /// Show tab `n` (0-2 the playlist panel's, 3-5 the library panel's)
+    /// and focus its panel.
+    fn go_to_tab(&mut self, n: usize) {
+        if n < 3 {
+            self.playlist_tab = n;
+            self.focus = Focus::Playlist;
+        } else {
+            self.main_tab = n - 3;
+            if !matches!(self.focus, Focus::Library(_)) {
+                self.focus = Focus::Library(self.last_lib_pane);
+            }
+        }
+    }
+
     fn on_key(&mut self, key: KeyEvent) {
         if self.confirm_quit {
             return self.on_confirm_quit_key(key.code);
@@ -935,10 +949,9 @@ impl App {
                 }
             }
             KeyCode::Char('a') => self.browser.toggle_mode(&self.lib),
-            KeyCode::Tab => self.playlist_tab = (self.playlist_tab + 1) % 3,
-            KeyCode::Char('1') => self.main_tab = 0,
-            KeyCode::Char('2') => self.main_tab = 1,
-            KeyCode::Char('3') => self.main_tab = 2,
+            // Tabs by number, like cmus views: 1-3 Playlist / Manage /
+            // Queue, 4-6 Library / Radio / Youtube. Focus goes there too.
+            KeyCode::Char(c @ '1'..='6') => self.go_to_tab(c as usize - '1' as usize),
             KeyCode::Char('j') | KeyCode::Down => self.scroll(1),
             KeyCode::Char('k') | KeyCode::Up => self.scroll(-1),
             KeyCode::PageDown => self.scroll(20),
@@ -1650,7 +1663,7 @@ impl App {
                     ("+-", "vol"),
                     ("s", "shuffle"),
                     ("r", "repeat"),
-                    ("Tab", "playlist tab"),
+                    ("1-6", "tabs"),
                     ("a", "artist mode"),
                     ("u", "rescan"),
                     ("T", "theme"),

@@ -153,7 +153,7 @@ and fix them here.
 - `j`/`k` move, `Ctrl-h/j/k/l` move focus between panels (Player, Playlist, Artist, Album, Tracks), `gg`/`G` top/bottom, `Ctrl-d`/`Ctrl-u` half page.
 - Search mode (`/`) recolors the library panel (thick border + search color) and the status badge, so it's obvious where keys go.
 - `/` search, `n`/`N` next/previous match.
-- `Tab` cycles panels, number keys switch tabs.
+- Number keys switch tabs, like cmus views: `1`-`3` Playlist / Manage / Queue, `4`-`6` Library / Radio / Youtube. `Tab` is free.
 - `Space` play/pause; `<`/`>` previous/next; `-`/`+` volume; `m` mute.
 - `dd` remove from playlist/queue, `p` paste (move tracks), `v` visual selection for multiple tracks.
 - Keybindings remappable via config.
