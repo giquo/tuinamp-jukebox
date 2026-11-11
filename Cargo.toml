@@ -19,3 +19,8 @@ walkdir = "2.5.0"
 # Only for malloc_trim (glibc Linux).
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = "0.2"
+
+# Android (Termux): open AAudio directly, as cpal's AAudio host needs a
+# Java VM that only exists inside an app. Already a dependency of cpal.
+[target.'cfg(target_os = "android")'.dependencies]
+ndk = { version = "0.9", default-features = false, features = ["audio", "api-level-26"] }

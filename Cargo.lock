@@ -2696,6 +2696,7 @@ dependencies = [
  "image",
  "libc",
  "lofty",
+ "ndk",
  "ratatui",
  "rayon",
  "rodio",

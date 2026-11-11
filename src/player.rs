@@ -2,7 +2,8 @@
 //!
 //! rodio does the hard parts. Symphonia (a pure-Rust decoder) turns
 //! FLAC/MP3/AAC/Vorbis/WAV/... into samples, and `cpal` hands them to the
-//! sound system (PipeWire/PulseAudio/ALSA on Linux). Playback runs on
+//! sound system (PipeWire/PulseAudio/ALSA on Linux). On Android (Termux)
+//! we talk to AAudio ourselves instead, see `android`. Playback runs on
 //! rodio's own audio thread, so the UI never has to feed it: we just say
 //! "load this file", "pause", "seek", and read the position back.
 //!
@@ -25,10 +26,9 @@ use std::{
     time::Duration,
 };
 
-use rodio::{
-    ChannelCount, Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Sample, SampleRate, Source,
-    source::SeekError,
-};
+#[cfg(not(target_os = "android"))]
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, mixer::Mixer};
+use rodio::{ChannelCount, Decoder, Player, Sample, SampleRate, Source, source::SeekError};
 
 use crate::spectrum::FFT_SIZE;
 
@@ -36,23 +36,40 @@ pub struct Audio {
     // Rust drops fields top to bottom, so the player goes before the
     // device it's connected to.
     player: Player,
-    _device: MixerDeviceSink,
+    _device: Output,
     tapped: Arc<Tapped>,
 }
+
+#[cfg(not(target_os = "android"))]
+type Output = MixerDeviceSink;
+#[cfg(target_os = "android")]
+type Output = android::Output;
+
+/// Open the system's default sound output, returning it and the mixer
+/// that feeds it.
+#[cfg(not(target_os = "android"))]
+fn open_output() -> Result<(Output, Mixer), String> {
+    let mut device = DeviceSinkBuilder::from_default_device()
+        .map_err(|e| e.to_string())?
+        // rodio prints stream errors to stderr by default, which would
+        // scribble over the TUI. Ignore them instead.
+        .with_error_callback(|_| {})
+        .open_sink_or_fallback()
+        .map_err(|e| e.to_string())?;
+    // Same for the "dropping DeviceSink" note printed on quit.
+    device.log_on_drop(false);
+    let mixer = device.mixer().clone();
+    Ok((device, mixer))
+}
+
+#[cfg(target_os = "android")]
+use android::open as open_output;
 
 impl Audio {
     /// Open the system's default sound output.
     pub fn new() -> Result<Self, String> {
-        let mut device = DeviceSinkBuilder::from_default_device()
-            .map_err(|e| e.to_string())?
-            // rodio prints stream errors to stderr by default, which would
-            // scribble over the TUI. Ignore them instead.
-            .with_error_callback(|_| {})
-            .open_sink_or_fallback()
-            .map_err(|e| e.to_string())?;
-        // Same for the "dropping DeviceSink" note printed on quit.
-        device.log_on_drop(false);
-        let player = Player::connect_new(device.mixer());
+        let (device, mixer) = open_output()?;
+        let player = Player::connect_new(&mixer);
         player.pause();
         Ok(Self {
             player,
@@ -249,5 +266,94 @@ impl<S: Source> Source for Tap<S> {
         self.frame_sum = 0.0;
         self.frame_pos = 0;
         self.inner.try_seek(pos)
+    }
+}
+
+// ───────────────────────────── Android ─────────────────────────────
+
+/// Sound output on Android, straight through AAudio.
+///
+/// cpal (what rodio normally uses) can open AAudio, but it also calls into
+/// Android's Java side, which only exists inside an app: in Termux there's
+/// no Java VM, and it panics with "android context was not initialized".
+/// So we open the stream with the `ndk` crate ourselves and let it pull
+/// samples from a rodio mixer, which is all cpal was doing for us.
+#[cfg(target_os = "android")]
+mod android {
+    use ndk::audio::{
+        AudioCallbackResult, AudioDirection, AudioFormat, AudioPerformanceMode, AudioStream,
+        AudioStreamBuilder,
+    };
+    use rodio::mixer::{self, Mixer};
+
+    use super::{ChannelCount, SampleRate};
+
+    pub struct Output {
+        // Dropping the stream closes it.
+        _stream: AudioStream,
+    }
+
+    pub fn open() -> Result<(Output, Mixer), String> {
+        // Ask for 48 kHz stereo float. AAudio may hand us something else
+        // (often the device's own rate); then open again with exactly what
+        // it said, so our mixer matches the stream.
+        let mut want = (48_000, 2, AudioFormat::PCM_Float);
+        for _ in 0..3 {
+            let (stream, mixer) = try_open(want)?;
+            let got = (stream.sample_rate(), stream.channel_count(), stream.format());
+            if got == want {
+                stream.request_start().map_err(|e| e.to_string())?;
+                return Ok((Output { _stream: stream }, mixer));
+            }
+            want = got;
+        }
+        Err(format!("AAudio wouldn't settle on a format (last: {want:?})"))
+    }
+
+    fn try_open(
+        (rate, channels, format): (i32, i32, AudioFormat),
+    ) -> Result<(AudioStream, Mixer), String> {
+        let (Some(r), Some(c)) = (
+            SampleRate::new(rate as u32),
+            ChannelCount::new(channels as u16),
+        ) else {
+            return Err(format!("AAudio reported {rate} Hz, {channels} channels"));
+        };
+        if !matches!(format, AudioFormat::PCM_Float | AudioFormat::PCM_I16) {
+            return Err(format!("unsupported AAudio format {format:?}"));
+        }
+        let (mixer, mut source) = mixer::mixer(c, r);
+        let stream = AudioStreamBuilder::new()
+            .map_err(|e| e.to_string())?
+            .direction(AudioDirection::Output)
+            .sample_rate(rate)
+            .channel_count(channels)
+            .format(format)
+            // A music player doesn't need low latency; save battery.
+            .performance_mode(AudioPerformanceMode::PowerSaving)
+            // Called on AAudio's thread whenever it wants `frames` more
+            // frames written to `data`.
+            .data_callback(Box::new(move |_stream, data, frames| {
+                let n = frames.max(0) as usize * channels as usize;
+                // Silence when nothing is playing.
+                let mut next = || source.next().unwrap_or(0.0);
+                // SAFETY: AAudio gives us a buffer of `frames` frames of
+                // `channels` samples each, in the format we opened with.
+                unsafe {
+                    if format == AudioFormat::PCM_Float {
+                        let out = std::slice::from_raw_parts_mut(data as *mut f32, n);
+                        out.iter_mut().for_each(|s| *s = next());
+                    } else {
+                        let out = std::slice::from_raw_parts_mut(data as *mut i16, n);
+                        out.iter_mut()
+                            .for_each(|s| *s = (next().clamp(-1.0, 1.0) * i16::MAX as f32) as i16);
+                    }
+                }
+                AudioCallbackResult::Continue
+            }))
+            .error_callback(Box::new(|_stream, _error| {}))
+            .open_stream()
+            .map_err(|e| e.to_string())?;
+        Ok((stream, mixer))
     }
 }
