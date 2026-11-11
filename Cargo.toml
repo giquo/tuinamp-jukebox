@@ -7,6 +7,7 @@ edition = "2024"
 color-eyre = "0.6.5"
 deunicode = "1.6.2"
 dirs = "7.0.0"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 lofty = "0.25.5"
 ratatui = "0.30.2"
 rayon = "1.12.0"

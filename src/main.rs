@@ -4,6 +4,7 @@
 //! (`player.rs`, with the analyzer in `spectrum.rs`) are real. Still fake:
 //! saved playlists (the Manage tab) and shuffle.
 
+mod art;
 mod columns;
 mod library;
 mod player;
@@ -15,7 +16,7 @@ mod theme;
 use std::{
     path::PathBuf,
     sync::mpsc::{Receiver, TryRecvError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use color_eyre::Result;
@@ -24,6 +25,7 @@ use library::{
     browse::{AlbumSort, ArtistMode, Browser},
     scan::{self, ScanEvent, ScanReport},
 };
+use art::Cover;
 use player::Audio;
 use playlist::{Entry, Playlist};
 use ratatui::{
@@ -64,6 +66,7 @@ const ICON_SHUFFLE: &str = "\u{f074}";
 const ICON_REPEAT: &str = "\u{f01e}";
 const ICON_VOL: &str = "\u{f028}";
 const ICON_MUTE: &str = "\u{f026}";
+const ICON_MUSIC: &str = "\u{f001}";
 
 /// Fake saved playlists for the Manage tab: (name, tracks, length).
 const SAVED: &[(&str, u32, &str)] = &[
@@ -91,6 +94,28 @@ enum PlayFrom {
     /// what's coming up.
     Library(Playlist),
 }
+
+/// How the panels are arranged, picked from the terminal size each frame.
+#[derive(Clone, Copy, PartialEq)]
+enum Screen {
+    /// Player | Playlist on top, the library below.
+    Wide,
+    /// Too narrow for side by side: Player, Playlist and Library stacked.
+    Stacked,
+    /// Narrow and short: the Player plus whichever of Playlist / Library
+    /// was focused last.
+    Short,
+}
+
+/// Player panel height: borders, title bar and 10 rows of content.
+const PLAYER_HEIGHT: u16 = 13;
+
+/// Below this width the Player and Playlist stop sitting side by side.
+const WIDE_MIN_WIDTH: u16 = 120;
+/// Height needed to stack Player, Playlist and Library (and the status bar).
+const STACKED_MIN_HEIGHT: u16 = 37;
+/// Library width needed for two of Artist / Album / Tracks; below it, one.
+const TWO_PANES_MIN_WIDTH: u16 = 70;
 
 /// Which panel receives j/k. Laid out like the screen:
 ///
@@ -141,6 +166,26 @@ struct App {
     track_col: usize,
     /// True while typing a search after `/`.
     searching: bool,
+    /// Album art of the current track, once loaded (None if it has none).
+    cover: Option<Cover>,
+    /// Track the cover (or the load in progress) belongs to.
+    cover_for: Option<PathBuf>,
+    /// Cover being read on a background thread.
+    cover_rx: Option<Receiver<(PathBuf, Option<Cover>)>>,
+    /// When the current track came up, to time the title's side scroll.
+    marquee_start: Instant,
+    /// Playback speed. Always 1 for now; shown next to the seek bar.
+    speed: f32,
+    /// Arrangement used for the last frame (see `Screen`).
+    screen: Screen,
+    /// Terminal width at the last frame.
+    frame_width: u16,
+    /// Library pane focused last (0 artist, 1 album, 2 tracks). On narrow
+    /// screens it decides which panes are shown.
+    last_lib_pane: usize,
+    /// On short screens, whether Playlist (rather than Library) was the
+    /// last of the two focused, so it's the one shown under the Player.
+    last_was_playlist: bool,
     /// Keys typed so far of a multi-key command (`g…` go to, Space leader
     /// commands), waiting for the rest.
     pending: Option<String>,
@@ -229,6 +274,15 @@ impl App {
             track_col: 0,
             searching: false,
             pending: None,
+            cover: None,
+            cover_for: None,
+            cover_rx: None,
+            marquee_start: Instant::now(),
+            speed: 1.0,
+            screen: Screen::Wide,
+            frame_width: 0,
+            last_lib_pane: 0,
+            last_was_playlist: false,
             db_path,
             roots,
             scan_rx,
@@ -289,8 +343,33 @@ impl App {
             }
             self.poll_scan();
             self.tick_playback();
+            self.sync_cover();
         }
         Ok(())
+    }
+
+    /// When the current track changes, start reading its cover (and restart
+    /// the title's side scroll); pick up a cover that has finished loading.
+    fn sync_cover(&mut self) {
+        let current = self.queue().current_entry().map(|e| e.path.clone());
+        if current != self.cover_for {
+            self.cover = None;
+            self.cover_rx = current.clone().map(art::spawn_load);
+            self.cover_for = current;
+            self.marquee_start = Instant::now();
+        }
+        if let Some(rx) = &self.cover_rx {
+            match rx.try_recv() {
+                Ok((path, cover)) => {
+                    if Some(&path) == self.cover_for.as_ref() {
+                        self.cover = cover;
+                    }
+                    self.cover_rx = None;
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.cover_rx = None,
+            }
+        }
     }
 
     // ───────────────────────────── playback ─────────────────────────────
@@ -698,6 +777,19 @@ impl App {
     /// Ctrl+h/j/k/l: move focus to the panel in that direction.
     fn move_focus(&mut self, dir: char) {
         use Focus::*;
+        if self.screen != Screen::Wide {
+            // Stacked top to bottom: Player, Playlist, Library.
+            self.focus = match (self.focus, dir) {
+                (Player, 'j') => Playlist,
+                (Playlist, 'j') => Library(self.last_lib_pane),
+                (Playlist, 'k') => Player,
+                (Library(_), 'k') => Playlist,
+                (Library(p), 'h') => Library(p.saturating_sub(1)),
+                (Library(p), 'l') => Library((p + 1).min(2)),
+                (f, _) => f,
+            };
+            return;
+        }
         self.focus = match (self.focus, dir) {
             (Player, 'l') => Playlist,
             (Playlist, 'h') => Player,
@@ -878,17 +970,59 @@ impl App {
             .buffer_mut()
             .set_style(area, Style::new().bg(t.bg).fg(t.fg));
 
-        let [top, main, status] = Layout::vertical([
-            Constraint::Length(12),
-            Constraint::Min(8),
-            Constraint::Length(1),
-        ])
-        .areas(area);
-        let [player, playlist] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(top);
+        // Remember where focus was, so narrow screens can show the right
+        // panes even while the Player has focus.
+        match self.focus {
+            Focus::Library(p) => {
+                self.last_lib_pane = p;
+                self.last_was_playlist = false;
+            }
+            Focus::Playlist => self.last_was_playlist = true,
+            Focus::Player => {}
+        }
+        self.frame_width = area.width;
+        self.screen = if area.width >= WIDE_MIN_WIDTH {
+            Screen::Wide
+        } else if area.height >= STACKED_MIN_HEIGHT {
+            Screen::Stacked
+        } else {
+            Screen::Short
+        };
 
-        self.draw_player(frame, player);
-        self.draw_playlist(frame, playlist);
-        self.draw_main(frame, main);
+        let [body, status] =
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+        match self.screen {
+            Screen::Wide => {
+                let [top, main] =
+                    Layout::vertical([Constraint::Length(PLAYER_HEIGHT), Constraint::Min(8)]).areas(body);
+                let [player, playlist] =
+                    Layout::horizontal([Constraint::Percentage(50); 2]).areas(top);
+                self.draw_player(frame, player);
+                self.draw_playlist(frame, playlist);
+                self.draw_main(frame, main);
+            }
+            Screen::Stacked => {
+                let [player, playlist, main] = Layout::vertical([
+                    Constraint::Length(PLAYER_HEIGHT),
+                    Constraint::Fill(2),
+                    Constraint::Fill(3),
+                ])
+                .areas(body);
+                self.draw_player(frame, player);
+                self.draw_playlist(frame, playlist);
+                self.draw_main(frame, main);
+            }
+            Screen::Short => {
+                let [player, rest] =
+                    Layout::vertical([Constraint::Length(PLAYER_HEIGHT), Constraint::Fill(1)]).areas(body);
+                self.draw_player(frame, player);
+                if self.last_was_playlist {
+                    self.draw_playlist(frame, rest);
+                } else {
+                    self.draw_main(frame, rest);
+                }
+            }
+        }
         self.draw_status(frame, status);
         if self.confirm_quit {
             draw_confirm_quit(t, frame, area);
@@ -910,8 +1044,9 @@ impl App {
             Line::default(),
         );
 
-        let [head, track, seek, _, controls] = Layout::vertical([
-            Constraint::Length(5),
+        let [head, _, track, seek, _, controls] = Layout::vertical([
+            Constraint::Length(art::ROWS),
+            Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(1),
@@ -919,9 +1054,9 @@ impl App {
         ])
         .areas(inner);
 
-        // Head unit: time | visualizer | quality
-        let [time, viz, quality] = Layout::horizontal([
-            Constraint::Length(12),
+        // Head unit: album art | visualizer | quality
+        let [cover, viz, quality] = Layout::horizontal([
+            Constraint::Length(art::COLS),
             Constraint::Min(10),
             Constraint::Length(10),
         ])
@@ -932,27 +1067,11 @@ impl App {
         let bars = self.spectrum_bars(viz.width as usize);
         let entry = self.queue().current_entry();
         let len = entry.map_or(0.0, Entry::secs);
-        let time_text = if self.show_remaining {
-            format!("-{}", mmss(len - self.position))
-        } else {
-            mmss(self.position)
-        };
-        let state_icon = if self.playing { ICON_PLAY } else { ICON_PAUSE };
-        frame.render_widget(
-            Paragraph::new(vec![
-                Line::from(""),
-                Line::from(format!(" {state_icon}  {time_text}").bold().fg(t.accent)),
-                Line::from(
-                    if self.show_remaining {
-                        "  remaining"
-                    } else {
-                        "  elapsed"
-                    }
-                    .fg(t.dim),
-                ),
-            ]),
-            time,
-        );
+
+        match &self.cover {
+            Some(c) => c.render(cover, frame.buffer_mut()),
+            None => draw_no_cover(t, frame, cover),
+        }
 
         frame.render_widget(
             Sparkline::default()
@@ -987,16 +1106,27 @@ impl App {
             ]),
             None => Line::from("Nothing loaded: add tracks from the library with p".fg(t.dim)),
         };
-        frame.render_widget(Paragraph::new(track_line), track);
+        // Too long to fit: slide back and forth, resting at each end.
+        let overflow = track_line.width().saturating_sub(track.width as usize);
+        let offset = marquee_offset(overflow, self.marquee_start.elapsed());
+        frame.render_widget(Paragraph::new(track_line).scroll((0, offset)), track);
 
         // Seek bar. A local file is all there from the start, so it counts
         // as fully buffered. Radio/Youtube streams will report how far
         // they've downloaded here instead.
         let buffered = len;
-        let label = format!("{} / {} ", mmss(self.position), mmss(len));
-        let bar_width = (seek.width as usize).saturating_sub(label.chars().count());
-        let mut seek_line = vec![Span::from(label)];
+        let time_text = if self.show_remaining {
+            format!("-{}", mmss(len - self.position))
+        } else {
+            mmss(self.position)
+        };
+        let label = format!("{time_text} / {} ", mmss(len));
+        let speed = format!(" {}x", self.speed);
+        let bar_width =
+            (seek.width as usize).saturating_sub(label.chars().count() + speed.chars().count());
+        let mut seek_line = vec![Span::from(label).fg(t.accent).bold()];
         seek_line.extend(seek_bar(t, bar_width, self.position, buffered, len));
+        seek_line.push(Span::from(speed).fg(t.dim));
         frame.render_widget(Line::from(seek_line), seek);
 
         // Controls: transport buttons | shuffle/repeat | volume
@@ -1254,16 +1384,39 @@ impl App {
             return;
         }
 
-        let [artist_area, album_area, track_area] = Layout::horizontal([
-            Constraint::Percentage(25),
-            Constraint::Percentage(25),
-            Constraint::Percentage(50),
-        ])
-        .areas(inner);
+        let panes = self.library_panes();
+        let areas = Layout::horizontal(panes.iter().map(|&(_, c)| c)).split(inner);
+        for (&(pane, _), &area) in panes.iter().zip(areas.iter()) {
+            match pane {
+                0 => self.draw_artists(frame, area),
+                1 => self.draw_albums(frame, area),
+                _ => self.draw_tracks(frame, area),
+            }
+        }
+    }
 
+    /// Which library panes to show, and how wide. All three when there's
+    /// room; otherwise the pane focused last plus the one it feeds (artist
+    /// → albums, album → tracks), or just that pane when it's really narrow.
+    fn library_panes(&self) -> Vec<(usize, Constraint)> {
+        use Constraint::Percentage as P;
+        let width = self.frame_width;
+        if self.screen == Screen::Wide {
+            vec![(0, P(25)), (1, P(25)), (2, P(50))]
+        } else if width >= TWO_PANES_MIN_WIDTH {
+            match self.last_lib_pane {
+                0 => vec![(0, P(50)), (1, P(50))],
+                _ => vec![(1, P(35)), (2, P(65))],
+            }
+        } else {
+            vec![(self.last_lib_pane, P(100))]
+        }
+    }
+
+    fn draw_artists(&mut self, frame: &mut Frame, artist_area: Rect) {
+        let t = self.t();
         let b = &self.browser;
         let focused = |pane: usize| self.focus == Focus::Library(pane);
-
         // Artist pane
         let artist_title = match b.mode {
             ArtistMode::AlbumArtist => TITLE_ALBUM_ARTIST,
@@ -1297,7 +1450,12 @@ impl App {
             .highlight_style(selection(t, focused(0)));
         let mut state = ListState::default().with_selected(slice_state(sel, &shown));
         frame.render_stateful_widget(list, artist_body, &mut state);
+    }
 
+    fn draw_albums(&mut self, frame: &mut Frame, album_area: Rect) {
+        let t = self.t();
+        let b = &self.browser;
+        let focused = |pane: usize| self.focus == Focus::Library(pane);
         // Album pane: "Discovery  2001", plus the artist when showing All.
         let show_album_artist = b.sel[0] == 0;
         let album_body = titled_pane(
@@ -1336,7 +1494,12 @@ impl App {
             .highlight_style(selection(t, focused(1)));
         let mut state = ListState::default().with_selected(slice_state(sel, &shown));
         frame.render_stateful_widget(list, album_body, &mut state);
+    }
 
+    fn draw_tracks(&mut self, frame: &mut Frame, track_area: Rect) {
+        let t = self.t();
+        let b = &self.browser;
+        let focused = |pane: usize| self.focus == Focus::Library(pane);
         // Track pane
         let total_ms: u64 = b
             .tracks
@@ -1755,6 +1918,43 @@ fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
     ])
     .areas(area);
     frame.render_widget(Paragraph::new(msg.fg(t.dim)).centered(), mid);
+}
+
+/// Stand-in for album art: a dim box with a note in the middle.
+fn draw_no_cover(t: &Theme, frame: &mut Frame, area: Rect) {
+    let rows: Vec<Line> = (0..area.height)
+        .map(|r| {
+            if r == area.height / 2 {
+                let side = "░".repeat((area.width as usize).saturating_sub(2) / 2);
+                Line::from(format!("{side}{ICON_MUSIC} {side}").fg(t.dim))
+            } else {
+                Line::from("░".repeat(area.width as usize).fg(t.dim))
+            }
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(rows), area);
+}
+
+/// How far to side-scroll text that's `overflow` columns too wide, `since`
+/// it came up: rest at the start, slide to the end, rest, slide back.
+fn marquee_offset(overflow: usize, since: Duration) -> u16 {
+    const STEP_MS: u128 = 250;
+    const REST: usize = 8; // steps, i.e. 2 s
+    if overflow == 0 {
+        return 0;
+    }
+    let cycle = 2 * (overflow + REST);
+    let t = (since.as_millis() / STEP_MS) as usize % cycle;
+    let offset = if t < REST {
+        0
+    } else if t < REST + overflow {
+        t - REST
+    } else if t < 2 * REST + overflow {
+        overflow
+    } else {
+        cycle - t
+    };
+    offset as u16
 }
 
 fn mmss(secs: f64) -> String {
