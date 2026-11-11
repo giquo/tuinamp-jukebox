@@ -28,12 +28,12 @@ use playlist::{Entry, Playlist};
 use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Flex, Layout, Rect},
     style::{Modifier, Style, Stylize},
     text::{Line, Span},
     widgets::{
-        Block, BorderType, Cell, LineGauge, List, ListItem, ListState, Paragraph, Row, Sparkline,
-        Table, TableState,
+        Block, BorderType, Cell, Clear, LineGauge, List, ListItem, ListState, Paragraph, Row,
+        Sparkline, Table, TableState,
     },
 };
 use spectrum::Analyzer;
@@ -94,6 +94,8 @@ enum Focus {
 
 struct App {
     quit: bool,
+    /// Asking "Quit while playing?" before `q` really quits.
+    confirm_quit: bool,
     playing: bool,
     show_remaining: bool,
     position: f64, // seconds into current track
@@ -175,6 +177,7 @@ impl App {
         let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone()));
         Self {
             quit: false,
+            confirm_quit: false,
             playing: false,
             show_remaining: false,
             position: 0.0,
@@ -657,7 +660,19 @@ impl App {
         }
     }
 
+    /// Keys while the "Quit while playing?" dialog is open: only yes or no.
+    fn on_confirm_quit_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Char('y' | 'Y' | 'q') | KeyCode::Enter => self.quit = true,
+            KeyCode::Char('n' | 'N') | KeyCode::Esc => self.confirm_quit = false,
+            _ => {}
+        }
+    }
+
     fn on_key(&mut self, key: KeyEvent) {
+        if self.confirm_quit {
+            return self.on_confirm_quit_key(key.code);
+        }
         if self.searching {
             return self.on_search_key(key.code);
         }
@@ -673,6 +688,8 @@ impl App {
             return;
         }
         match key.code {
+            // Don't cut the music off by accident: ask first if it's playing.
+            KeyCode::Char('q') if self.playing => self.confirm_quit = true,
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Esc => self.browser.set_query(&self.lib, String::new()),
             KeyCode::Char('/') => {
@@ -768,6 +785,9 @@ impl App {
         self.draw_playlist(frame, playlist);
         self.draw_main(frame, main);
         self.draw_status(frame, status);
+        if self.confirm_quit {
+            draw_confirm_quit(t, frame, area);
+        }
     }
 
     fn draw_player(&mut self, frame: &mut Frame, area: Rect) {
@@ -824,7 +844,7 @@ impl App {
             Sparkline::default()
                 .data(bars)
                 .max(100)
-                .style(Style::new().fg(t.spectrum)),
+                .style(Style::new().fg(t.volume)),
             viz,
         );
 
@@ -855,19 +875,15 @@ impl App {
         };
         frame.render_widget(Paragraph::new(track_line), track);
 
-        // Seek bar
-        frame.render_widget(
-            LineGauge::default()
-                .ratio(if len > 0.0 {
-                    (self.position / len).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                })
-                .label(format!("{} / {}", mmss(self.position), mmss(len)))
-                .filled_style(Style::new().fg(t.accent))
-                .unfilled_style(Style::new().fg(t.dim)),
-            seek,
-        );
+        // Seek bar. A local file is all there from the start, so it counts
+        // as fully buffered. Radio/Youtube streams will report how far
+        // they've downloaded here instead.
+        let buffered = len;
+        let label = format!("{} / {} ", mmss(self.position), mmss(len));
+        let bar_width = (seek.width as usize).saturating_sub(label.chars().count());
+        let mut seek_line = vec![Span::from(label)];
+        seek_line.extend(seek_bar(t, bar_width, self.position, buffered, len));
+        frame.render_widget(Line::from(seek_line), seek);
 
         // Controls: transport buttons | shuffle/repeat | volume
         let [buttons, modes, volume] = Layout::horizontal([
@@ -1198,6 +1214,11 @@ impl App {
                 t.search,
                 &[
                     ("type", "filter library"),
+                    ("a:", "artist"),
+                    ("aa:", "album artist"),
+                    ("al:", "album"),
+                    ("t:", "title"),
+                    ("\"…\"", "phrase"),
                     ("⏎", "keep filter"),
                     ("Esc", "clear"),
                 ],
@@ -1282,6 +1303,34 @@ fn move_table(state: &mut TableState, len: usize, delta: isize) {
     state.select(Some((cur + delta).clamp(0, len as isize - 1) as usize));
 }
 
+/// A small box in the middle of the screen asking to confirm quitting.
+fn draw_confirm_quit(t: &Theme, frame: &mut Frame, area: Rect) {
+    let [row] = Layout::vertical([Constraint::Length(5)])
+        .flex(Flex::Center)
+        .areas(area);
+    let [dialog] = Layout::horizontal([Constraint::Length(34)])
+        .flex(Flex::Center)
+        .areas(row);
+    // Wipe what's underneath first, or the panels would show through.
+    frame.render_widget(Clear, dialog);
+    let block = panel(t, " Quit ", true).style(Style::new().bg(t.bg).fg(t.fg));
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from("Music is playing. Quit anyway?"),
+            Line::from(""),
+            Line::from(vec![
+                Span::from("y").fg(t.accent).bold(),
+                Span::from(" quit    ").fg(t.dim),
+                Span::from("n").fg(t.accent).bold(),
+                Span::from(" keep listening").fg(t.dim),
+            ]),
+        ])
+        .centered()
+        .block(block),
+        dialog,
+    );
+}
+
 fn panel<'a>(t: &Theme, title: &'a str, focused: bool) -> Block<'a> {
     Block::bordered()
         .border_type(BorderType::Rounded)
@@ -1331,6 +1380,34 @@ fn tabs(t: &Theme, names: &[&str], selected: usize) -> Line<'static> {
 }
 
 /// A borderless "button": glyph with a background highlight.
+/// The seek bar as three runs of block characters, `width` cells in total:
+///
+/// - `█` played: from the start up to `position`
+/// - `▒` buffered: downloaded but not played yet (up to `buffered`)
+/// - `░` not buffered yet: only shows up for streams
+///
+/// All three are in seconds; `len` is the whole track. With no length
+/// (nothing loaded) the whole bar is empty.
+fn seek_bar(t: &Theme, width: usize, position: f64, buffered: f64, len: f64) -> [Span<'static>; 3] {
+    // Seconds → number of cells, never past the end of the bar.
+    let cells = |secs: f64| {
+        if len > 0.0 {
+            ((secs / len).clamp(0.0, 1.0) * width as f64).round() as usize
+        } else {
+            0
+        }
+    };
+    let played = cells(position);
+    // Playing past what's buffered can't really happen, but `max` keeps the
+    // three runs from overlapping if the numbers ever disagree.
+    let loaded = cells(buffered).max(played);
+    [
+        Span::from("█".repeat(played)).fg(t.accent),
+        Span::from("▒".repeat(loaded - played)).fg(t.muted),
+        Span::from("░".repeat(width - loaded)).fg(t.dim),
+    ]
+}
+
 fn button(t: &Theme, icon: &str, primary: bool) -> Span<'static> {
     let s = Span::from(format!("  {icon}  "));
     if primary {

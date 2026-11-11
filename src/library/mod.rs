@@ -4,6 +4,7 @@
 //! - `scan`:   find files on disk and read their tags (background thread).
 //! - `db`:     save/load tracks to SQLite so startup is instant.
 //! - `browse`: the 3-pane Album Artist / Album / Tracks view and search.
+//! - `query`:  parse a search like `aa:daft al:"random access"`.
 //!
 //! The whole library lives in memory as a `Vec`. Even 50,000 tracks are only
 //! a few dozen MB, and looping over all of them takes about a millisecond,
@@ -12,6 +13,7 @@
 pub mod browse;
 pub mod db;
 pub mod model;
+pub mod query;
 pub mod scan;
 
 use std::path::PathBuf;
@@ -36,9 +38,12 @@ pub struct Item {
     /// Lowercase, accent-free "title artist album artist album" for search.
     /// "Sigur Rós" is stored as "sigur ros", so typing either matches.
     pub haystack: String,
-    /// Lowercase, accent-free versions for sorting ("Ólafur" next to "Olafur").
+    /// Lowercase, accent-free versions for sorting ("Ólafur" next to "Olafur")
+    /// and for searching one field (`a:`, `aa:`, `al:`, `t:`).
     album_artist_key: String,
     album_key: String,
+    artist_key: String,
+    title_key: String,
 }
 
 pub struct Library {
@@ -91,6 +96,8 @@ impl Item {
         Self {
             album_artist_key: normalize(&album_artist),
             album_key: normalize(&album),
+            artist_key: normalize(&artist),
+            title_key: normalize(&title),
             track,
             album_artist,
             artist,

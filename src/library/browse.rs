@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Library, normalize};
+use super::{Library, normalize, query};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ArtistMode {
@@ -144,18 +144,12 @@ impl Browser {
     /// Recompute all three panes from the library, the query and the
     /// current selection.
     pub fn rebuild(&mut self, lib: &Library) {
-        // 1. Tracks matching the search. Every word must appear somewhere,
-        //    so "daft disc" finds Daft Punk's Discovery.
-        let words: Vec<String> = normalize(&self.query)
-            .split_whitespace()
-            .map(String::from)
-            .collect();
+        // 1. Tracks matching the search. Every term must match, so
+        //    "daft disc" finds Daft Punk's Discovery, and "aa:daft t:one"
+        //    finds One More Time. See `query` for the syntax.
+        let terms = query::parse(&self.query);
         let matching: Vec<usize> = (0..lib.items.len())
-            .filter(|&i| {
-                words
-                    .iter()
-                    .all(|w| lib.items[i].haystack.contains(w.as_str()))
-            })
+            .filter(|&i| terms.iter().all(|t| t.matches(&lib.items[i])))
             .collect();
 
         // 2. Artist pane: unique artist names, sorted ignoring case/accents.
