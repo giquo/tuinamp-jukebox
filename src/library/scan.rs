@@ -107,17 +107,28 @@ fn run(db_path: &Path, roots: &[PathBuf], tx: &Sender<ScanEvent>) -> color_eyre:
     let total = to_read.len();
     let done = AtomicUsize::new(0);
     let now = unix_now();
-    let tracks: Vec<(Track, bool)> = to_read
-        .par_iter()
-        .map(|f| {
-            let result = read_track(f, now);
-            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if n % 50 == 0 || n == total {
-                let _ = tx.send(ScanEvent::Progress { done: n, total });
-            }
-            result
-        })
-        .collect();
+    // Our own thread pool instead of rayon's global one: the global pool
+    // keeps one idle thread per CPU core alive until the app quits. This
+    // one is dropped (its threads exit) at the end of the function. And
+    // when nothing changed, no threads get started at all.
+    let read_all = || -> Vec<(Track, bool)> {
+        to_read
+            .par_iter()
+            .map(|f| {
+                let result = read_track(f, now);
+                let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+                if n % 50 == 0 || n == total {
+                    let _ = tx.send(ScanEvent::Progress { done: n, total });
+                }
+                result
+            })
+            .collect()
+    };
+    let tracks = if to_read.is_empty() {
+        Vec::new()
+    } else {
+        rayon::ThreadPoolBuilder::new().build()?.install(read_all)
+    };
     report.unreadable = tracks.iter().filter(|(_, ok)| !ok).count();
     let tracks: Vec<Track> = tracks.into_iter().map(|(t, _)| t).collect();
 

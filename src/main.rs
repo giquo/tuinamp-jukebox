@@ -594,6 +594,15 @@ impl App {
     fn finish_scan(&mut self) {
         self.scan_rx = None;
         self.scan_progress = None;
+        // A scan and a library reload free a lot of memory at once, but
+        // glibc's malloc keeps freed memory around for reuse instead of
+        // giving it back to the OS, so the process would stay at its peak
+        // size. malloc_trim hands the unused part back.
+        // Safety: it takes no pointers and is fine to call at any time.
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        unsafe {
+            libc::malloc_trim(0);
+        }
     }
 
     fn rescan(&mut self) {
@@ -961,7 +970,15 @@ impl App {
             0 => {
                 // Wide enough for the biggest row number.
                 let num_width = self.playlist.len().to_string().len();
-                let rows = self.playlist.entries.iter().enumerate().map(|(i, e)| {
+                let sel = self.playlist_state.selected();
+                let shown = visible_rows(
+                    self.playlist_state.offset_mut(),
+                    sel,
+                    self.playlist.len(),
+                    inner.height as usize,
+                );
+                let entries = &self.playlist.entries[shown.clone()];
+                let rows = entries.iter().zip(shown.clone()).map(|(e, i)| {
                     let is_current = Some(i) == self.playlist.current
                         && matches!(self.play_from, PlayFrom::Playlist);
                     let marker = if is_current { ICON_PLAY } else { " " };
@@ -990,7 +1007,8 @@ impl App {
                     ],
                 )
                 .row_highlight_style(selection(t, focused));
-                frame.render_stateful_widget(table, inner, &mut self.playlist_state);
+                let mut state = TableState::default().with_selected(slice_state(sel, &shown));
+                frame.render_stateful_widget(table, inner, &mut state);
             }
             1 => {
                 let rows = SAVED.iter().enumerate().map(|(i, (n, c, d))| {
@@ -1104,21 +1122,42 @@ impl App {
             ArtistMode::AlbumArtist => " Album Artist ",
             ArtistMode::Artist => " Artist ",
         };
-        let items = std::iter::once(ListItem::new(format!("All ({})", b.artists.len())))
-            .chain(b.artists.iter().map(|a| ListItem::new(a.as_str())))
-            .enumerate()
-            .map(|(i, item)| item.style(stripe(t, i)));
+        // Row 0 of both panes is "All", so the real entries start at 1.
+        let sel = Some(b.sel[0]);
+        let shown = visible_rows(
+            self.pane_states[0].offset_mut(),
+            sel,
+            b.artists.len() + 1,
+            artist_area.height.saturating_sub(2) as usize,
+        );
+        let items = shown.clone().map(|i| {
+            let item = match i {
+                0 => ListItem::new(format!("All ({})", b.artists.len())),
+                _ => ListItem::new(b.artists[i - 1].as_str()),
+            };
+            item.style(stripe(t, i))
+        });
         let list = List::new(items)
             .block(panel(t, artist_title, focused(0)))
             .highlight_symbol("▸ ")
             .highlight_style(selection(t, focused(0)));
-        self.pane_states[0].select(Some(b.sel[0]));
-        frame.render_stateful_widget(list, artist_area, &mut self.pane_states[0]);
+        let mut state = ListState::default().with_selected(slice_state(sel, &shown));
+        frame.render_stateful_widget(list, artist_area, &mut state);
 
         // Album pane: "Discovery  2001", plus the artist when showing All.
         let show_album_artist = b.sel[0] == 0;
-        let items = std::iter::once(ListItem::new(format!("All ({})", b.albums.len())))
-            .chain(b.albums.iter().map(|al| {
+        let sel = Some(b.sel[1]);
+        let shown = visible_rows(
+            self.pane_states[1].offset_mut(),
+            sel,
+            b.albums.len() + 1,
+            album_area.height.saturating_sub(2) as usize,
+        );
+        let items = shown.clone().map(|i| {
+            let item = if i == 0 {
+                ListItem::new(format!("All ({})", b.albums.len()))
+            } else {
+                let al = &b.albums[i - 1];
                 let mut spans = vec![Span::raw(al.name.as_str())];
                 if let Some(y) = al.year {
                     spans.push(format!("  {y}").fg(t.dim));
@@ -1127,15 +1166,15 @@ impl App {
                     spans.push(format!("  · {}", al.album_artist).fg(t.dim));
                 }
                 ListItem::new(Line::from(spans))
-            }))
-            .enumerate()
-            .map(|(i, item)| item.style(stripe(t, i)));
+            };
+            item.style(stripe(t, i))
+        });
         let list = List::new(items)
             .block(panel(t, " Album ", focused(1)))
             .highlight_symbol("▸ ")
             .highlight_style(selection(t, focused(1)));
-        self.pane_states[1].select(Some(b.sel[1]));
-        frame.render_stateful_widget(list, album_area, &mut self.pane_states[1]);
+        let mut state = ListState::default().with_selected(slice_state(sel, &shown));
+        frame.render_stateful_widget(list, album_area, &mut state);
 
         // Track pane
         let total_ms: u64 = b
@@ -1179,23 +1218,34 @@ impl App {
             }
         });
         let loaded = self.loaded.as_ref();
-        let rows = b.tracks.iter().enumerate().map(|(n, &i)| {
-            let it = &self.lib.items[i];
-            let row = Row::new(view.cols.iter().map(|c| c.cell(it, t))).style(stripe(t, n));
-            // Mark the loaded track. Cells with their own color (artist,
-            // album...) keep it, so mostly the title changes.
-            if Some(&it.track.path) == loaded {
-                row.fg(t.playing).bold()
-            } else {
-                row
-            }
-        });
+        let sel = Some(b.sel[2]);
+        // Height minus two border rows and the header row.
+        let shown = visible_rows(
+            self.track_state.offset_mut(),
+            sel,
+            b.tracks.len(),
+            track_area.height.saturating_sub(3) as usize,
+        );
+        let rows = b.tracks[shown.clone()]
+            .iter()
+            .zip(shown.clone())
+            .map(|(&i, n)| {
+                let it = &self.lib.items[i];
+                let row = Row::new(view.cols.iter().map(|c| c.cell(it, t))).style(stripe(t, n));
+                // Mark the loaded track. Cells with their own color (artist,
+                // album...) keep it, so mostly the title changes.
+                if Some(&it.track.path) == loaded {
+                    row.fg(t.playing).bold()
+                } else {
+                    row
+                }
+            });
         let table = Table::new(rows, view.cols.iter().map(|c| c.constraint()))
             .header(Row::new(header).fg(t.dim).bold())
             .block(block)
             .row_highlight_style(selection(t, focused(2)));
-        self.track_state.select(Some(b.sel[2]));
-        frame.render_stateful_widget(table, track_area, &mut self.track_state);
+        let mut state = TableState::default().with_selected(slice_state(sel, &shown));
+        frame.render_stateful_widget(table, track_area, &mut state);
     }
 
     fn draw_status(&self, frame: &mut Frame, area: Rect) {
@@ -1336,6 +1386,38 @@ fn panel<'a>(t: &Theme, title: &'a str, focused: bool) -> Block<'a> {
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(if focused { t.accent } else { t.border }))
         .title(title)
+}
+
+/// Which rows of a `len`-row list fit in `height`, scrolled so `selected`
+/// stays in view. `offset` (the first visible row) is kept between frames,
+/// so the list only scrolls when the selection reaches an edge.
+///
+/// ratatui's `Table` and `List` would do this scrolling themselves, but
+/// they need every row built first: with 7,000+ tracks that's tens of MB of
+/// `Row`s and `Cell`s thrown away 20 times a second. So we build just the
+/// visible slice and render it with a throwaway state (see `slice_state`).
+fn visible_rows(
+    offset: &mut usize,
+    selected: Option<usize>,
+    len: usize,
+    height: usize,
+) -> std::ops::Range<usize> {
+    let height = height.max(1);
+    if let Some(sel) = selected {
+        if sel < *offset {
+            *offset = sel;
+        } else if sel >= *offset + height {
+            *offset = sel + 1 - height;
+        }
+    }
+    // After the list shrinks (a search, a rescan), don't leave the bottom empty.
+    *offset = (*offset).min(len.saturating_sub(height));
+    *offset..(*offset + height).min(len)
+}
+
+/// The selection as an index into the visible slice `rows`.
+fn slice_state(selected: Option<usize>, rows: &std::ops::Range<usize>) -> Option<usize> {
+    selected.map(|s| s - rows.start)
 }
 
 /// Zebra striping: odd rows get the theme's `stripe` background.

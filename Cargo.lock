@@ -2624,6 +2624,7 @@ dependencies = [
  "color-eyre",
  "deunicode",
  "dirs",
+ "libc",
  "lofty",
  "ratatui",
  "rayon",

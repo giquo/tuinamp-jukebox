@@ -14,3 +14,7 @@ rodio = { version = "0.23.0", default-features = false, features = ["playback", 
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 rustfft = "6.4.1"
 walkdir = "2.5.0"
+
+# Only for malloc_trim (glibc Linux).
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2"
