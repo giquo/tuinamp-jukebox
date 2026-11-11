@@ -7,8 +7,11 @@
 mod art;
 mod columns;
 mod library;
+#[cfg(target_os = "linux")]
+mod mpris;
 mod player;
 mod playlist;
+mod remote;
 mod settings;
 mod spectrum;
 mod theme;
@@ -30,8 +33,15 @@ use player::Audio;
 use playlist::{Entry, Playlist};
 use ratatui::{
     DefaultTerminal, Frame,
-    crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
-    layout::{Constraint, Flex, Layout, Rect},
+    crossterm::{
+        event::{DisableMouseCapture, EnableMouseCapture},
+        execute,
+    },
+    crossterm::event::{
+        self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+        MouseEventKind,
+    },
+    layout::{Constraint, Flex, Layout, Position, Rect},
     style::{Modifier, Style, Stylize},
     text::{Line, Span},
     widgets::{
@@ -132,6 +142,43 @@ enum Focus {
     Library(usize),
 }
 
+/// What's under a spot on the screen, for taps and clicks. `draw` records
+/// these as it lays things out (see `App::hits`).
+#[derive(Clone, Copy)]
+enum Hit {
+    /// Anywhere in a panel not covered by something more specific.
+    Panel(Focus),
+    /// Tab chips, numbered like the 1-6 keys (0-2 playlist, 3-5 library).
+    Tab(usize),
+    Search,
+    /// A list's rows; `first` is the item in the area's top row.
+    Rows { list: RowList, first: usize },
+    Prev,
+    PlayPause,
+    Stop,
+    Next,
+    Shuffle,
+    Repeat,
+    /// The seek bar itself (without the time label).
+    Seek,
+    /// The volume line (without its label).
+    Volume,
+    /// The volume label: mute.
+    Mute,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum RowList {
+    Playlist,
+    Saved,
+    Artists,
+    Albums,
+    Tracks,
+}
+
+/// Lines a mouse wheel notch (or a swipe step in Termux) scrolls.
+const WHEEL_ROWS: isize = 3;
+
 struct App {
     quit: bool,
     /// Asking "Quit while playing?" before `q` really quits.
@@ -196,6 +243,24 @@ struct App {
     scan_progress: Option<(usize, usize)>,
     /// One-line message shown on the right of the status bar.
     status: String,
+    /// Clickable areas of the last frame, from back to front: when they
+    /// overlap, the last one wins.
+    hits: Vec<(Rect, Hit)>,
+    /// Listens for `tuinamp ctl …` (media keys). None if it couldn't start.
+    remote: Option<remote::Server>,
+    /// Running in Termux: keep a media notification up to date.
+    termux: bool,
+    /// Track and play state the notification shows, to update it only
+    /// when they change.
+    notified: Option<(Option<PathBuf>, bool)>,
+    /// Registered with the desktop as an MPRIS player (media keys, GNOME's
+    /// media controls). None without a desktop session.
+    #[cfg(target_os = "linux")]
+    mpris: Option<mpris::Mpris>,
+    /// What MPRIS was last told: track, loaded, playing, and the position
+    /// at that moment, to notice seeks.
+    #[cfg(target_os = "linux")]
+    mpris_told: Option<(Option<PathBuf>, bool, bool, f64, Instant)>,
 
     // ── playback ──
     /// `None` if no sound output could be opened; the app still works,
@@ -274,6 +339,14 @@ impl App {
             track_col: 0,
             searching: false,
             pending: None,
+            hits: Vec::new(),
+            remote: None,
+            termux: remote::in_termux(),
+            notified: None,
+            #[cfg(target_os = "linux")]
+            mpris: None,
+            #[cfg(target_os = "linux")]
+            mpris_told: None,
             cover: None,
             cover_for: None,
             cover_rx: None,
@@ -329,23 +402,132 @@ impl App {
     }
 
     fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
+        match remote::Server::start() {
+            Ok(server) => {
+                self.remote = Some(server);
+                // Only the first tuinamp registers, so media keys go to it.
+                #[cfg(target_os = "linux")]
+                {
+                    self.mpris = mpris::Mpris::start();
+                }
+            }
+            Err(e) => self.status = format!("Media keys off: {e}"),
+        }
         let tick = Duration::from_millis(50);
         while !self.quit {
             terminal.draw(|f| self.draw(f))?;
             // Wait for a key, but at most one tick, so the animation keeps going.
             if event::poll(tick)? {
-                if let Event::Key(key) = event::read()? {
-                    if key.kind == KeyEventKind::Press {
-                        self.on_key(key);
-                        self.save_settings();
-                    }
+                match event::read()? {
+                    Event::Key(key) if key.kind == KeyEventKind::Press => self.on_key(key),
+                    Event::Mouse(m) => self.on_mouse(m),
+                    _ => {}
                 }
+                self.save_settings();
             }
+            self.poll_remote();
             self.poll_scan();
             self.tick_playback();
             self.sync_cover();
+            self.sync_notification();
+            #[cfg(target_os = "linux")]
+            self.sync_mpris();
+        }
+        if self.termux && self.notified.is_some() {
+            remote::remove_notification();
         }
         Ok(())
+    }
+
+    /// Carry out what `tuinamp ctl` and the desktop (media keys) asked for.
+    fn poll_remote(&mut self) {
+        let cmds = self.remote.as_ref().map(|s| s.poll()).unwrap_or_default();
+        #[cfg(target_os = "linux")]
+        let cmds = {
+            let mut cmds = cmds;
+            if let Some(m) = &self.mpris {
+                cmds.extend(m.poll());
+            }
+            cmds
+        };
+        for cmd in cmds {
+            self.run_cmd(cmd);
+        }
+    }
+
+    fn run_cmd(&mut self, cmd: remote::Cmd) {
+        use remote::Cmd;
+        match cmd {
+            Cmd::PlayPause => self.toggle_play(),
+            Cmd::Play if !self.playing => self.toggle_play(),
+            Cmd::Pause if self.playing => self.toggle_play(),
+            Cmd::Play | Cmd::Pause => {}
+            Cmd::Stop => self.stop(),
+            Cmd::Next => self.step(true),
+            Cmd::Prev => self.step(false),
+            Cmd::SeekBy(secs) => self.seek_by(secs),
+            Cmd::SeekTo(secs) => self.seek_by(secs - self.position),
+            Cmd::Volume(v) => {
+                self.volume = v.min(100);
+                self.muted = false;
+                self.apply_volume();
+            }
+            Cmd::Quit => self.quit = true,
+        }
+    }
+
+    /// Keep the desktop's media controls showing the current track and
+    /// play state. Also resent after a seek, so its progress bar follows.
+    #[cfg(target_os = "linux")]
+    fn sync_mpris(&mut self) {
+        // Taken out while we look at the queue (which borrows `self`),
+        // and put back at the end.
+        let Some(mut m) = self.mpris.take() else {
+            return;
+        };
+        let entry = self.queue().current_entry();
+        let path = entry.map(|e| e.path.clone());
+        let loaded = self.loaded.is_some();
+        let fresh = self.mpris_told.as_ref().is_some_and(|(p, l, playing, pos, at)| {
+            let expected = if *playing {
+                pos + at.elapsed().as_secs_f64()
+            } else {
+                *pos
+            };
+            *p == path
+                && *l == loaded
+                && *playing == self.playing
+                && (self.position - expected).abs() < 2.0
+        });
+        if !fresh {
+            let track = entry.map(|e| mpris::Track {
+                title: &e.title,
+                artist: &e.artist,
+                album: &e.album,
+                secs: e.secs(),
+            });
+            m.update(track, loaded, self.playing, self.position);
+            self.mpris_told = Some((path, loaded, self.playing, self.position, Instant::now()));
+        }
+        self.mpris = Some(m);
+    }
+
+    /// In Termux, keep the media notification showing the current track,
+    /// with a play or pause button to match.
+    fn sync_notification(&mut self) {
+        if !self.termux {
+            return;
+        }
+        let entry = self.queue().current_entry();
+        let now = (entry.map(|e| e.path.clone()), self.playing);
+        if self.notified.as_ref() == Some(&now) {
+            return;
+        }
+        match entry {
+            Some(e) => remote::notify(&e.title, &e.artist, self.playing),
+            None => remote::notify("TUInamp Jukebox", "Nothing loaded", false),
+        }
+        self.notified = Some(now);
     }
 
     /// When the current track changes, start reading its cover (and restart
@@ -857,6 +1039,163 @@ impl App {
         }
     }
 
+    fn start_search(&mut self) {
+        self.main_tab = 0;
+        self.searching = true;
+        if !matches!(self.focus, Focus::Library(_)) {
+            self.focus = Focus::Library(0);
+        }
+    }
+
+    fn cycle_repeat(&mut self) {
+        self.repeat = match self.repeat {
+            Repeat::Playlist => Repeat::Single,
+            Repeat::Single => Repeat::Off,
+            Repeat::Off => Repeat::Playlist,
+        }
+    }
+
+    // ───────────────────────────── mouse / touch ─────────────────────────────
+    //
+    // Termux turns a tap into a left click and a swipe into wheel steps, so
+    // this is the touch support too.
+
+    fn on_mouse(&mut self, m: MouseEvent) {
+        if self.confirm_quit {
+            return;
+        }
+        let pos = Position::new(m.column, m.row);
+        let Some(&(rect, hit)) = self.hits.iter().rev().find(|(r, _)| r.contains(pos)) else {
+            return;
+        };
+        match m.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                // A tap anywhere ends typing a search, keeping the filter.
+                self.searching = false;
+                self.on_tap(hit, rect, pos);
+            }
+            // Dragging along the seek or volume bar.
+            MouseEventKind::Drag(MouseButton::Left) if matches!(hit, Hit::Seek | Hit::Volume) => {
+                self.on_tap(hit, rect, pos)
+            }
+            MouseEventKind::ScrollDown => self.on_wheel(hit, WHEEL_ROWS),
+            MouseEventKind::ScrollUp => self.on_wheel(hit, -WHEEL_ROWS),
+            _ => {}
+        }
+    }
+
+    fn on_tap(&mut self, hit: Hit, rect: Rect, pos: Position) {
+        // How far along `rect` the tap was, 0.0 to 1.0.
+        let frac = (pos.x - rect.x) as f64 / rect.width.max(1) as f64;
+        match hit {
+            Hit::Panel(f) => self.focus = f,
+            Hit::Tab(n) => self.go_to_tab(n),
+            Hit::Search => self.start_search(),
+            Hit::Rows { list, first } => self.tap_row(list, first + (pos.y - rect.y) as usize),
+            Hit::Prev => self.step(false),
+            Hit::PlayPause => self.toggle_play(),
+            Hit::Stop => self.stop(),
+            Hit::Next => self.step(true),
+            Hit::Shuffle => self.shuffle = !self.shuffle,
+            Hit::Repeat => self.cycle_repeat(),
+            Hit::Seek => {
+                let len = self.queue().current_entry().map_or(0.0, Entry::secs);
+                self.seek_by(frac * len - self.position);
+            }
+            Hit::Volume => {
+                // The last cell is 100%.
+                let cells = (pos.x - rect.x + 1) as u32;
+                self.volume = (cells * 100 / rect.width.max(1) as u32).min(100) as u16;
+                self.muted = false;
+                self.apply_volume();
+            }
+            Hit::Mute => {
+                self.muted = !self.muted;
+                self.apply_volume();
+            }
+        }
+    }
+
+    /// Tap on row `i` of a list: the first tap selects it, a tap on the
+    /// selected row acts on it, like Enter (artist → its albums, album →
+    /// its tracks, track → play).
+    fn tap_row(&mut self, list: RowList, i: usize) {
+        match list {
+            RowList::Playlist => {
+                self.focus = Focus::Playlist;
+                if i >= self.playlist.len() {
+                    return;
+                }
+                if self.playlist_state.selected() == Some(i) {
+                    self.play_selected();
+                } else {
+                    self.playlist_state.select(Some(i));
+                }
+            }
+            RowList::Saved => {
+                self.focus = Focus::Playlist;
+                if i < SAVED.len() {
+                    self.saved_state.select(Some(i));
+                }
+            }
+            RowList::Artists | RowList::Albums | RowList::Tracks => {
+                let pane = match list {
+                    RowList::Artists => 0,
+                    RowList::Albums => 1,
+                    _ => 2,
+                };
+                self.focus = Focus::Library(pane);
+                if i >= self.browser.pane_len(pane) {
+                    return;
+                }
+                let sel = self.browser.sel[pane];
+                if sel != i {
+                    let delta = i as isize - sel as isize;
+                    self.browser.move_selection(&self.lib, pane, delta);
+                } else if pane == 2 {
+                    self.enter_in_tracks();
+                } else {
+                    self.focus = Focus::Library(pane + 1);
+                }
+            }
+        }
+    }
+
+    /// Wheel or swipe: scroll the list under it (the selection rides
+    /// along), nudge the volume, or seek.
+    fn on_wheel(&mut self, hit: Hit, delta: isize) {
+        let focus = match hit {
+            Hit::Volume | Hit::Mute => {
+                // Up is louder.
+                let v = self.volume as isize - delta / WHEEL_ROWS * 5;
+                self.volume = v.clamp(0, 100) as u16;
+                self.apply_volume();
+                return;
+            }
+            Hit::Seek => return self.seek_by(delta as f64 / WHEEL_ROWS as f64 * 5.0),
+            Hit::Rows { list, .. } => match list {
+                RowList::Playlist | RowList::Saved => Focus::Playlist,
+                RowList::Artists => Focus::Library(0),
+                RowList::Albums => Focus::Library(1),
+                RowList::Tracks => Focus::Library(2),
+            },
+            Hit::Panel(f) => f,
+            _ => return,
+        };
+        self.focus = focus;
+        // Move the view, then the selection by as much, so the list scrolls
+        // under a highlight that stays put (`draw` keeps both in range).
+        let offset = match focus {
+            Focus::Library(p @ (0 | 1)) => self.pane_states[p].offset_mut(),
+            Focus::Library(_) => self.track_state.offset_mut(),
+            Focus::Playlist if self.playlist_tab == 0 => self.playlist_state.offset_mut(),
+            Focus::Playlist if self.playlist_tab == 1 => self.saved_state.offset_mut(),
+            _ => return,
+        };
+        *offset = offset.saturating_add_signed(delta);
+        self.scroll(delta);
+    }
+
     /// Show tab `n` (0-2 the playlist panel's, 3-5 the library panel's)
     /// and focus its panel.
     fn go_to_tab(&mut self, n: usize) {
@@ -897,13 +1236,7 @@ impl App {
             KeyCode::Char('q') if self.playing => self.confirm_quit = true,
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Esc => self.browser.set_query(&self.lib, String::new()),
-            KeyCode::Char('/') => {
-                self.main_tab = 0;
-                self.searching = true;
-                if !matches!(self.focus, Focus::Library(_)) {
-                    self.focus = Focus::Library(0);
-                }
-            }
+            KeyCode::Char('/') => self.start_search(),
             KeyCode::Char('u') => self.rescan(),
             KeyCode::Char('T') => self.cycle_theme(),
             KeyCode::Enter => match self.focus {
@@ -941,13 +1274,7 @@ impl App {
                 self.apply_volume();
             }
             KeyCode::Char('s') => self.shuffle = !self.shuffle,
-            KeyCode::Char('r') => {
-                self.repeat = match self.repeat {
-                    Repeat::Playlist => Repeat::Single,
-                    Repeat::Single => Repeat::Off,
-                    Repeat::Off => Repeat::Playlist,
-                }
-            }
+            KeyCode::Char('r') => self.cycle_repeat(),
             KeyCode::Char('a') => self.browser.toggle_mode(&self.lib),
             // Tabs by number, like cmus views: 1-3 Playlist / Manage /
             // Queue, 4-6 Library / Radio / Youtube. Focus goes there too.
@@ -982,6 +1309,7 @@ impl App {
         frame
             .buffer_mut()
             .set_style(area, Style::new().bg(t.bg).fg(t.fg));
+        self.hits.clear();
 
         // Remember where focus was, so narrow screens can show the right
         // panes even while the Player has focus.
@@ -1047,6 +1375,7 @@ impl App {
         let block = panel(t, "", self.focus == Focus::Player);
         let inner = block.inner(area);
         frame.render_widget(block, area);
+        self.hits.push((area, Hit::Panel(Focus::Player)));
         let [title_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
         bar(
@@ -1137,6 +1466,15 @@ impl App {
         let speed = format!(" {}x", self.speed);
         let bar_width =
             (seek.width as usize).saturating_sub(label.chars().count() + speed.chars().count());
+        let label_width = Span::from(label.as_str()).width() as u16;
+        self.hits.push((
+            Rect {
+                x: seek.x + label_width,
+                width: bar_width as u16,
+                ..seek
+            },
+            Hit::Seek,
+        ));
         let mut seek_line = vec![Span::from(label).fg(t.accent).bold()];
         seek_line.extend(seek_bar(t, bar_width, self.position, buffered, len));
         seek_line.push(Span::from(speed).fg(t.dim));
@@ -1151,42 +1489,70 @@ impl App {
         .areas(controls);
 
         let play_pause = if self.playing { ICON_PAUSE } else { ICON_PLAY };
-        frame.render_widget(
-            Line::from(vec![
-                button(t, ICON_PREV, false),
-                Span::raw(" "),
-                button(t, play_pause, true),
-                Span::raw(" "),
-                button(t, ICON_STOP, false),
-                Span::raw(" "),
-                button(t, ICON_NEXT, false),
-            ]),
+        let button_line = Line::from(vec![
+            button(t, ICON_PREV, false),
+            Span::raw(" "),
+            button(t, play_pause, true),
+            Span::raw(" "),
+            button(t, ICON_STOP, false),
+            Span::raw(" "),
+            button(t, ICON_NEXT, false),
+        ]);
+        let button_hits = [Hit::Prev, Hit::PlayPause, Hit::Stop, Hit::Next];
+        line_hits(
+            &mut self.hits,
             buttons,
+            &button_line,
+            button_hits.into_iter().flat_map(|h| [Some(h), None]),
         );
+        frame.render_widget(button_line, buttons);
 
         let repeat_label = match self.repeat {
             Repeat::Playlist => format!("{ICON_REPEAT} ALL"),
             Repeat::Single => format!("{ICON_REPEAT} 1"),
             Repeat::Off => format!("{ICON_REPEAT} OFF"),
         };
-        frame.render_widget(
-            Line::from(vec![
-                toggle(t, ICON_SHUFFLE.to_string(), self.shuffle),
-                Span::raw(" "),
-                toggle(t, repeat_label, self.repeat != Repeat::Off),
-            ]),
+        let mode_line = Line::from(vec![
+            toggle(t, ICON_SHUFFLE.to_string(), self.shuffle),
+            Span::raw(" "),
+            toggle(t, repeat_label, self.repeat != Repeat::Off),
+        ]);
+        line_hits(
+            &mut self.hits,
             modes,
+            &mode_line,
+            [Some(Hit::Shuffle), None, Some(Hit::Repeat)],
         );
+        frame.render_widget(mode_line, modes);
 
         let vol = if self.muted { 0 } else { self.volume };
+        let vol_label = format!(
+            "{} {:>3}%",
+            if self.muted { ICON_MUTE } else { ICON_VOL },
+            vol
+        );
+        // LineGauge draws the label, a space, then the line.
+        let label_width = (Span::from(vol_label.as_str()).width() as u16).min(volume.width);
+        self.hits.push((
+            Rect {
+                width: label_width,
+                ..volume
+            },
+            Hit::Mute,
+        ));
+        let line_start = (label_width + 1).min(volume.width);
+        self.hits.push((
+            Rect {
+                x: volume.x + line_start,
+                width: volume.width - line_start,
+                ..volume
+            },
+            Hit::Volume,
+        ));
         frame.render_widget(
             LineGauge::default()
                 .ratio(vol as f64 / 100.0)
-                .label(format!(
-                    "{} {:>3}%",
-                    if self.muted { ICON_MUTE } else { ICON_VOL },
-                    vol
-                ))
+                .label(vol_label)
                 .filled_style(Style::new().fg(t.volume))
                 .unfilled_style(Style::new().fg(t.dim)),
             volume,
@@ -1217,19 +1583,21 @@ impl App {
         let block = panel(t, "", focused);
         let inner = block.inner(area);
         frame.render_widget(block, area);
+        self.hits.push((area, Hit::Panel(Focus::Playlist)));
         let [tab_bar, inner, status_bar] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Fill(1),
             Constraint::Length(1),
         ])
         .areas(inner);
-        bar(
-            frame,
+        let tab_line = tabs(t, &[TITLE_PLAYLIST, TITLE_MANAGE, TITLE_QUEUE], self.playlist_tab);
+        line_hits(
+            &mut self.hits,
             tab_bar,
-            tabs(t, &[TITLE_PLAYLIST, TITLE_MANAGE, TITLE_QUEUE], self.playlist_tab),
-            None,
-            Line::default(),
+            &tab_line,
+            (0..3).map(|n| Some(Hit::Tab(n))),
         );
+        bar(frame, tab_bar, tab_line, None, Line::default());
         bar(
             frame,
             status_bar,
@@ -1292,6 +1660,13 @@ impl App {
                 .row_highlight_style(selection(t, focused));
                 let mut state = TableState::default().with_selected(slice_state(sel, &shown));
                 frame.render_stateful_widget(table, inner, &mut state);
+                self.hits.push((
+                    inner,
+                    Hit::Rows {
+                        list: RowList::Playlist,
+                        first: shown.start,
+                    },
+                ));
             }
             1 => {
                 let rows = SAVED.iter().enumerate().map(|(i, (n, c, d))| {
@@ -1313,6 +1688,18 @@ impl App {
                 .header(Row::new(["Name", "Tracks", "Time"]).fg(t.dim))
                 .row_highlight_style(selection(t, focused));
                 frame.render_stateful_widget(table, inner, &mut self.saved_state);
+                // Under the header row.
+                self.hits.push((
+                    Rect {
+                        y: inner.y + 1,
+                        height: inner.height.saturating_sub(1),
+                        ..inner
+                    },
+                    Hit::Rows {
+                        list: RowList::Saved,
+                        first: self.saved_state.offset(),
+                    },
+                ));
             }
             _ => {
                 // Queue: the last two played, then the next four up.
@@ -1377,15 +1764,28 @@ impl App {
             .border_style(border);
         let inner = block.inner(area);
         frame.render_widget(block, area);
+        self.hits
+            .push((area, Hit::Panel(Focus::Library(self.last_lib_pane))));
         let [tab_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
-        bar(
-            frame,
+        let tab_line = tabs(t, &[TITLE_LIBRARY, TITLE_RADIO, TITLE_YOUTUBE], self.main_tab);
+        line_hits(
+            &mut self.hits,
             tab_bar,
-            tabs(t, &[TITLE_LIBRARY, TITLE_RADIO, TITLE_YOUTUBE], self.main_tab),
-            None,
-            search,
+            &tab_line,
+            (3..6).map(|n| Some(Hit::Tab(n))),
         );
+        // The search box hugs the right edge.
+        let search_width = (search.width() as u16).min(tab_bar.width);
+        self.hits.push((
+            Rect {
+                x: tab_bar.right() - search_width,
+                width: search_width,
+                ..tab_bar
+            },
+            Hit::Search,
+        ));
+        bar(frame, tab_bar, tab_line, None, search);
 
         if self.main_tab != 0 {
             let msg = [
@@ -1443,6 +1843,7 @@ impl App {
             artist_title,
             &position(b.sel[0], b.artists.len()),
         );
+        self.hits.push((artist_area, Hit::Panel(Focus::Library(0))));
         // Row 0 of both panes is "All", so the real entries start at 1.
         let sel = Some(b.sel[0]);
         let shown = visible_rows(
@@ -1463,6 +1864,13 @@ impl App {
             .highlight_style(selection(t, focused(0)));
         let mut state = ListState::default().with_selected(slice_state(sel, &shown));
         frame.render_stateful_widget(list, artist_body, &mut state);
+        self.hits.push((
+            artist_body,
+            Hit::Rows {
+                list: RowList::Artists,
+                first: shown.start,
+            },
+        ));
     }
 
     fn draw_albums(&mut self, frame: &mut Frame, album_area: Rect) {
@@ -1479,6 +1887,7 @@ impl App {
             TITLE_ALBUM,
             &position(b.sel[1], b.albums.len()),
         );
+        self.hits.push((album_area, Hit::Panel(Focus::Library(1))));
         let sel = Some(b.sel[1]);
         let shown = visible_rows(
             self.pane_states[1].offset_mut(),
@@ -1507,6 +1916,13 @@ impl App {
             .highlight_style(selection(t, focused(1)));
         let mut state = ListState::default().with_selected(slice_state(sel, &shown));
         frame.render_stateful_widget(list, album_body, &mut state);
+        self.hits.push((
+            album_body,
+            Hit::Rows {
+                list: RowList::Albums,
+                first: shown.start,
+            },
+        ));
     }
 
     fn draw_tracks(&mut self, frame: &mut Frame, track_area: Rect) {
@@ -1528,6 +1944,7 @@ impl App {
             // Tracks has no "All" row, so row 0 is track 1.
             &position((b.sel[2] + 1).min(b.tracks.len()), b.tracks.len()),
         );
+        self.hits.push((track_area, Hit::Panel(Focus::Library(2))));
         // Track count and total time on the last row inside the box.
         let [track_body, footer] =
             Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(track_body);
@@ -1597,6 +2014,18 @@ impl App {
             .row_highlight_style(selection(t, focused(2)));
         let mut state = TableState::default().with_selected(slice_state(sel, &shown));
         frame.render_stateful_widget(table, track_body, &mut state);
+        // Under the column header.
+        self.hits.push((
+            Rect {
+                y: track_body.y + 1,
+                height: track_body.height.saturating_sub(1),
+                ..track_body
+            },
+            Hit::Rows {
+                list: RowList::Tracks,
+                first: shown.start,
+            },
+        ));
     }
 
     fn draw_status(&self, frame: &mut Frame, area: Rect) {
@@ -1866,6 +2295,24 @@ fn tabs(t: &Theme, names: &[&str], selected: usize) -> Line<'static> {
     Line::from(spans.collect::<Vec<_>>())
 }
 
+/// Record a hit area for each span of `line` (drawn left-aligned in
+/// `area`) that has one in `hits`, matched up in order.
+fn line_hits(
+    out: &mut Vec<(Rect, Hit)>,
+    area: Rect,
+    line: &Line,
+    hits: impl IntoIterator<Item = Option<Hit>>,
+) {
+    let mut x = area.x;
+    for (span, hit) in line.spans.iter().zip(hits) {
+        let width = (span.width() as u16).min(area.right().saturating_sub(x));
+        if let Some(hit) = hit {
+            out.push((Rect { x, width, ..area }, hit));
+        }
+        x += width;
+    }
+}
+
 /// A one-row bar like nvim's tabline or statusline, on the normal
 /// background: `left` and `right` hug the edges, `center` sits in the middle.
 fn bar(frame: &mut Frame, area: Rect, left: Line, center: Option<Line>, right: Line) {
@@ -2000,6 +2447,8 @@ fn report_line(r: &ScanReport, total: usize) -> String {
 const USAGE: &str = "\
 Usage: tuinamp [--theme NAME] [FOLDER...]   open the TUI, scanning FOLDERs (default: ~/Music)
        tuinamp scan [FOLDER...]             scan only, print a report, no TUI
+       tuinamp ctl play-pause|play|pause|stop|next|prev
+                                            control the running app (bind media keys to this)
 
 Press T in the app to cycle themes.";
 
@@ -2026,6 +2475,19 @@ fn main() -> Result<()> {
     color_eyre::install()?;
 
     let mut args = std::env::args().skip(1).peekable();
+    // `tuinamp ctl next`: remote control for media keys (see `remote`).
+    if args.next_if(|a| a == "ctl").is_some() {
+        let arg = args.next().unwrap_or_default();
+        let Some(cmd) = remote::Cmd::parse(&arg) else {
+            eprintln!("Usage: tuinamp ctl <{}>", remote::Cmd::NAMES.replace(", ", "|"));
+            std::process::exit(2);
+        };
+        if let Err(e) = remote::send(cmd) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let scan_mode = args.next_if(|a| a == "scan").is_some();
     let settings_path = settings::default_path();
     let mut settings = Settings::load(&settings_path);
@@ -2058,7 +2520,11 @@ fn main() -> Result<()> {
         return scan_only(db_path, roots);
     }
     let mut terminal = ratatui::init();
+    // Clicks, taps (Termux sends touches as clicks) and the wheel.
+    // Shift+drag still selects text in most terminals.
+    let _ = execute!(std::io::stdout(), EnableMouseCapture);
     let result = App::new(db_path, roots, settings, settings_path).run(&mut terminal);
+    let _ = execute!(std::io::stdout(), DisableMouseCapture);
     ratatui::restore();
     result
 }

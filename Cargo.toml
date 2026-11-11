@@ -24,3 +24,8 @@ libc = "0.2"
 # Java VM that only exists inside an app. Already a dependency of cpal.
 [target.'cfg(target_os = "android")'.dependencies]
 ndk = { version = "0.9", default-features = false, features = ["audio", "api-level-26"] }
+
+# MPRIS (desktop Linux): media keys, and the player in GNOME's / KDE's
+# media controls. zbus is D-Bus in pure Rust, so no libdbus needed.
+[target.'cfg(target_os = "linux")'.dependencies]
+souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
