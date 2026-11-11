@@ -1,9 +1,12 @@
 //! TUInamp Jukebox.
 //!
-//! No audio yet. The library tab shows your real music (see `library/`);
-//! the player and playlist panels still use fake data.
+//! No audio yet: the player pretends to play, advancing a timer through the
+//! playlist. The library (see `library/`) and the playlist (`playlist.rs`)
+//! are real; saved playlists (the Manage tab) are still fake data.
 
+mod columns;
 mod library;
+mod playlist;
 mod theme;
 
 use std::{
@@ -18,6 +21,7 @@ use library::{
     browse::{ArtistMode, Browser},
     scan::{self, ScanEvent, ScanReport},
 };
+use playlist::{Entry, Playlist};
 use ratatui::{
     DefaultTerminal, Frame,
     crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
@@ -42,23 +46,7 @@ const ICON_REPEAT: &str = "\u{f01e}";
 const ICON_VOL: &str = "\u{f028}";
 const ICON_MUTE: &str = "\u{f026}";
 
-/// Fake playlist: (title, artist, seconds)
-const TRACKS: &[(&str, &str, u32)] = &[
-    ("One More Time", "Daft Punk", 320),
-    ("Aerodynamic", "Daft Punk", 207),
-    ("Digital Love", "Daft Punk", 298),
-    ("Harder, Better, Faster, Stronger", "Daft Punk", 224),
-    ("Crescendolls", "Daft Punk", 211),
-    ("Nightvision", "Daft Punk", 104),
-    ("Superheroes", "Daft Punk", 237),
-    ("High Life", "Daft Punk", 201),
-    ("Something About Us", "Daft Punk", 231),
-    ("Voyager", "Daft Punk", 227),
-    ("Veridis Quo", "Daft Punk", 345),
-    ("Short Circuit", "Daft Punk", 206),
-    ("Face to Face", "Daft Punk", 238),
-    ("Too Long", "Daft Punk", 600),
-];
+/// Fake saved playlists for the Manage tab: (name, tracks, length).
 const SAVED: &[(&str, u32, &str)] = &[
     ("Discovery", 14, "1:00:49"),
     ("Chill evening", 32, "2:14:51"),
@@ -93,7 +81,7 @@ struct App {
     playing: bool,
     show_remaining: bool,
     position: f64, // seconds into current track
-    current: usize,
+    playlist: Playlist,
     volume: u16,
     muted: bool,
     shuffle: bool,
@@ -114,6 +102,8 @@ struct App {
     /// in `browser.sel`; these only remember how far each list is scrolled.
     pane_states: [ListState; 2],
     track_state: TableState,
+    /// First scrolling column shown in the track table (see `columns`).
+    track_col: usize,
     /// True while typing a search after `/`.
     searching: bool,
     db_path: PathBuf,
@@ -129,20 +119,21 @@ impl App {
     fn new(db_path: PathBuf, roots: Vec<PathBuf>, theme: usize) -> Self {
         // Load the cached library from SQLite: instant, no files are opened.
         // Then rescan in the background to pick up changes since last time.
-        let (tracks, status) = match library::db::open(&db_path).and_then(|c| library::db::load_all(&c)) {
-            Ok(t) => (t, String::new()),
-            Err(e) => (Vec::new(), format!("Library DB error: {e}")),
-        };
+        let (tracks, status) =
+            match library::db::open(&db_path).and_then(|c| library::db::load_all(&c)) {
+                Ok(t) => (t, String::new()),
+                Err(e) => (Vec::new(), format!("Library DB error: {e}")),
+            };
         let lib = Library::new(tracks);
         let mut browser = Browser::new();
         browser.rebuild(&lib);
         let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone()));
         Self {
             quit: false,
-            playing: true,
+            playing: false,
             show_remaining: false,
             position: 0.0,
-            current: 2,
+            playlist: Playlist::default(),
             volume: 70,
             muted: false,
             shuffle: false,
@@ -150,7 +141,7 @@ impl App {
             playlist_tab: 0,
             main_tab: 0,
             focus: Focus::Library(0),
-            playlist_state: TableState::default().with_selected(Some(2)),
+            playlist_state: TableState::default(),
             saved_state: TableState::default().with_selected(Some(0)),
             started: Instant::now(),
             theme,
@@ -158,6 +149,7 @@ impl App {
             browser,
             pane_states: Default::default(),
             track_state: TableState::default(),
+            track_col: 0,
             searching: false,
             db_path,
             roots,
@@ -191,8 +183,10 @@ impl App {
             last = Instant::now();
             if self.playing {
                 self.position += dt;
-                if self.position >= TRACKS[self.current].2 as f64 {
-                    self.next();
+                match self.playlist.current_entry() {
+                    Some(e) if self.position >= e.secs() => self.next(),
+                    Some(_) => {}
+                    None => self.stop(),
                 }
             }
         }
@@ -201,14 +195,83 @@ impl App {
 
     fn next(&mut self) {
         self.position = 0.0;
-        self.current = (self.current + 1) % TRACKS.len();
-        self.playlist_state.select(Some(self.current));
+        self.playlist.next();
+        self.playlist_state.select(self.playlist.current);
     }
 
     fn prev(&mut self) {
         self.position = 0.0;
-        self.current = (self.current + TRACKS.len() - 1) % TRACKS.len();
-        self.playlist_state.select(Some(self.current));
+        self.playlist.prev();
+        self.playlist_state.select(self.playlist.current);
+    }
+
+    fn stop(&mut self) {
+        self.playing = false;
+        self.position = 0.0;
+    }
+
+    fn toggle_play(&mut self) {
+        // Nothing to play on an empty playlist.
+        self.playing = !self.playing && self.playlist.current.is_some();
+    }
+
+    /// Enter in the library: add what's selected to the end of the playlist,
+    /// skipping tracks it already has.
+    /// In the Tracks pane that's one track; in the Artist or Album pane it's
+    /// every track the Tracks pane currently shows (all of the album, all of
+    /// the artist, or everything matching the search).
+    fn add_to_playlist(&mut self, pane: usize) {
+        let b = &self.browser;
+        let picked: &[usize] = if pane == 2 {
+            match b.tracks.get(b.sel[2]) {
+                Some(i) => std::slice::from_ref(i),
+                None => &[],
+            }
+        } else {
+            &b.tracks
+        };
+        let lib = &self.lib;
+        let n = self
+            .playlist
+            .add(picked.iter().map(|&i| Entry::from_item(&lib.items[i])));
+        if self.playlist_state.selected().is_none() {
+            self.playlist_state.select(self.playlist.current);
+        }
+        let skipped = picked.len() - n;
+        self.status = match (picked, n) {
+            ([], _) => "Nothing to add".into(),
+            ([i], 1) => format!("Added “{}”", lib.items[*i].title),
+            ([i], _) => format!("“{}” is already in the playlist", lib.items[*i].title),
+            (_, 0) => format!("All {skipped} tracks are already in the playlist"),
+            (_, n) if skipped > 0 => format!("Added {n} tracks ({skipped} already there)"),
+            (_, n) => format!("Added {n} tracks"),
+        };
+        // Step to the next track, so pressing ⏎ repeatedly adds a run of
+        // songs. Also when it was already there, so you never get stuck.
+        if pane == 2 {
+            self.browser.move_selection(&self.lib, 2, 1);
+        }
+    }
+
+    /// d / Delete in the playlist: remove the selected row.
+    fn remove_from_playlist(&mut self) {
+        let Some(i) = self.playlist_state.selected() else {
+            return;
+        };
+        let Some(title) = self.playlist.entries.get(i).map(|e| e.title.clone()) else {
+            return;
+        };
+        if self.playlist.remove(i) {
+            // It was the one in the player. Without real audio there's no
+            // way to keep "playing" a track that's gone, so stop.
+            self.stop();
+        }
+        // Keep the cursor on the same row, so pressing d again removes the
+        // next one; at the end, step back onto the new last row.
+        let len = self.playlist.len();
+        self.playlist_state
+            .select((len > 0).then(|| i.min(len - 1)));
+        self.status = format!("Removed “{title}”");
     }
 
     /// Drain any messages the scanner thread has sent, without waiting.
@@ -300,7 +363,7 @@ impl App {
         match self.focus {
             Focus::Library(pane) => self.browser.move_selection(&self.lib, pane, delta),
             Focus::Playlist => match self.playlist_tab {
-                0 => move_table(&mut self.playlist_state, TRACKS.len(), delta),
+                0 => move_table(&mut self.playlist_state, self.playlist.len(), delta),
                 1 => move_table(&mut self.saved_state, SAVED.len(), delta),
                 _ => {} // queue: nothing selectable yet
             },
@@ -335,10 +398,17 @@ impl App {
             }
             KeyCode::Char('u') => self.rescan(),
             KeyCode::Char('T') => self.cycle_theme(),
-            KeyCode::Char(' ') => self.playing = !self.playing,
-            KeyCode::Char('x') => {
-                self.playing = false;
-                self.position = 0.0;
+            KeyCode::Char(' ') => self.toggle_play(),
+            KeyCode::Char('x') => self.stop(),
+            KeyCode::Enter => {
+                if let Focus::Library(pane) = self.focus {
+                    self.add_to_playlist(pane);
+                }
+            }
+            KeyCode::Char('d') | KeyCode::Delete
+                if self.focus == Focus::Playlist && self.playlist_tab == 0 =>
+            {
+                self.remove_from_playlist()
             }
             KeyCode::Char('<') => self.prev(),
             KeyCode::Char('>') => self.next(),
@@ -365,6 +435,14 @@ impl App {
             KeyCode::PageUp => self.scroll(-20),
             KeyCode::Char('g') | KeyCode::Home => self.scroll(isize::MIN / 2),
             KeyCode::Char('G') | KeyCode::End => self.scroll(isize::MAX / 2),
+            // Side-scroll the track table's columns. `draw` clamps the
+            // offset to what's actually worth scrolling to.
+            KeyCode::Char('h') | KeyCode::Left if self.focus == Focus::Library(2) => {
+                self.track_col = self.track_col.saturating_sub(1)
+            }
+            KeyCode::Char('l') | KeyCode::Right if self.focus == Focus::Library(2) => {
+                self.track_col += 1
+            }
             _ => {}
         }
     }
@@ -376,7 +454,9 @@ impl App {
         // Paint the theme's background and default text color everywhere
         // first; widgets drawn afterwards only override what they set.
         let area = frame.area();
-        frame.buffer_mut().set_style(area, Style::new().bg(t.bg).fg(t.fg));
+        frame
+            .buffer_mut()
+            .set_style(area, Style::new().bg(t.bg).fg(t.fg));
 
         let [top, main, status] = Layout::vertical([
             Constraint::Length(12),
@@ -384,8 +464,7 @@ impl App {
             Constraint::Length(1),
         ])
         .areas(area);
-        let [player, playlist] =
-            Layout::horizontal([Constraint::Percentage(50); 2]).areas(top);
+        let [player, playlist] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(top);
 
         self.draw_player(frame, player);
         self.draw_playlist(frame, playlist);
@@ -417,7 +496,8 @@ impl App {
         .spacing(1)
         .areas(head);
 
-        let len = TRACKS[self.current].2 as f64;
+        let entry = self.playlist.current_entry();
+        let len = entry.map_or(0.0, Entry::secs);
         let time_text = if self.show_remaining {
             format!("-{}", mmss(len - self.position))
         } else {
@@ -428,7 +508,14 @@ impl App {
             Paragraph::new(vec![
                 Line::from(""),
                 Line::from(format!(" {state_icon}  {time_text}").bold().fg(t.accent)),
-                Line::from(if self.show_remaining { "  remaining" } else { "  elapsed" }.fg(t.dim)),
+                Line::from(
+                    if self.show_remaining {
+                        "  remaining"
+                    } else {
+                        "  elapsed"
+                    }
+                    .fg(t.dim),
+                ),
             ]),
             time,
         );
@@ -441,30 +528,41 @@ impl App {
             viz,
         );
 
+        let bitrate = entry
+            .and_then(|e| e.bitrate)
+            .map(|b| format!("{b} kbps"))
+            .unwrap_or_default();
+        let rate = entry
+            .and_then(|e| e.sample_rate)
+            .map(|r| format!("{:.1} kHz", r as f64 / 1000.0))
+            .unwrap_or_default();
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from(""),
-                Line::from("320 kbps".bold()),
-                Line::from("44.1 kHz".fg(t.dim)),
-                Line::from("stereo".fg(t.dim)),
+                Line::from(bitrate.bold()),
+                Line::from(rate.fg(t.dim)),
             ]),
             quality,
         );
 
         // Track name
-        let (title, artist, _) = TRACKS[self.current];
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::from(title).bold(),
-                Span::from(format!(" - {artist} - Discovery")).fg(t.muted),
-            ])),
-            track,
-        );
+        let track_line = match entry {
+            Some(e) => Line::from(vec![
+                Span::from(e.title.as_str()).bold(),
+                Span::from(format!(" - {} - {}", e.artist, e.album)).fg(t.muted),
+            ]),
+            None => Line::from("Nothing loaded: add tracks from the library with ⏎".fg(t.dim)),
+        };
+        frame.render_widget(Paragraph::new(track_line), track);
 
         // Seek bar
         frame.render_widget(
             LineGauge::default()
-                .ratio((self.position / len).clamp(0.0, 1.0))
+                .ratio(if len > 0.0 {
+                    (self.position / len).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                })
                 .label(format!("{} / {}", mmss(self.position), mmss(len)))
                 .filled_style(Style::new().fg(t.accent))
                 .unfilled_style(Style::new().fg(t.dim)),
@@ -525,29 +623,40 @@ impl App {
     fn draw_playlist(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let focused = self.focus == Focus::Playlist;
-        let total: u32 = TRACKS.iter().map(|t| t.2).sum();
+        let total = (self.playlist.total_ms() / 1000) as u32;
         let block = panel(t, "", focused)
             .title(tabs(t, &["Playlist", "Manage", "Queue"], self.playlist_tab))
             .title_bottom(Line::from(" [Save] [Save as] ").left_aligned())
-            .title_bottom(Line::from(" Discovery* ".fg(t.accent)).centered())
+            .title_bottom(Line::from(" Untitled* ".fg(t.accent)).centered())
             .title_bottom(
-                Line::from(format!(" {} trk · {} ", TRACKS.len(), hmmss(total))).right_aligned(),
+                Line::from(format!(" {} trk · {} ", self.playlist.len(), hmmss(total)))
+                    .right_aligned(),
             );
         let inner = block.inner(area);
         frame.render_widget(block, area);
 
         match self.playlist_tab {
+            0 if self.playlist.is_empty() => centered_message(
+                t,
+                frame,
+                inner,
+                "Empty. Press ⏎ on a track, album or artist in the library to add it.",
+            ),
             0 => {
-                let rows = TRACKS.iter().enumerate().map(|(i, (title, a, d))| {
-                    let marker = if i == self.current { ICON_PLAY } else { " " };
+                // Wide enough for the biggest row number.
+                let num_width = self.playlist.len().to_string().len();
+                let rows = self.playlist.entries.iter().enumerate().map(|(i, e)| {
+                    let is_current = Some(i) == self.playlist.current;
+                    let marker = if is_current { ICON_PLAY } else { " " };
                     let row = Row::new(vec![
                         Cell::from(marker),
-                        Cell::from(format!("{:>2}", i + 1)),
-                        Cell::from(*title),
-                        Cell::from(*a),
-                        Cell::from(mmss(*d as f64)),
-                    ]);
-                    if i == self.current {
+                        Cell::from(format!("{:>num_width$}", i + 1)).fg(t.dim),
+                        Cell::from(e.title.as_str()),
+                        Cell::from(e.artist.as_str()).fg(t.muted),
+                        Cell::from(mmss(e.secs())).fg(t.dim),
+                    ])
+                    .style(stripe(t, i));
+                    if is_current {
                         row.fg(t.playing).bold()
                     } else {
                         row
@@ -557,7 +666,7 @@ impl App {
                     rows,
                     [
                         Constraint::Length(1),
-                        Constraint::Length(2),
+                        Constraint::Length(num_width as u16),
                         Constraint::Fill(2),
                         Constraint::Fill(1),
                         Constraint::Length(5),
@@ -567,31 +676,44 @@ impl App {
                 frame.render_stateful_widget(table, inner, &mut self.playlist_state);
             }
             1 => {
-                let rows = SAVED.iter().map(|(n, c, d)| {
-                    Row::new(vec![Cell::from(*n), Cell::from(format!("{c} trk")), Cell::from(*d)])
+                let rows = SAVED.iter().enumerate().map(|(i, (n, c, d))| {
+                    Row::new(vec![
+                        Cell::from(*n),
+                        Cell::from(format!("{c} trk")),
+                        Cell::from(*d),
+                    ])
+                    .style(stripe(t, i))
                 });
                 let table = Table::new(
                     rows,
-                    [Constraint::Fill(1), Constraint::Length(8), Constraint::Length(8)],
+                    [
+                        Constraint::Fill(1),
+                        Constraint::Length(8),
+                        Constraint::Length(8),
+                    ],
                 )
                 .header(Row::new(["Name", "Tracks", "Time"]).fg(t.dim))
                 .row_highlight_style(selection(t, focused));
                 frame.render_stateful_widget(table, inner, &mut self.saved_state);
             }
             _ => {
-                let mut lines: Vec<Line> = TRACKS[..self.current]
+                // Queue: the last two played, then the next four up.
+                let entries = &self.playlist.entries;
+                let cur = self.playlist.current.unwrap_or(0);
+                let mut lines: Vec<Line> = entries[..cur]
                     .iter()
                     .rev()
                     .take(2)
                     .rev()
-                    .map(|(title, _, _)| Line::from(format!("  ✓ {title}")).fg(t.dim))
+                    .map(|e| Line::from(format!("  ✓ {}", e.title)).fg(t.dim))
                     .collect();
                 lines.extend(
-                    TRACKS[self.current + 1..]
+                    entries
                         .iter()
+                        .skip(cur + 1)
                         .take(4)
                         .enumerate()
-                        .map(|(i, (title, _, _))| Line::from(format!("  {}. {title}", i + 1))),
+                        .map(|(i, e)| Line::from(format!("  {}. {}", i + 1, e.title))),
                 );
                 frame.render_widget(Paragraph::new(lines), inner);
             }
@@ -615,16 +737,25 @@ impl App {
         } else if !self.browser.query.is_empty() {
             (
                 Line::from(vec![
-                    Span::from(format!(" /{} ", self.browser.query)).fg(t.search).bold(),
+                    Span::from(format!(" /{} ", self.browser.query))
+                        .fg(t.search)
+                        .bold(),
                     Span::from("Esc clears ").fg(t.dim),
                 ]),
                 Style::new().fg(t.border),
             )
         } else {
-            (Line::from(" / search… ".fg(t.dim)), Style::new().fg(t.border))
+            (
+                Line::from(" / search… ".fg(t.dim)),
+                Style::new().fg(t.border),
+            )
         };
         let block = Block::bordered()
-            .border_type(if self.searching { BorderType::Thick } else { BorderType::Rounded })
+            .border_type(if self.searching {
+                BorderType::Thick
+            } else {
+                BorderType::Rounded
+            })
             .border_style(border)
             .title(tabs(t, &["Library", "Radio", "Youtube"], self.main_tab))
             .title(search.right_aligned());
@@ -632,7 +763,11 @@ impl App {
         frame.render_widget(block, area);
 
         if self.main_tab != 0 {
-            let msg = ["", "Radio stations: coming soon", "Youtube Music: coming soon"][self.main_tab];
+            let msg = [
+                "",
+                "Radio stations: coming soon",
+                "Youtube Music: coming soon",
+            ][self.main_tab];
             centered_message(t, frame, inner, msg);
             return;
         }
@@ -653,7 +788,9 @@ impl App {
             ArtistMode::Artist => " Artist ",
         };
         let items = std::iter::once(ListItem::new(format!("All ({})", b.artists.len())))
-            .chain(b.artists.iter().map(|a| ListItem::new(a.as_str())));
+            .chain(b.artists.iter().map(|a| ListItem::new(a.as_str())))
+            .enumerate()
+            .map(|(i, item)| item.style(stripe(t, i)));
         let list = List::new(items)
             .block(panel(t, artist_title, focused(0)))
             .highlight_symbol("▸ ")
@@ -663,8 +800,8 @@ impl App {
 
         // Album pane: "Discovery  2001", plus the artist when showing All.
         let show_album_artist = b.sel[0] == 0;
-        let items = std::iter::once(ListItem::new(format!("All ({})", b.albums.len()))).chain(
-            b.albums.iter().map(|al| {
+        let items = std::iter::once(ListItem::new(format!("All ({})", b.albums.len())))
+            .chain(b.albums.iter().map(|al| {
                 let mut spans = vec![Span::raw(al.name.as_str())];
                 if let Some(y) = al.year {
                     spans.push(format!("  {y}").fg(t.dim));
@@ -673,8 +810,9 @@ impl App {
                     spans.push(format!("  · {}", al.album_artist).fg(t.dim));
                 }
                 ListItem::new(Line::from(spans))
-            }),
-        );
+            }))
+            .enumerate()
+            .map(|(i, item)| item.style(stripe(t, i)));
         let list = List::new(items)
             .block(panel(t, " Album ", focused(1)))
             .highlight_symbol("▸ ")
@@ -683,10 +821,18 @@ impl App {
         frame.render_stateful_widget(list, album_area, &mut self.pane_states[1]);
 
         // Track pane
-        let total_ms: u64 = b.tracks.iter().map(|&i| self.lib.items[i].track.duration_ms as u64).sum();
+        let total_ms: u64 = b
+            .tracks
+            .iter()
+            .map(|&i| self.lib.items[i].track.duration_ms as u64)
+            .sum();
         let block = panel(t, " Tracks ", focused(2)).title_bottom(
-            Line::from(format!(" {} tracks · {} ", b.tracks.len(), hmmss((total_ms / 1000) as u32)))
-                .right_aligned(),
+            Line::from(format!(
+                " {} tracks · {} ",
+                b.tracks.len(),
+                hmmss((total_ms / 1000) as u32)
+            ))
+            .right_aligned(),
         );
         if b.tracks.is_empty() {
             let msg = if self.scan_rx.is_some() && self.lib.len() == 0 {
@@ -701,55 +847,81 @@ impl App {
             centered_message(t, frame, inner, msg);
             return;
         }
-        let rows = b.tracks.iter().map(|&i| {
-            let it = &self.lib.items[i];
-            let tr = &it.track;
-            let num = match (tr.disc, tr.track_no) {
-                (Some(d), Some(n)) if d > 1 => format!("{d}-{n:02}"),
-                (_, Some(n)) => format!("{n:>2}"),
-                _ => String::new(),
-            };
-            Row::new(vec![
-                Cell::from(num).fg(t.dim),
-                Cell::from(it.title.as_str()),
-                Cell::from(it.artist.as_str()).fg(t.muted),
-                Cell::from(it.album.as_str()).fg(t.dim),
-                Cell::from(mmss(tr.duration_ms as f64 / 1000.0)).fg(t.dim),
-            ])
+        // Inner width = pane minus its two border cells.
+        let view = columns::view(track_area.width.saturating_sub(2), &mut self.track_col);
+        let last = view.cols.len() - 1;
+        let header = view.cols.iter().enumerate().map(|(n, c)| {
+            // Arrows on the edges of the scrolling part hint at hidden columns.
+            let name = c.header();
+            if n == columns::PINNED_LEFT.len() && view.more_left {
+                format!("◂ {name}")
+            } else if n == last - columns::PINNED_RIGHT.len() && view.more_right {
+                format!("{name} ▸")
+            } else {
+                name.to_string()
+            }
         });
-        let table = Table::new(
-            rows,
-            [
-                Constraint::Length(4),
-                Constraint::Fill(3),
-                Constraint::Fill(2),
-                Constraint::Fill(2),
-                Constraint::Length(5),
-            ],
-        )
-        .block(block)
-        .row_highlight_style(selection(t, focused(2)));
+        let rows = b.tracks.iter().enumerate().map(|(n, &i)| {
+            let it = &self.lib.items[i];
+            Row::new(view.cols.iter().map(|c| c.cell(it, t))).style(stripe(t, n))
+        });
+        let table = Table::new(rows, view.cols.iter().map(|c| c.constraint()))
+            .header(Row::new(header).fg(t.dim).bold())
+            .block(block)
+            .row_highlight_style(selection(t, focused(2)));
         self.track_state.select(Some(b.sel[2]));
         frame.render_stateful_widget(table, track_area, &mut self.track_state);
     }
 
     fn draw_status(&self, frame: &mut Frame, area: Rect) {
         let t = self.t();
+        // What Enter / d do depends on the focused panel, so say so.
+        let context: &[(&str, &str)] = match self.focus {
+            Focus::Library(_) => &[("⏎", "add to playlist")],
+            Focus::Playlist if self.playlist_tab == 0 => &[("d", "remove")],
+            _ => &[],
+        };
         let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if self.searching {
-            (" SEARCH ", t.search, &[("type", "filter library"), ("⏎", "keep filter"), ("Esc", "clear")])
+            (
+                " SEARCH ",
+                t.search,
+                &[
+                    ("type", "filter library"),
+                    ("⏎", "keep filter"),
+                    ("Esc", "clear"),
+                ],
+            )
         } else {
             (
                 " NORMAL ",
                 t.accent,
                 &[
-                    ("^hjkl", "panel"), ("jk", "move"), ("/", "search"), ("␣", "play/pause"),
-                    ("<>", "prev/next"), ("+-", "vol"), ("s", "shuffle"), ("r", "repeat"),
-                    ("Tab", "playlist tab"), ("a", "artist mode"), ("u", "rescan"), ("T", "theme"),
+                    ("^hjkl", "panel"),
+                    ("jk", "move"),
+                    ("hl", "columns"),
+                    ("/", "search"),
+                    ("␣", "play/pause"),
+                    ("<>", "prev/next"),
+                    ("+-", "vol"),
+                    ("s", "shuffle"),
+                    ("r", "repeat"),
+                    ("Tab", "playlist tab"),
+                    ("a", "artist mode"),
+                    ("u", "rescan"),
+                    ("T", "theme"),
                     ("q", "quit"),
                 ],
             )
         };
-        let mut spans = vec![Span::from(mode).bg(mode_color).fg(t.on_accent).bold(), Span::raw(" ")];
+        let mut spans = vec![
+            Span::from(mode).bg(mode_color).fg(t.on_accent).bold(),
+            Span::raw(" "),
+        ];
+        let keys = if self.searching {
+            keys
+        } else {
+            &[context, keys].concat()
+        };
         for (k, d) in keys {
             spans.push(Span::from(*k).fg(mode_color).bold());
             spans.push(Span::from(format!(" {d}  ")).fg(t.dim));
@@ -761,21 +933,32 @@ impl App {
             None => self.status.clone(),
         };
         let right = Line::from(format!("{right} ").fg(t.muted));
-        let [left_area, right_area] =
-            Layout::horizontal([Constraint::Fill(1), Constraint::Length(right.width() as u16)]).areas(area);
+        let [left_area, right_area] = Layout::horizontal([
+            Constraint::Fill(1),
+            Constraint::Length(right.width() as u16),
+        ])
+        .areas(area);
         frame.render_widget(Line::from(spans), left_area);
         frame.render_widget(right, right_area);
     }
 
     /// Fake spectrum: a few sine waves moving over time. Freezes when paused.
     fn fake_spectrum(&self, n: usize) -> Vec<u64> {
-        let t = if self.playing { self.started.elapsed().as_secs_f64() } else { 0.0 };
+        let t = if self.playing {
+            self.started.elapsed().as_secs_f64()
+        } else {
+            0.0
+        };
         (0..n)
             .map(|i| {
                 let x = i as f64 / n.max(1) as f64;
                 let v = (x * 9.0 + t * 3.1).sin() * 0.5 + (x * 23.0 - t * 5.3).sin() * 0.3 + 0.9;
                 let falloff = 1.0 - x * 0.6; // bass louder than treble
-                if self.playing { (v * falloff * 55.0).clamp(0.0, 100.0) as u64 } else { 2 }
+                if self.playing {
+                    (v * falloff * 55.0).clamp(0.0, 100.0) as u64
+                } else {
+                    2
+                }
             })
             .collect()
     }
@@ -799,11 +982,24 @@ fn panel<'a>(t: &Theme, title: &'a str, focused: bool) -> Block<'a> {
         .title(title)
 }
 
+/// Zebra striping: odd rows get the theme's `stripe` background.
+/// The selection style is drawn on top, so it still wins.
+fn stripe(t: &Theme, i: usize) -> Style {
+    if i % 2 == 1 {
+        Style::new().bg(t.stripe)
+    } else {
+        Style::new()
+    }
+}
+
 /// Selected row style: solid accent when the panel has focus, a subtle
 /// background otherwise (so you still see where each panel's cursor is).
 fn selection(t: &Theme, focused: bool) -> Style {
     if focused {
-        Style::new().bg(t.accent).fg(t.on_accent).add_modifier(Modifier::BOLD)
+        Style::new()
+            .bg(t.accent)
+            .fg(t.on_accent)
+            .add_modifier(Modifier::BOLD)
     } else {
         Style::new().bg(t.surface).fg(t.accent)
     }
@@ -817,7 +1013,11 @@ fn tabs(t: &Theme, names: &[&str], selected: usize) -> Line<'static> {
             spans.push(Span::from(" │ ").fg(t.dim));
         }
         let s = Span::from(name.to_string());
-        spans.push(if i == selected { s.fg(t.accent).bold().underlined() } else { s.fg(t.muted) });
+        spans.push(if i == selected {
+            s.fg(t.accent).bold().underlined()
+        } else {
+            s.fg(t.muted)
+        });
     }
     spans.push(Span::raw(" "));
     Line::from(spans)
@@ -826,17 +1026,29 @@ fn tabs(t: &Theme, names: &[&str], selected: usize) -> Line<'static> {
 /// A borderless "button": glyph with a background highlight.
 fn button(t: &Theme, icon: &str, primary: bool) -> Span<'static> {
     let s = Span::from(format!("  {icon}  "));
-    if primary { s.bg(t.accent).fg(t.on_accent) } else { s.bg(t.surface).fg(t.fg) }
+    if primary {
+        s.bg(t.accent).fg(t.on_accent)
+    } else {
+        s.bg(t.surface).fg(t.fg)
+    }
 }
 
 fn toggle(t: &Theme, label: String, on: bool) -> Span<'static> {
     let s = Span::from(format!(" {label} "));
-    if on { s.fg(t.accent).bold() } else { s.fg(t.dim) }
+    if on {
+        s.fg(t.accent).bold()
+    } else {
+        s.fg(t.dim)
+    }
 }
 
 fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
-    let [_, mid, _] =
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+    let [_, mid, _] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
     frame.render_widget(Paragraph::new(msg.fg(t.dim)).centered(), mid);
 }
 
@@ -851,7 +1063,10 @@ fn hmmss(s: u32) -> String {
 
 /// "Library: 8,091 tracks · 12 read · 8,079 unchanged · 352 WMA skipped · 1.2 s"
 fn report_line(r: &ScanReport, total: usize) -> String {
-    let mut s = format!("Library: {} tracks · {} read · {} unchanged", total, r.read, r.unchanged);
+    let mut s = format!(
+        "Library: {} tracks · {} read · {} unchanged",
+        total, r.read, r.unchanged
+    );
     if r.removed > 0 {
         s += &format!(" · {} removed", r.removed);
     }

@@ -52,7 +52,10 @@ impl Browser {
     }
 
     pub fn selected_artist(&self) -> Option<&str> {
-        self.sel[0].checked_sub(1).and_then(|i| self.artists.get(i)).map(String::as_str)
+        self.sel[0]
+            .checked_sub(1)
+            .and_then(|i| self.artists.get(i))
+            .map(String::as_str)
     }
 
     pub fn selected_album(&self) -> Option<&AlbumEntry> {
@@ -113,7 +116,9 @@ impl Browser {
     /// cursor jump).
     pub fn reload(&mut self, lib: &Library) {
         let artist = self.selected_artist().map(str::to_owned);
-        let album = self.selected_album().map(|a| (a.album_artist.clone(), a.name.clone()));
+        let album = self
+            .selected_album()
+            .map(|a| (a.album_artist.clone(), a.name.clone()));
         let track = self.sel[2];
         self.sel = [0; 3];
         self.rebuild(lib);
@@ -124,7 +129,11 @@ impl Browser {
             }
         }
         if let Some((aa, name)) = album {
-            if let Some(i) = self.albums.iter().position(|a| a.album_artist == aa && a.name == name) {
+            if let Some(i) = self
+                .albums
+                .iter()
+                .position(|a| a.album_artist == aa && a.name == name)
+            {
                 self.sel[1] = i + 1;
                 self.rebuild(lib);
                 self.sel[2] = track.min(self.tracks.len().saturating_sub(1));
@@ -137,9 +146,16 @@ impl Browser {
     pub fn rebuild(&mut self, lib: &Library) {
         // 1. Tracks matching the search. Every word must appear somewhere,
         //    so "daft disc" finds Daft Punk's Discovery.
-        let words: Vec<String> = normalize(&self.query).split_whitespace().map(String::from).collect();
+        let words: Vec<String> = normalize(&self.query)
+            .split_whitespace()
+            .map(String::from)
+            .collect();
         let matching: Vec<usize> = (0..lib.items.len())
-            .filter(|&i| words.iter().all(|w| lib.items[i].haystack.contains(w.as_str())))
+            .filter(|&i| {
+                words
+                    .iter()
+                    .all(|w| lib.items[i].haystack.contains(w.as_str()))
+            })
             .collect();
 
         // 2. Artist pane: unique artist names, sorted ignoring case/accents.
@@ -162,7 +178,10 @@ impl Browser {
 
         // 3. Album pane: albums of the selected artist (or all of them).
         let by_artist: Vec<usize> = match &artist {
-            Some(a) => matching.into_iter().filter(|&i| artist_of(i) == a).collect(),
+            Some(a) => matching
+                .into_iter()
+                .filter(|&i| artist_of(i) == a)
+                .collect(),
             None => matching,
         };
         let mut albums: Vec<AlbumEntry> = Vec::new();
@@ -200,7 +219,9 @@ impl Browser {
         self.tracks = match self.selected_album() {
             Some(al) => by_artist
                 .into_iter()
-                .filter(|&i| lib.items[i].album_artist == al.album_artist && lib.items[i].album == al.name)
+                .filter(|&i| {
+                    lib.items[i].album_artist == al.album_artist && lib.items[i].album == al.name
+                })
                 .collect(),
             None => by_artist,
         };

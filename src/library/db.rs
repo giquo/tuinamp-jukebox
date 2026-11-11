@@ -12,7 +12,7 @@ use rusqlite::{Connection, Row, params};
 use super::model::Track;
 
 /// Bump this and add a migration step in `migrate` whenever the schema changes.
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 
 /// Open (or create) the database file and make sure the schema is current.
 pub fn open(path: &Path) -> Result<Connection> {
@@ -56,7 +56,14 @@ fn migrate(conn: &Connection) -> Result<()> {
             );",
         )?;
     }
-    // Future: `if version < 2 { conn.execute_batch("ALTER TABLE ...")?; }`
+    if version < 2 {
+        // Existing rows get the DEFAULT, so everyone starts at 0 plays.
+        conn.execute_batch(
+            "ALTER TABLE tracks ADD COLUMN play_count  INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE tracks ADD COLUMN last_played INTEGER;",
+        )?;
+    }
+    // Next change: `if version < 3 { ... }` and bump SCHEMA_VERSION.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -75,7 +82,8 @@ pub fn load_fingerprints(conn: &Connection) -> Result<HashMap<PathBuf, (i64, i64
 pub fn load_all(conn: &Connection) -> Result<Vec<Track>> {
     let mut stmt = conn.prepare(
         "SELECT path, mtime, size, title, artist, album_artist, album, genre, year,
-                disc, track_no, compilation, duration_ms, bitrate, sample_rate, date_added
+                disc, track_no, compilation, duration_ms, bitrate, sample_rate, date_added,
+                play_count, last_played
          FROM tracks",
     )?;
     let rows = stmt.query_map([], row_to_track)?;
@@ -100,7 +108,21 @@ fn row_to_track(r: &Row) -> rusqlite::Result<Track> {
         bitrate: r.get(13)?,
         sample_rate: r.get(14)?,
         date_added: r.get(15)?,
+        play_count: r.get(16)?,
+        last_played: r.get(17)?,
     })
+}
+
+/// Count one play of `path`, at `when` (seconds since 1970).
+/// `play_count = play_count + 1` happens inside SQLite, so it can't lose a
+/// count even if the scanner is writing at the same moment.
+#[allow(dead_code)] // called by the player once real playback exists
+pub fn record_play(conn: &Connection, path: &Path, when: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE tracks SET play_count = play_count + 1, last_played = ?2 WHERE path = ?1",
+        params![path_to_bytes(path), when],
+    )?;
+    Ok(())
 }
 
 /// Insert/update changed tracks and delete removed ones, all in one
@@ -173,4 +195,51 @@ fn path_to_bytes(p: &Path) -> Vec<u8> {
 #[cfg(not(unix))]
 fn bytes_to_path(b: Vec<u8>) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(&b).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(path: &str, title: &str) -> Track {
+        Track {
+            path: path.into(),
+            mtime: 1,
+            size: 1,
+            title: Some(title.into()),
+            artist: None,
+            album_artist: None,
+            album: None,
+            genre: None,
+            year: None,
+            disc: None,
+            track_no: None,
+            compilation: false,
+            duration_ms: 0,
+            bitrate: None,
+            sample_rate: None,
+            date_added: 0,
+            play_count: 0,
+            last_played: None,
+        }
+    }
+
+    /// Plays are counted, and a rescan of a re-tagged file doesn't reset them.
+    #[test]
+    fn play_count_survives_rescan() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let path = Path::new("/music/a.flac");
+
+        apply_changes(&mut conn, &[track("/music/a.flac", "Old")], &[]).unwrap();
+        record_play(&conn, path, 100).unwrap();
+        record_play(&conn, path, 200).unwrap();
+        // The scanner re-reads the file after its tags changed:
+        apply_changes(&mut conn, &[track("/music/a.flac", "New")], &[]).unwrap();
+
+        let all = load_all(&conn).unwrap();
+        assert_eq!(all[0].title.as_deref(), Some("New"));
+        assert_eq!(all[0].play_count, 2);
+        assert_eq!(all[0].last_played, Some(200));
+    }
 }

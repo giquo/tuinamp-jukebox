@@ -12,6 +12,9 @@ pub struct Theme {
     pub bg: Color,
     /// Subtle highlight: the playing row, unfocused selections, buttons.
     pub surface: Color,
+    /// Background of every other row in lists, so long lists are easier to
+    /// follow across. Fainter than `surface`, so selections still stand out.
+    pub stripe: Color,
     /// Normal text.
     pub fg: Color,
     /// Secondary text (artist column, inactive tabs).
@@ -38,6 +41,19 @@ const fn hex(c: u32) -> Color {
     Color::Rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
+/// Mix two hex colors: `pct` = 0 gives `a`, 100 gives `b`.
+const fn blend(a: u32, b: u32, pct: u32) -> u32 {
+    let mut out = 0;
+    let mut shift = 0;
+    while shift < 24 {
+        let x = (a >> shift) & 0xff;
+        let y = (b >> shift) & 0xff;
+        out |= ((x * (100 - pct) + y * pct) / 100) << shift;
+        shift += 8;
+    }
+    out
+}
+
 /// Build a theme from 11 hex colors, in this order:
 /// bg, surface, fg, muted, dim, border, accent, search, playing, spectrum, volume.
 /// Text on accent backgrounds uses `bg`, which works for dark and light themes.
@@ -46,6 +62,8 @@ const fn palette(name: &'static str, c: [u32; 11]) -> Theme {
         name,
         bg: hex(c[0]),
         surface: hex(c[1]),
+        // A step from bg toward surface, so stripes are subtle.
+        stripe: hex(blend(c[0], c[1], 40)),
         fg: hex(c[2]),
         muted: hex(c[3]),
         dim: hex(c[4]),
@@ -65,6 +83,8 @@ const TERMINAL: Theme = Theme {
     name: "Terminal",
     bg: Color::Reset,
     surface: Color::Rgb(45, 45, 60),
+    // We don't know the terminal's background, so assume a dark one.
+    stripe: Color::Rgb(28, 28, 36),
     fg: Color::Reset,
     muted: Color::Gray,
     dim: Color::DarkGray,
@@ -131,7 +151,11 @@ pub const THEMES: &[Theme] = &[
 /// Part of a name works too, first match wins: "catppuccin" → Catppuccin Mocha,
 /// "tokyo" → Tokyo Night, "frappe" → Catppuccin Frappé.
 pub fn find(name: &str) -> Option<usize> {
-    let squash = |s: &str| deunicode::deunicode(s).to_lowercase().replace([' ', '-', '_'], "");
+    let squash = |s: &str| {
+        deunicode::deunicode(s)
+            .to_lowercase()
+            .replace([' ', '-', '_'], "")
+    };
     let want = squash(name);
     if want.is_empty() {
         return None;

@@ -34,6 +34,13 @@ pub struct Track {
 
     /// When the file first entered the library (seconds since 1970).
     pub date_added: i64,
+
+    /// How many times it was played, and when last (seconds since 1970).
+    /// These belong to *us*, not the file: the scanner never writes them,
+    /// so re-tagging a file in Picard keeps its play count.
+    pub play_count: u32,
+    #[allow(dead_code)] // not shown anywhere yet
+    pub last_played: Option<i64>,
 }
 
 impl Track {

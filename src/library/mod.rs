@@ -50,8 +50,20 @@ impl Library {
     pub fn new(tracks: Vec<Track>) -> Self {
         let mut items: Vec<Item> = tracks.into_iter().map(Item::new).collect();
         items.sort_by(|a, b| {
-            (&a.album_artist_key, a.track.year, &a.album_key, a.track.disc, a.track.track_no)
-                .cmp(&(&b.album_artist_key, b.track.year, &b.album_key, b.track.disc, b.track.track_no))
+            (
+                &a.album_artist_key,
+                a.track.year,
+                &a.album_key,
+                a.track.disc,
+                a.track.track_no,
+            )
+                .cmp(&(
+                    &b.album_artist_key,
+                    b.track.year,
+                    &b.album_key,
+                    b.track.disc,
+                    b.track.track_no,
+                ))
                 .then_with(|| a.track.path.cmp(&b.track.path))
         });
         Self { items }
@@ -64,7 +76,10 @@ impl Library {
 
 impl Item {
     fn new(track: Track) -> Self {
-        let artist = track.artist.clone().unwrap_or_else(|| UNKNOWN_ARTIST.into());
+        let artist = track
+            .artist
+            .clone()
+            .unwrap_or_else(|| UNKNOWN_ARTIST.into());
         let album_artist = match (&track.album_artist, track.compilation) {
             (Some(a), _) => a.clone(),
             (None, true) => VARIOUS_ARTISTS.into(),

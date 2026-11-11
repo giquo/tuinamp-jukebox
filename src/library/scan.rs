@@ -29,8 +29,8 @@ use super::{db, model::Track};
 
 /// Extensions `lofty` can read tags from.
 const SUPPORTED: &[&str] = &[
-    "mp3", "flac", "ogg", "oga", "opus", "spx", "m4a", "m4b", "aac", "wav", "aif", "aiff",
-    "aifc", "ape", "mpc", "wv",
+    "mp3", "flac", "ogg", "oga", "opus", "spx", "m4a", "m4b", "aac", "wav", "aif", "aiff", "aifc",
+    "ape", "mpc", "wv",
 ];
 /// Audio we know about but can't read yet. Counted so the user knows they exist.
 const UNSUPPORTED: &[&str] = &["wma"];
@@ -56,9 +56,15 @@ pub struct ScanReport {
 /// Messages the background scanner sends to the UI thread.
 pub enum ScanEvent {
     /// `done` of `total` changed files read so far.
-    Progress { done: usize, total: usize },
+    Progress {
+        done: usize,
+        total: usize,
+    },
     /// Finished: the report plus the whole library, freshly loaded from the DB.
-    Done { report: ScanReport, tracks: Vec<Track> },
+    Done {
+        report: ScanReport,
+        tracks: Vec<Track>,
+    },
     Failed(String),
 }
 
@@ -121,7 +127,10 @@ fn run(db_path: &Path, roots: &[PathBuf], tx: &Sender<ScanEvent>) -> color_eyre:
     db::apply_changes(&mut conn, &tracks, &removed)?;
     let all = db::load_all(&conn)?;
     report.elapsed = started.elapsed();
-    let _ = tx.send(ScanEvent::Done { report, tracks: all });
+    let _ = tx.send(ScanEvent::Done {
+        report,
+        tracks: all,
+    });
     Ok(())
 }
 
@@ -142,7 +151,11 @@ struct Walk {
 
 /// Recursively list the audio files under every root.
 fn walk(roots: &[PathBuf]) -> Walk {
-    let mut out = Walk { files: Vec::new(), unsupported: 0, errored: Vec::new() };
+    let mut out = Walk {
+        files: Vec::new(),
+        unsupported: 0,
+        errored: Vec::new(),
+    };
     let mut seen = HashSet::new();
     for root in roots {
         // follow_links: ~/Music often contains symlinks to other drives.
@@ -223,6 +236,9 @@ fn read_track(f: &FileOnDisk, now: i64) -> (Track, bool) {
         bitrate: None,
         sample_rate: None,
         date_added: now,
+        // Ignored by the upsert; the database keeps its own values.
+        play_count: 0,
+        last_played: None,
     };
 
     // Skip embedded cover art: it can be megabytes per file and we don't
@@ -267,5 +283,7 @@ fn clean(s: Option<std::borrow::Cow<'_, str>>) -> Option<String> {
 }
 
 fn unix_now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
