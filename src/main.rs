@@ -1,18 +1,20 @@
 //! TUInamp Jukebox.
 //!
-//! No audio yet: the player pretends to play, advancing a timer through the
-//! playlist. The library (see `library/`) and the playlist (`playlist.rs`)
-//! are real; saved playlists (the Manage tab) are still fake data.
+//! The library (`library/`), playlist (`playlist.rs`) and audio playback
+//! (`player.rs`, with the analyzer in `spectrum.rs`) are real. Still fake:
+//! saved playlists (the Manage tab) and shuffle.
 
 mod columns;
 mod library;
+mod player;
 mod playlist;
+mod spectrum;
 mod theme;
 
 use std::{
     path::PathBuf,
     sync::mpsc::{Receiver, TryRecvError},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use color_eyre::Result;
@@ -21,6 +23,7 @@ use library::{
     browse::{ArtistMode, Browser},
     scan::{self, ScanEvent, ScanReport},
 };
+use player::Audio;
 use playlist::{Entry, Playlist};
 use ratatui::{
     DefaultTerminal, Frame,
@@ -33,6 +36,7 @@ use ratatui::{
         Table, TableState,
     },
 };
+use spectrum::Analyzer;
 use theme::{THEMES, Theme};
 
 // Nerd Font glyphs (Font Awesome set included in Nerd Fonts).
@@ -59,6 +63,18 @@ enum Repeat {
     Playlist,
     Single,
     Off,
+}
+
+/// Where the loaded track came from, which decides what plays next.
+enum PlayFrom {
+    /// The playlist.
+    Playlist,
+    /// Started with Space in the library's Tracks pane. Holds a snapshot of
+    /// what's queued from there: the whole Tracks pane if the playlist was
+    /// empty, or just that one track if it wasn't (afterwards the playlist
+    /// takes over again). A snapshot, so browsing elsewhere doesn't change
+    /// what's coming up.
+    Library(Playlist),
 }
 
 /// Which panel receives j/k. Laid out like the screen:
@@ -91,7 +107,6 @@ struct App {
     focus: Focus,
     playlist_state: TableState,
     saved_state: TableState,
-    started: Instant,
     /// Index into `theme::THEMES`.
     theme: usize,
 
@@ -113,17 +128,47 @@ struct App {
     scan_progress: Option<(usize, usize)>,
     /// One-line message shown on the right of the status bar.
     status: String,
+
+    // ── playback ──
+    /// `None` if no sound output could be opened; the app still works,
+    /// it just can't play.
+    audio: Option<Audio>,
+    /// Path of the file loaded in `audio`. Usually the playlist's current
+    /// track, but not always: after adding to an empty playlist, a track is
+    /// selected as current but nothing has been opened yet.
+    loaded: Option<PathBuf>,
+    /// Whether a play has been counted for the loaded track already.
+    counted: bool,
+    /// Our own connection to the library database, for saving play counts.
+    db: Option<rusqlite::Connection>,
+    play_from: PlayFrom,
+    analyzer: Analyzer,
+    /// Reused every frame for the samples read from the tap.
+    samples: Vec<f32>,
 }
 
 impl App {
     fn new(db_path: PathBuf, roots: Vec<PathBuf>, theme: usize) -> Self {
         // Load the cached library from SQLite: instant, no files are opened.
         // Then rescan in the background to pick up changes since last time.
-        let (tracks, status) =
-            match library::db::open(&db_path).and_then(|c| library::db::load_all(&c)) {
-                Ok(t) => (t, String::new()),
-                Err(e) => (Vec::new(), format!("Library DB error: {e}")),
-            };
+        let (db, tracks, mut status) = match library::db::open(&db_path) {
+            Ok(c) => match library::db::load_all(&c) {
+                Ok(t) => (Some(c), t, String::new()),
+                Err(e) => (Some(c), Vec::new(), format!("Library DB error: {e}")),
+            },
+            Err(e) => (None, Vec::new(), format!("Library DB error: {e}")),
+        };
+        let volume = 70;
+        let audio = match Audio::new() {
+            Ok(a) => {
+                a.set_volume(volume);
+                Some(a)
+            }
+            Err(e) => {
+                status = format!("No sound output: {e}");
+                None
+            }
+        };
         let lib = Library::new(tracks);
         let mut browser = Browser::new();
         browser.rebuild(&lib);
@@ -134,7 +179,7 @@ impl App {
             show_remaining: false,
             position: 0.0,
             playlist: Playlist::default(),
-            volume: 70,
+            volume,
             muted: false,
             shuffle: false,
             repeat: Repeat::Playlist,
@@ -143,7 +188,6 @@ impl App {
             focus: Focus::Library(0),
             playlist_state: TableState::default(),
             saved_state: TableState::default().with_selected(Some(0)),
-            started: Instant::now(),
             theme,
             lib,
             browser,
@@ -156,6 +200,13 @@ impl App {
             scan_rx,
             scan_progress: Some((0, 0)),
             status,
+            audio,
+            loaded: None,
+            counted: false,
+            db,
+            play_from: PlayFrom::Playlist,
+            analyzer: Analyzer::new(),
+            samples: Vec::new(),
         }
     }
 
@@ -167,7 +218,6 @@ impl App {
 
     fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         let tick = Duration::from_millis(50);
-        let mut last = Instant::now();
         while !self.quit {
             terminal.draw(|f| self.draw(f))?;
             // Wait for a key, but at most one tick, so the animation keeps going.
@@ -179,40 +229,270 @@ impl App {
                 }
             }
             self.poll_scan();
-            let dt = last.elapsed().as_secs_f64();
-            last = Instant::now();
-            if self.playing {
-                self.position += dt;
-                match self.playlist.current_entry() {
-                    Some(e) if self.position >= e.secs() => self.next(),
-                    Some(_) => {}
-                    None => self.stop(),
-                }
-            }
+            self.tick_playback();
         }
         Ok(())
     }
 
-    fn next(&mut self) {
-        self.position = 0.0;
-        self.playlist.next();
-        self.playlist_state.select(self.playlist.current);
+    // ───────────────────────────── playback ─────────────────────────────
+
+    /// Called every frame: read the position from the audio thread, count
+    /// plays, and move on when a track ends.
+    fn tick_playback(&mut self) {
+        let Some(audio) = &self.audio else { return };
+        if self.loaded.is_none() {
+            return;
+        }
+        self.position = audio.position();
+        let finished = audio.finished();
+        self.maybe_count_play();
+        if self.playing && finished {
+            self.track_ended();
+        }
     }
 
-    fn prev(&mut self) {
+    /// The list playback is going through: the playlist, or what was
+    /// queued from the library.
+    fn queue(&self) -> &Playlist {
+        match &self.play_from {
+            PlayFrom::Playlist => &self.playlist,
+            PlayFrom::Library(q) => q,
+        }
+    }
+
+    fn queue_mut(&mut self) -> &mut Playlist {
+        match &mut self.play_from {
+            PlayFrom::Playlist => &mut self.playlist,
+            PlayFrom::Library(q) => q,
+        }
+    }
+
+    /// Playing from the library, at its last queued track, with a playlist
+    /// to go back to.
+    fn library_done(&self) -> bool {
+        match &self.play_from {
+            PlayFrom::Library(q) => {
+                q.current == Some(q.len().saturating_sub(1)) && !self.playlist.is_empty()
+            }
+            PlayFrom::Playlist => false,
+        }
+    }
+
+    /// Open the queue's current track, and start it if `start`.
+    /// Returns false (and says why in the status bar) if it can't be played.
+    fn load_current(&mut self, start: bool) -> bool {
         self.position = 0.0;
-        self.playlist.prev();
-        self.playlist_state.select(self.playlist.current);
+        self.counted = false;
+        self.loaded = None;
+        self.playing = false;
+        if let PlayFrom::Playlist = self.play_from {
+            self.playlist_state.select(self.playlist.current);
+        }
+        let entry = match &self.play_from {
+            PlayFrom::Playlist => self.playlist.current_entry(),
+            PlayFrom::Library(q) => q.current_entry(),
+        };
+        let Some(entry) = entry else {
+            return false;
+        };
+        let Some(audio) = &self.audio else {
+            self.status = "No sound output".into();
+            return false;
+        };
+        match audio.load(&entry.path) {
+            Ok(()) => {
+                if start {
+                    audio.play();
+                }
+                self.playing = start;
+                self.loaded = Some(entry.path.clone());
+                true
+            }
+            Err(e) => {
+                self.status = format!("Can't play “{}”: {e}", entry.title);
+                false
+            }
+        }
+    }
+
+    /// Next / previous track, keeping playing if we were. Files that can't
+    /// be played (missing, or a format we can't decode) are skipped, going
+    /// at most once around the list.
+    fn step(&mut self, forward: bool) {
+        let start = self.playing;
+        if forward && self.library_done() {
+            // Done with what was played from the library: back to the
+            // playlist, at the track it was on.
+            self.play_from = PlayFrom::Playlist;
+            if self.load_current(start) {
+                return;
+            }
+        }
+        let tries = if self.audio.is_some() {
+            self.queue().len()
+        } else {
+            1 // can't open anything anyway; just move the marker
+        };
+        for _ in 0..tries {
+            if forward {
+                self.queue_mut().next();
+            } else {
+                self.queue_mut().prev();
+            }
+            if self.load_current(start) {
+                return;
+            }
+        }
+    }
+
+    /// The loaded track played to the end. What's next depends on repeat.
+    fn track_ended(&mut self) {
+        let q = self.queue();
+        let last = q.current == Some(q.len().saturating_sub(1));
+        match self.repeat {
+            Repeat::Single => {
+                self.load_current(true);
+            }
+            Repeat::Off if last && !self.library_done() => self.stop(),
+            Repeat::Off | Repeat::Playlist => self.step(true),
+        }
     }
 
     fn stop(&mut self) {
+        if let Some(a) = &self.audio {
+            a.stop();
+        }
+        self.loaded = None;
         self.playing = false;
         self.position = 0.0;
     }
 
     fn toggle_play(&mut self) {
-        // Nothing to play on an empty playlist.
-        self.playing = !self.playing && self.playlist.current.is_some();
+        if self.playing {
+            if let Some(a) = &self.audio {
+                a.pause();
+            }
+            self.playing = false;
+            return;
+        }
+        // Resume if the current track is the one that's loaded and paused;
+        // otherwise (after stop, or a fresh playlist) open it first.
+        let current = self.queue().current_entry().map(|e| &e.path);
+        match &self.audio {
+            Some(a) if self.loaded.is_some() && self.loaded.as_ref() == current => {
+                a.play();
+                self.playing = true;
+            }
+            _ => {
+                self.load_current(true);
+            }
+        }
+    }
+
+    /// ⏎ in the playlist: play the selected row.
+    fn play_selected(&mut self) {
+        match self.playlist_state.selected() {
+            Some(i) if i < self.playlist.len() => {
+                self.play_from = PlayFrom::Playlist;
+                self.playlist.current = Some(i);
+                self.load_current(true);
+            }
+            _ => {}
+        }
+    }
+
+    /// Space in the Tracks pane. On the track that's loaded it's plain
+    /// pause/resume; on any other row it starts that track.
+    fn space_in_tracks(&mut self) {
+        let b = &self.browser;
+        let selected = b
+            .tracks
+            .get(b.sel[2])
+            .map(|&i| &self.lib.items[i].track.path);
+        if selected.is_none() || selected == self.loaded.as_ref() {
+            self.toggle_play();
+        } else {
+            self.play_from_library();
+        }
+    }
+
+    /// Play the selected track in the Tracks pane. With an empty playlist,
+    /// the rest of the Tracks pane follows; otherwise the playlist does.
+    fn play_from_library(&mut self) {
+        let b = &self.browser;
+        let lib = &self.lib;
+        let entry = |&i: &usize| Entry::from_item(&lib.items[i]);
+        let mut q = Playlist::default();
+        if self.playlist.is_empty() {
+            q.add(b.tracks.iter().map(entry));
+            q.current = Some(b.sel[2]);
+        } else {
+            q.add(b.tracks.get(b.sel[2]).map(entry));
+        }
+        if q.is_empty() {
+            return;
+        }
+        self.play_from = PlayFrom::Library(q);
+        self.load_current(true);
+    }
+
+    /// h/l with the player focused: jump `delta` seconds.
+    fn seek_by(&mut self, delta: f64) {
+        let Some(audio) = &self.audio else { return };
+        if self.loaded.is_none() {
+            return;
+        }
+        let len = self.queue().current_entry().map_or(0.0, Entry::secs);
+        let target = (self.position + delta).clamp(0.0, len);
+        match audio.seek(target) {
+            Ok(()) => self.position = target,
+            Err(e) => self.status = format!("Can't seek: {e}"),
+        }
+    }
+
+    fn apply_volume(&self) {
+        if let Some(a) = &self.audio {
+            a.set_volume(if self.muted { 0 } else { self.volume });
+        }
+    }
+
+    /// Count a play once you've heard half the track or 4 minutes, whichever
+    /// comes first (the rule Last.fm uses), so skipping after a few seconds
+    /// doesn't count. At most once per time the track is started.
+    fn maybe_count_play(&mut self) {
+        if self.counted {
+            return;
+        }
+        let Some(entry) = self.queue().current_entry() else {
+            return;
+        };
+        if self.loaded.as_ref() != Some(&entry.path) {
+            return;
+        }
+        // Unknown length (broken tags): count after 30 seconds.
+        let threshold = match entry.secs() {
+            0.0 => 30.0,
+            secs => (secs / 2.0).min(240.0),
+        };
+        if self.position < threshold {
+            return;
+        }
+        // Copy the path first: `entry` borrows all of `self` (through
+        // `queue()`), and that borrow has to end before we change `self`.
+        let path = entry.path.clone();
+        self.counted = true;
+        let now = library::scan::unix_now();
+        if let Some(db) = &self.db
+            && let Err(e) = library::db::record_play(db, &path, now)
+        {
+            self.status = format!("Couldn't save play count: {e}");
+        }
+        // Update the in-memory copy too, so the Plays column changes now
+        // and not only after the next rescan.
+        if let Some(it) = self.lib.items.iter_mut().find(|it| it.track.path == path) {
+            it.track.play_count += 1;
+            it.track.last_played = Some(now);
+        }
     }
 
     /// Enter in the library: add what's selected to the end of the playlist,
@@ -261,10 +541,16 @@ impl App {
         let Some(title) = self.playlist.entries.get(i).map(|e| e.title.clone()) else {
             return;
         };
-        if self.playlist.remove(i) {
-            // It was the one in the player. Without real audio there's no
-            // way to keep "playing" a track that's gone, so stop.
+        // Only matters if the playlist is what's playing.
+        let was_loaded = self.playlist.remove(i) && matches!(self.play_from, PlayFrom::Playlist);
+        if was_loaded {
+            // It was the loaded track. Stop it, and if it was playing, go
+            // on with the one that slid into its place.
+            let was_playing = self.playing;
             self.stop();
+            if was_playing {
+                self.load_current(true);
+            }
         }
         // Keep the cursor on the same row, so pressing d again removes the
         // next one; at the end, step back onto the new last row.
@@ -398,24 +684,34 @@ impl App {
             }
             KeyCode::Char('u') => self.rescan(),
             KeyCode::Char('T') => self.cycle_theme(),
+            KeyCode::Char(' ') if self.focus == Focus::Library(2) => self.space_in_tracks(),
             KeyCode::Char(' ') => self.toggle_play(),
             KeyCode::Char('x') => self.stop(),
-            KeyCode::Enter => {
-                if let Focus::Library(pane) = self.focus {
-                    self.add_to_playlist(pane);
-                }
-            }
+            KeyCode::Enter => match self.focus {
+                Focus::Library(pane) => self.add_to_playlist(pane),
+                Focus::Playlist if self.playlist_tab == 0 => self.play_selected(),
+                _ => {}
+            },
             KeyCode::Char('d') | KeyCode::Delete
                 if self.focus == Focus::Playlist && self.playlist_tab == 0 =>
             {
                 self.remove_from_playlist()
             }
-            KeyCode::Char('<') => self.prev(),
-            KeyCode::Char('>') => self.next(),
+            KeyCode::Char('<') => self.step(false),
+            KeyCode::Char('>') => self.step(true),
             KeyCode::Char('t') => self.show_remaining = !self.show_remaining,
-            KeyCode::Char('+') | KeyCode::Char('=') => self.volume = (self.volume + 5).min(100),
-            KeyCode::Char('-') => self.volume = self.volume.saturating_sub(5),
-            KeyCode::Char('m') => self.muted = !self.muted,
+            KeyCode::Char('+') | KeyCode::Char('=') => {
+                self.volume = (self.volume + 5).min(100);
+                self.apply_volume();
+            }
+            KeyCode::Char('-') => {
+                self.volume = self.volume.saturating_sub(5);
+                self.apply_volume();
+            }
+            KeyCode::Char('m') => {
+                self.muted = !self.muted;
+                self.apply_volume();
+            }
             KeyCode::Char('s') => self.shuffle = !self.shuffle,
             KeyCode::Char('r') => {
                 self.repeat = match self.repeat {
@@ -437,6 +733,8 @@ impl App {
             KeyCode::Char('G') | KeyCode::End => self.scroll(isize::MAX / 2),
             // Side-scroll the track table's columns. `draw` clamps the
             // offset to what's actually worth scrolling to.
+            KeyCode::Char('h') | KeyCode::Left if self.focus == Focus::Player => self.seek_by(-5.0),
+            KeyCode::Char('l') | KeyCode::Right if self.focus == Focus::Player => self.seek_by(5.0),
             KeyCode::Char('h') | KeyCode::Left if self.focus == Focus::Library(2) => {
                 self.track_col = self.track_col.saturating_sub(1)
             }
@@ -472,7 +770,7 @@ impl App {
         self.draw_status(frame, status);
     }
 
-    fn draw_player(&self, frame: &mut Frame, area: Rect) {
+    fn draw_player(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let block = panel(t, " TUInamp Jukebox ", self.focus == Focus::Player);
         let inner = block.inner(area);
@@ -496,7 +794,9 @@ impl App {
         .spacing(1)
         .areas(head);
 
-        let entry = self.playlist.current_entry();
+        // Before `entry` below borrows `self`, since this needs `&mut self`.
+        let bars = self.spectrum_bars(viz.width as usize);
+        let entry = self.queue().current_entry();
         let len = entry.map_or(0.0, Entry::secs);
         let time_text = if self.show_remaining {
             format!("-{}", mmss(len - self.position))
@@ -522,7 +822,7 @@ impl App {
 
         frame.render_widget(
             Sparkline::default()
-                .data(self.fake_spectrum(viz.width as usize))
+                .data(bars)
                 .max(100)
                 .style(Style::new().fg(t.spectrum)),
             viz,
@@ -646,7 +946,8 @@ impl App {
                 // Wide enough for the biggest row number.
                 let num_width = self.playlist.len().to_string().len();
                 let rows = self.playlist.entries.iter().enumerate().map(|(i, e)| {
-                    let is_current = Some(i) == self.playlist.current;
+                    let is_current = Some(i) == self.playlist.current
+                        && matches!(self.play_from, PlayFrom::Playlist);
                     let marker = if is_current { ICON_PLAY } else { " " };
                     let row = Row::new(vec![
                         Cell::from(marker),
@@ -861,9 +1162,17 @@ impl App {
                 name.to_string()
             }
         });
+        let loaded = self.loaded.as_ref();
         let rows = b.tracks.iter().enumerate().map(|(n, &i)| {
             let it = &self.lib.items[i];
-            Row::new(view.cols.iter().map(|c| c.cell(it, t))).style(stripe(t, n))
+            let row = Row::new(view.cols.iter().map(|c| c.cell(it, t))).style(stripe(t, n));
+            // Mark the loaded track. Cells with their own color (artist,
+            // album...) keep it, so mostly the title changes.
+            if Some(&it.track.path) == loaded {
+                row.fg(t.playing).bold()
+            } else {
+                row
+            }
         });
         let table = Table::new(rows, view.cols.iter().map(|c| c.constraint()))
             .header(Row::new(header).fg(t.dim).bold())
@@ -877,8 +1186,10 @@ impl App {
         let t = self.t();
         // What Enter / d do depends on the focused panel, so say so.
         let context: &[(&str, &str)] = match self.focus {
+            Focus::Library(2) => &[("⏎", "add to playlist"), ("␣", "play from here")],
             Focus::Library(_) => &[("⏎", "add to playlist")],
-            Focus::Playlist if self.playlist_tab == 0 => &[("d", "remove")],
+            Focus::Playlist if self.playlist_tab == 0 => &[("⏎", "play"), ("d", "remove")],
+            Focus::Player => &[("hl", "seek")],
             _ => &[],
         };
         let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if self.searching {
@@ -942,24 +1253,20 @@ impl App {
         frame.render_widget(right, right_area);
     }
 
-    /// Fake spectrum: a few sine waves moving over time. Freezes when paused.
-    fn fake_spectrum(&self, n: usize) -> Vec<u64> {
-        let t = if self.playing {
-            self.started.elapsed().as_secs_f64()
-        } else {
-            0.0
+    /// Real spectrum: `n` bars from 0 to 100, for the `Sparkline`.
+    fn spectrum_bars(&mut self, n: usize) -> Vec<u64> {
+        // Paused or stopped: no samples, so the analyzer lets the bars fall.
+        let rate = match &self.audio {
+            Some(a) if self.playing => a.recent_samples(&mut self.samples),
+            _ => {
+                self.samples.clear();
+                0
+            }
         };
-        (0..n)
-            .map(|i| {
-                let x = i as f64 / n.max(1) as f64;
-                let v = (x * 9.0 + t * 3.1).sin() * 0.5 + (x * 23.0 - t * 5.3).sin() * 0.3 + 0.9;
-                let falloff = 1.0 - x * 0.6; // bass louder than treble
-                if self.playing {
-                    (v * falloff * 55.0).clamp(0.0, 100.0) as u64
-                } else {
-                    2
-                }
-            })
+        self.analyzer
+            .update(&self.samples, rate, n)
+            .iter()
+            .map(|&v| (v * 100.0) as u64)
             .collect()
     }
 }

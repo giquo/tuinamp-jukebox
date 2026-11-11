@@ -116,7 +116,6 @@ fn row_to_track(r: &Row) -> rusqlite::Result<Track> {
 /// Count one play of `path`, at `when` (seconds since 1970).
 /// `play_count = play_count + 1` happens inside SQLite, so it can't lose a
 /// count even if the scanner is writing at the same moment.
-#[allow(dead_code)] // called by the player once real playback exists
 pub fn record_play(conn: &Connection, path: &Path, when: i64) -> Result<()> {
     conn.execute(
         "UPDATE tracks SET play_count = play_count + 1, last_played = ?2 WHERE path = ?1",

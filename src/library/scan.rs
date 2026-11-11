@@ -282,7 +282,8 @@ fn clean(s: Option<std::borrow::Cow<'_, str>>) -> Option<String> {
     (!s.is_empty()).then(|| s.to_string())
 }
 
-fn unix_now() -> i64 {
+/// Seconds since 1970, the way times are stored in the database.
+pub fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
