@@ -9,6 +9,8 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-12
+
 ### Added
 - Playlist editing, vim style: `dd` (or `Del`) cuts a track and `p` / `P`
   pastes it after / before the cursor, so cut and paste moves tracks; `J` /
@@ -179,24 +181,20 @@ and internet radio, usable on desktop Linux and on Android (Termux).
 ## Road to 1.0.0
 
 Planned milestones, ordered by what builds on what. Each one is a minor
-release; fixes in between bump the patch number (0.2.1, 0.2.2, ...).
-
-### 0.2.0 - Playlist editing and motions
-- Reordering, VISUAL selection, `dd` and `p` / `P` in the playlist, `n` /
-  `N` and half pages are in (see Unreleased).
+release; fixes in between bump the patch number (0.3.1, 0.3.2, ...).
 
 ### 0.3.0 - Saved playlists
-- Save / save as, load, append, rename and delete are in (see Unreleased).
+- Save / save as, load, append, rename and delete are in (in 0.2.0).
 - Restoring the last session (playlist, track, position) is in too.
 
 ### 0.4.0 - Queue
-- The play queue is in (see Unreleased). Maybe still: a history of what it
+- The play queue is in (in 0.2.0). Maybe still: a history of what it
   played, and "save as playlist".
 - Open questions in the feature list get an answer: Previous after ~3 s,
   Stop then Play, whether shuffle and repeat apply to the queue, and so on.
 
 ### 0.5.0 - Tag editor
-- The single-track form and bulk editing are in (see Unreleased). Still to
+- The single-track form and bulk editing are in (in 0.2.0). Still to
   come: fill tags from the file name (`%track% - %title%`) and the other way
   round.
 
@@ -253,5 +251,6 @@ Marked as *later* in the feature list, not needed for 1.0.0: gapless
 playback, ReplayGain, crossfade, file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/giquo/tuinamp-jukebox/releases/tag/v0.1.0
