@@ -18,6 +18,7 @@ mod session;
 mod remote;
 mod settings;
 mod settings_dialog;
+mod shuffle;
 mod spectrum;
 mod tag_edit;
 mod theme;
@@ -605,6 +606,8 @@ struct App {
     volume: u16,
     muted: bool,
     shuffle: bool,
+    /// What shuffle has played, for Previous (see `shuffle`).
+    shuffled: shuffle::Shuffle,
     repeat: Repeat,
     playlist_tab: usize, // 0 Playlist, 1 Manage, 2 Queue
     main_tab: usize,     // 0 Library, 1 Radio, 2 Youtube
@@ -792,6 +795,7 @@ impl App {
             volume,
             muted: false,
             shuffle: settings.shuffle,
+            shuffled: shuffle::Shuffle::new(),
             repeat: settings.repeat,
             playlist_tab: 0,
             main_tab: 0,
@@ -1262,6 +1266,10 @@ impl App {
         let Some(entry) = entry else {
             return false;
         };
+        // Shuffle remembers what played, for Previous.
+        if self.shuffle && matches!(self.play_from, PlayFrom::Playlist) {
+            self.shuffled.record(&entry.path);
+        }
         let Some(audio) = &self.audio else {
             self.status = "No sound output".into();
             return false;
@@ -1321,14 +1329,64 @@ impl App {
             1 // can't open anything anyway; just move the marker
         };
         for _ in 0..tries {
-            if forward {
-                self.queue_mut().next();
-            } else {
-                self.queue_mut().prev();
+            if !self.advance(forward) {
+                // Shuffle back at the first track it played: nothing
+                // before it, so that one starts over.
+                self.load_current(start);
+                return;
             }
             if self.load_current(start) {
                 return;
             }
+        }
+    }
+
+    /// Move the marker of the list that's playing to the next / previous
+    /// track: in order, wrapping around, or (shuffling the playlist)
+    /// wherever shuffle says. False when shuffle has nothing before.
+    fn advance(&mut self, forward: bool) -> bool {
+        if self.shuffling() {
+            let entries = &self.playlist.entries;
+            let pick = if forward { self.shuffled.next(entries) } else { self.shuffled.prev(entries) };
+            let moved = pick.is_some();
+            if pick.is_some() {
+                self.playlist.current = pick;
+            }
+            return moved;
+        }
+        if forward {
+            self.queue_mut().next();
+        } else {
+            self.queue_mut().prev();
+        }
+        true
+    }
+
+    /// Shuffle is on and the playlist is what's playing: it only applies
+    /// there, not to the queue or what's played from the library.
+    fn shuffling(&self) -> bool {
+        self.shuffle && matches!(self.play_from, PlayFrom::Playlist)
+    }
+
+    /// On the last track of the list that's playing, where it stops
+    /// without repeat. Shuffling: once every track has played.
+    fn at_end(&self) -> bool {
+        if self.shuffling() {
+            return self.shuffled.done(&self.playlist.entries);
+        }
+        let q = self.queue();
+        q.current == Some(q.len().saturating_sub(1))
+    }
+
+    /// `s` / the shuffle button. Each time it's turned on, a new round
+    /// starts from the track that's on now.
+    fn toggle_shuffle(&mut self) {
+        self.shuffle = !self.shuffle;
+        self.shuffled.reset();
+        if self.shuffling()
+            && let Some(e) = self.playlist.current_entry()
+        {
+            self.shuffled.record(&e.path);
         }
     }
 
@@ -1350,9 +1408,7 @@ impl App {
     /// track after the one the queue interrupted.
     fn leave_queue(&mut self, start: bool) {
         self.play_from = self.resume_from.take().unwrap_or(PlayFrom::Playlist);
-        let q = self.queue();
-        let last = q.current == Some(q.len().saturating_sub(1));
-        if q.is_empty() || (last && self.repeat == Repeat::Off && !self.library_done()) {
+        if self.queue().is_empty() || (self.at_end() && self.repeat == Repeat::Off && !self.library_done()) {
             // Nothing after it: the end, like the end of the playlist.
             self.stop();
             return;
@@ -1371,8 +1427,7 @@ impl App {
         {
             return self.step(true);
         }
-        let q = self.queue();
-        let last = q.current == Some(q.len().saturating_sub(1));
+        let last = self.at_end();
         match self.repeat {
             Repeat::Single => {
                 self.load_current(true);
@@ -3551,7 +3606,7 @@ impl App {
             Hit::PlayPause => self.toggle_play(),
             Hit::Stop => self.stop(),
             Hit::Next => self.step(true),
-            Hit::Shuffle => self.shuffle = !self.shuffle,
+            Hit::Shuffle => self.toggle_shuffle(),
             Hit::Repeat => self.cycle_repeat(),
             Hit::Seek => {
                 let len = self.queue().current_entry().map_or(0.0, Entry::secs);
@@ -3843,7 +3898,7 @@ impl App {
                 self.muted = !self.muted;
                 self.apply_volume();
             }
-            KeyCode::Char('s') => self.shuffle = !self.shuffle,
+            KeyCode::Char('s') => self.toggle_shuffle(),
             KeyCode::Char('r') => self.cycle_repeat(),
             KeyCode::Char('a') => self.browser.toggle_mode(&self.lib),
             // Tabs by number, like cmus views: 1-3 Playlist / Manage /

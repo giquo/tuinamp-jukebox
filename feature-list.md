@@ -26,10 +26,11 @@ Displays the track currently playing.
 
 #### Control Buttons
 - **Previous track**, disabled if there isn't one.
-  - ❓ After ~3 s into a track, does Previous restart the current track (common behavior) or always jump back?
-  - ❓ In shuffle mode, does Previous follow the shuffle history?
+  - Always goes to the previous track, however far into this one (decided 2026-11-12).
+  - With shuffle on, it follows what actually played (the shuffle history); Next after
+    that replays the same tracks forward again, like a browser's back and forward.
 - **Play/Pause**, toggles icon and action depending on whether the track is playing or paused.
-- **Stop**. ❓ Resets position to 0; does Play afterwards restart the same track?
+- **Stop**. Resets the position to 0; Play afterwards starts the same track from the beginning.
 - **Next track**, disabled if there isn't one.
 - **Position seek bar**: a waveform two rows tall (both channels combined, played part highlighted), computed once per track in the background and cached in the library DB. Plain bar while it computes and on the radio.
 - **Volume bar**, with a clickable speaker button to mute/unmute.
@@ -54,8 +55,12 @@ A panel with 3 tabs: **Playlist | Saved Playlists | Queue**.
 - *Playlist* plays a list of tracks and can be edited live.
 - *Queue* plays songs and removes each one from the list after playing (FIFO).
 
-❓ **Queue vs Playlist priority:** proposed: queued tracks play first; when the queue is empty, playback resumes the playlist where it left off (Winamp/foobar style).
-❓ Do shuffle/repeat apply to the queue, or only to the playlist? (Proposed: playlist only.)
+**Queue vs Playlist priority:** queued tracks play first; when the queue is empty, playback
+resumes the playlist where it left off (Winamp/foobar style).
+
+**Shuffle and repeat** (decided 2026-11-12): shuffle only applies to the playlist, as a
+shuffled order where every track plays once before any repeats. Of the repeat modes only
+repeat-one works on the queue (it repeats the queued track); the queue is never looped.
 
 #### Playlist
 Holds the list of tracks being played. The user can save those tracks as a new playlist or overwrite a saved one.

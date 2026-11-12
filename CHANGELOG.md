@@ -9,6 +9,15 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 
 ## [Unreleased]
 
+### Added
+- Shuffle works (the button and `s` only toggled it before): the playlist
+  plays in a shuffled order where every track plays once before any
+  repeats, then a new round starts (with repeat all) or playback stops.
+  Previous follows what actually played, and Next after that replays it
+  forward. Editing the playlist while shuffling is fine: tracks are
+  followed wherever they move. Shuffle only applies to the playlist, not
+  the queue or tracks played from the library.
+
 ## [0.2.0] - 2026-11-12
 
 ### Added
