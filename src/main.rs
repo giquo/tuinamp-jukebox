@@ -136,6 +136,8 @@ const WIDE_MIN_WIDTH: u16 = 120;
 const STACKED_MIN_HEIGHT: u16 = 38;
 /// Library width needed for two of Artist / Album / Tracks; below it, one.
 const TWO_PANES_MIN_WIDTH: u16 = 70;
+/// Station rows shown under the radio when the Radio tab isn't side by side.
+const STATION_ROWS: u16 = 4;
 
 /// Which panel receives j/k. Laid out like the screen:
 ///
@@ -204,7 +206,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl+h j k l", "move between panels"),
             ("1 2 3", "Playlist · Manage · Queue"),
             ("4 5 6", "Library · Radio · Youtube"),
-            ("Enter", "play selected track (else play/pause)"),
+            ("Enter", "play selected track or album (else play/pause)"),
             ("c", "play / pause"),
             ("x", "stop"),
             ("< >", "previous / next track"),
@@ -1133,6 +1135,29 @@ impl App {
         if q.is_empty() {
             return;
         }
+        self.play_from = PlayFrom::Library(q);
+        self.load_current(true);
+    }
+
+    /// Enter in the Album pane: play the whole album (everything the Tracks
+    /// pane shows) from its first track. Like playing from the Tracks pane,
+    /// it's a snapshot that leaves the playlist alone, and the playlist
+    /// takes over again once the album is done.
+    fn play_album(&mut self) {
+        let lib = &self.lib;
+        let tracks = &self.browser.tracks;
+        let mut q = Playlist::default();
+        q.add(tracks.iter().map(|&i| Entry::from_item(&lib.items[i])));
+        if q.is_empty() {
+            self.status = "Nothing to play".into();
+            return;
+        }
+        q.current = Some(0);
+        self.status = if self.browser.sel[1] == 0 {
+            format!("Playing all {} tracks", q.len())
+        } else {
+            format!("Playing album “{}”", lib.items[tracks[0]].album)
+        };
         self.play_from = PlayFrom::Library(q);
         self.load_current(true);
     }
@@ -2290,6 +2315,7 @@ impl App {
             KeyCode::Char('T') => self.cycle_theme(),
             KeyCode::Char('S') => self.open_settings(),
             KeyCode::Enter => match self.focus {
+                Focus::Library(1) => self.play_album(),
                 Focus::Library(2) => self.enter_in_tracks(),
                 Focus::Playlist if self.playlist_tab == 0 => self.play_selected(),
                 _ => self.toggle_play(),
@@ -2622,8 +2648,9 @@ impl App {
         let t = self.t();
 
         // Controls: transport buttons | shuffle/repeat | volume
+        // Four 5-cell buttons and three 1-cell gaps.
         let [buttons, modes, volume] = Layout::horizontal([
-            Constraint::Length(20),
+            Constraint::Length(4 * 5 + 3),
             Constraint::Length(14),
             Constraint::Min(10),
         ])
@@ -2768,7 +2795,16 @@ impl App {
     /// The Radio tab: the stations on top, the radio itself below.
     fn draw_radio(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
-        let [list_area, radio_area] = Layout::vertical([Constraint::Percentage(50); 2]).areas(area);
+        // Wide: stations on the left at full height, the radio beside them.
+        // Otherwise the radio on top and a short stations list under it:
+        // borders, title and gap, then STATION_ROWS rows.
+        let wide = self.screen == Screen::Wide;
+        let [radio_area, list_area] = if wide {
+            let [list, radio] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(area);
+            [radio, list]
+        } else {
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(4 + STATION_ROWS)]).areas(area)
+        };
         let focused = matches!(self.focus, Focus::Library(_));
         let n = self.stations.list.len();
         let sel = self.selected_station();
@@ -2780,14 +2816,21 @@ impl App {
             TITLE_STATIONS,
             &position(sel.map_or(0, |i| i + 1), n),
         );
-        let [body, footer] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(body);
-        bar(
-            frame,
-            footer,
-            Line::default(),
-            None,
-            Line::from(format!("{n} stations ").fg(t.dim)),
-        );
+        // The count footer only when there's room; the title has "x/n" anyway.
+        let body = if wide {
+            let [body, footer] =
+                Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(body);
+            bar(
+                frame,
+                footer,
+                Line::default(),
+                None,
+                Line::from(format!("{n} stations ").fg(t.dim)),
+            );
+            body
+        } else {
+            body
+        };
         if n == 0 {
             centered_message(t, frame, body, "No stations yet. Press a to add one.");
         } else {
@@ -3434,6 +3477,7 @@ impl App {
                 ("R", "record from back"),
             ],
             Focus::Library(2) => &[("p", "add to playlist"), ("⏎", "play from here")],
+            Focus::Library(1) => &[("p", "add to playlist"), ("⏎", "play album")],
             Focus::Library(_) => &[("p", "add to playlist")],
             Focus::Playlist if self.playlist_tab == 0 => &[("⏎", "play"), ("d", "remove")],
             Focus::Player => &[("hl", "seek")],

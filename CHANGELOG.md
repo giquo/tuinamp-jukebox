@@ -16,11 +16,20 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   Dark and Light, each with a color preview, applied with Enter.
 
 ### Changed
+- Enter on an album plays the whole album from its first track (on "All",
+  everything the Tracks pane shows). The playlist is left alone and takes
+  over again when the album ends.
 - `T` cycles only through themes of the same kind (light or dark).
 - The screen behind an open dialog is dimmed.
 - The `?` cheatsheet keeps the same size and position while you filter it.
 - Folders given on the command line are used for that session only; without
   any, the folders from Settings are scanned.
+- Radio tab: on wide screens the stations list sits on the left with the
+  radio beside it; on narrower ones the radio is on top with a 4-row stations
+  list under it.
+
+### Fixed
+- The Next button was cut off the player controls.
 
 ## [0.1.0] - 2026-11-11
 
