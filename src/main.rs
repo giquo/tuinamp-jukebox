@@ -15,6 +15,7 @@ mod playlist;
 mod radio;
 mod remote;
 mod settings;
+mod settings_dialog;
 mod spectrum;
 mod theme;
 mod waveform;
@@ -45,7 +46,7 @@ use ratatui::{
         MouseEventKind,
     },
     layout::{Constraint, Flex, Layout, Position, Rect},
-    style::{Modifier, Style, Stylize},
+    style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
     widgets::{
         Block, BorderType, Cell, Clear, LineGauge, List, ListItem, ListState, Paragraph, Row,
@@ -54,6 +55,7 @@ use ratatui::{
 };
 use spectrum::Analyzer;
 use settings::Settings;
+use settings_dialog::{FolderInfo, SettingsDialog};
 use theme::{THEMES, Theme};
 
 // Nerd Font glyphs (Font Awesome set included in Nerd Fonts).
@@ -173,6 +175,12 @@ enum Hit {
     Volume,
     /// The volume label: mute.
     Mute,
+    /// Inside a dialog, where nothing more specific was tapped.
+    Dialog,
+    /// Settings dialog: its tabs, and its rows (a folder row on the
+    /// Library tab, a theme's index on the Theme tab).
+    SettingsTab(usize),
+    SettingsRow(usize),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -212,7 +220,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Esc", "clear search"),
             ("a", "artist / album artist"),
             ("u", "rescan library"),
-            ("T", "next theme"),
+            ("T", "next theme (light or dark)"),
+            ("S", "settings: folders, theme"),
             ("?", "this cheatsheet (/ filters it)"),
             ("q", "quit"),
         ],
@@ -401,6 +410,8 @@ struct App {
     confirm_quit: bool,
     /// The `?` cheatsheet, when open.
     help: Option<Help>,
+    /// The Settings dialog (`S`), when open.
+    settings_dialog: Option<SettingsDialog>,
     playing: bool,
     show_remaining: bool,
     position: f64, // seconds into current track
@@ -455,7 +466,15 @@ struct App {
     /// commands), waiting for the rest.
     pending: Option<String>,
     db_path: PathBuf,
+    /// Folders this session scans: the saved `music_dirs`, or the ones
+    /// given on the command line.
     roots: Vec<PathBuf>,
+    /// Library folders as saved in the settings (Settings → Library).
+    music_dirs: Vec<PathBuf>,
+    /// `roots` came from the command line rather than the settings.
+    roots_from_cli: bool,
+    /// The folders changed while a scan was running: scan again after it.
+    rescan_queued: bool,
     /// Messages from the background scanner, while a scan is running.
     scan_rx: Option<Receiver<ScanEvent>>,
     scan_progress: Option<(usize, usize)>,
@@ -530,6 +549,7 @@ impl App {
     fn new(
         db_path: PathBuf,
         roots: Vec<PathBuf>,
+        roots_from_cli: bool,
         settings: Settings,
         settings_path: PathBuf,
     ) -> Self {
@@ -559,6 +579,7 @@ impl App {
         browser.album_sort = settings.album_sort;
         browser.rebuild(&lib);
         let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone()));
+        let music_dirs = settings.music_dirs.clone();
         let stations = radio::Stations::load(settings_path.with_file_name("stations.conf"));
         let station_state =
             TableState::default().with_selected((!stations.list.is_empty()).then_some(0));
@@ -603,6 +624,7 @@ impl App {
             pending: None,
             hits: Vec::new(),
             help: None,
+            settings_dialog: None,
             remote: None,
             termux: remote::in_termux(),
             notified: None,
@@ -621,6 +643,9 @@ impl App {
             last_was_playlist: false,
             db_path,
             roots,
+            music_dirs,
+            roots_from_cli,
+            rescan_queued: false,
             scan_rx,
             scan_progress: Some((0, 0)),
             status,
@@ -642,6 +667,7 @@ impl App {
 
     fn settings(&self) -> Settings {
         Settings {
+            music_dirs: self.music_dirs.clone(),
             theme: self.theme,
             album_sort: self.browser.album_sort,
             artist_mode: self.browser.mode,
@@ -1441,6 +1467,9 @@ impl App {
 
     /// Text pasted into the terminal. Only the station dialog takes it.
     fn on_paste(&mut self, text: &str) {
+        if let Some(SettingsDialog { adding: Some(field), .. }) = &mut self.settings_dialog {
+            field.insert(text.trim());
+        }
         if let Some(ed) = &mut self.station_edit {
             let field = if ed.on_url { &mut ed.url } else { &mut ed.name };
             field.insert(text.trim());
@@ -1551,6 +1580,9 @@ impl App {
     fn finish_scan(&mut self) {
         self.scan_rx = None;
         self.scan_progress = None;
+        if std::mem::take(&mut self.rescan_queued) {
+            self.rescan();
+        }
         // A scan and a library reload free a lot of memory at once, but
         // glibc's malloc keeps freed memory around for reuse instead of
         // giving it back to the OS, so the process would stay at its peak
@@ -1566,12 +1598,18 @@ impl App {
         if self.scan_rx.is_none() {
             self.scan_rx = Some(scan::spawn(self.db_path.clone(), self.roots.clone()));
             self.scan_progress = Some((0, 0));
+        } else {
+            // The running scan uses the old folders; do another after it.
+            self.rescan_queued = true;
         }
     }
 
+    /// `T`: the next theme, staying with light or dark ones. To switch
+    /// between them, pick one in Settings (`S`).
     fn cycle_theme(&mut self) {
-        self.theme = (self.theme + 1) % THEMES.len();
-        self.status = format!("Theme: {}", self.t().name);
+        self.theme = theme::next_alike(self.theme);
+        let kind = if self.t().light { "light" } else { "dark" };
+        self.status = format!("Theme: {} · {kind} themes · S for all", self.t().name);
     }
 
     // ───────────────────────────── input ─────────────────────────────
@@ -1722,6 +1760,200 @@ impl App {
         }
     }
 
+    // ───────────────────────────── settings dialog ─────────────────────────────
+
+    fn open_settings(&mut self) {
+        self.settings_dialog = Some(SettingsDialog::new(self.theme));
+    }
+
+    /// Keys while the Settings dialog is open.
+    fn on_settings_key(&mut self, key: KeyEvent) {
+        use settings_dialog::{LIBRARY, TABS, THEME};
+        let Some(d) = &mut self.settings_dialog else { return };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        d.error = None;
+
+        // Typing a folder's path.
+        if let Some(field) = &mut d.adding {
+            let len = field.text.chars().count();
+            match key.code {
+                KeyCode::Esc => d.adding = None,
+                KeyCode::Enter => self.add_music_dir(),
+                KeyCode::Tab => {
+                    if settings_dialog::complete(field) == 0 {
+                        d.error = Some("No folder starts like that".into());
+                    }
+                }
+                KeyCode::Char('u') if ctrl => *field = Field::default(),
+                KeyCode::Char('a') if ctrl => field.cursor = 0,
+                KeyCode::Char('e') if ctrl => field.cursor = len,
+                KeyCode::Char(c) if !ctrl => field.insert(c.encode_utf8(&mut [0; 4])),
+                KeyCode::Backspace => field.backspace(),
+                KeyCode::Delete => field.delete(),
+                KeyCode::Left => field.cursor = field.cursor.saturating_sub(1),
+                KeyCode::Right => field.cursor = (field.cursor + 1).min(len),
+                KeyCode::Home => field.cursor = 0,
+                KeyCode::End => field.cursor = len,
+                _ => {}
+            }
+            return;
+        }
+        // "Remove this folder?"
+        if let Some(i) = d.confirm_remove {
+            match key.code {
+                KeyCode::Char('y' | 'Y' | 'd') | KeyCode::Enter => {
+                    d.confirm_remove = None;
+                    self.remove_music_dir(i);
+                }
+                KeyCode::Char('n' | 'N' | 'q') | KeyCode::Esc => d.confirm_remove = None,
+                _ => {}
+            }
+            return;
+        }
+
+        let folders = self.music_dirs.len();
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q' | 'S') => self.settings_dialog = None,
+            KeyCode::Tab | KeyCode::Char('l') | KeyCode::Right => d.tab = (d.tab + 1) % TABS.len(),
+            KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => {
+                d.tab = (d.tab + TABS.len() - 1) % TABS.len()
+            }
+            KeyCode::Char(c @ '1'..='2') => d.tab = c as usize - '1' as usize,
+            _ if d.tab == THEME => match key.code {
+                KeyCode::Char('j') | KeyCode::Down => d.move_theme(1),
+                KeyCode::Char('k') | KeyCode::Up => d.move_theme(-1),
+                KeyCode::PageDown => d.move_theme(10),
+                KeyCode::PageUp => d.move_theme(-10),
+                KeyCode::Char('g') | KeyCode::Home => d.move_theme(isize::MIN / 2),
+                KeyCode::Char('G') | KeyCode::End => d.move_theme(isize::MAX / 2),
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    let pick = d.theme;
+                    self.apply_theme(pick);
+                }
+                _ => {}
+            },
+            _ if d.tab == LIBRARY => match key.code {
+                KeyCode::Char('j') | KeyCode::Down => d.folder = (d.folder + 1).min(folders),
+                KeyCode::Char('k') | KeyCode::Up => d.folder = d.folder.saturating_sub(1),
+                KeyCode::Char('g') | KeyCode::Home => d.folder = 0,
+                KeyCode::Char('G') | KeyCode::End => d.folder = folders,
+                KeyCode::Char('a') => d.adding = Some(Field::new("~/")),
+                KeyCode::Enter if d.folder == folders => d.adding = Some(Field::new("~/")),
+                KeyCode::Char('d') | KeyCode::Delete if d.folder < folders => {
+                    if folders == 1 {
+                        d.error = Some("That's the only folder; add another one first".into());
+                    } else {
+                        d.confirm_remove = Some(d.folder);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn apply_theme(&mut self, i: usize) {
+        self.theme = i;
+        self.status = format!("Theme: {}", self.t().name);
+    }
+
+    /// Enter in the path field: check the folder, add it, rescan.
+    fn add_music_dir(&mut self) {
+        let Some(d) = &mut self.settings_dialog else { return };
+        let Some(field) = &d.adding else { return };
+        let path = settings_dialog::expand(&field.text);
+        let err = if field.text.trim().is_empty() {
+            Some("Type a folder's path".to_string())
+        } else if !path.is_dir() {
+            Some(format!("{} isn't a folder", settings_dialog::tilde(&path)))
+        } else {
+            // Overlapping folders would scan the same files twice over.
+            let tilde = settings_dialog::tilde;
+            self.music_dirs.iter().find_map(|have| {
+                if *have == path {
+                    Some("Already in the list".to_string())
+                } else if path.starts_with(have) {
+                    Some(format!("Already scanned, as part of {}", tilde(have)))
+                } else if have.starts_with(&path) {
+                    Some(format!("{} is inside it; remove that one first", tilde(have)))
+                } else {
+                    None
+                }
+            })
+        };
+        if let Some(e) = err {
+            d.error = Some(e);
+            return;
+        }
+        d.adding = None;
+        self.status = format!("Added {} · scanning", settings_dialog::tilde(&path));
+        self.music_dirs.push(path);
+        d.folder = self.music_dirs.len() - 1;
+        self.use_music_dirs();
+    }
+
+    fn remove_music_dir(&mut self, i: usize) {
+        if i >= self.music_dirs.len() || self.music_dirs.len() == 1 {
+            return;
+        }
+        let gone = self.music_dirs.remove(i);
+        self.status = format!("Removed {} · scanning", settings_dialog::tilde(&gone));
+        if let Some(d) = &mut self.settings_dialog {
+            d.folder = d.folder.min(self.music_dirs.len() - 1);
+        }
+        self.use_music_dirs();
+    }
+
+    /// The saved folders changed: scan those from now on. The scan drops
+    /// tracks from folders no longer listed and reads the new ones.
+    fn use_music_dirs(&mut self) {
+        self.roots = self.music_dirs.clone();
+        self.roots_from_cli = false;
+        self.rescan();
+    }
+
+    /// Each saved folder with its track count, for the Library tab.
+    fn folder_info(&self) -> Vec<FolderInfo> {
+        let mut counts = vec![0; self.music_dirs.len()];
+        for item in &self.lib.items {
+            if let Some(i) = self.music_dirs.iter().position(|d| item.track.path.starts_with(d)) {
+                counts[i] += 1;
+            }
+        }
+        self.music_dirs
+            .iter()
+            .zip(counts)
+            .map(|(path, tracks)| FolderInfo { path: path.clone(), tracks, exists: path.is_dir() })
+            .collect()
+    }
+
+    /// A tap in the Settings dialog: select a row; tap it again to use it.
+    fn on_settings_tap(&mut self, hit: Hit) {
+        use settings_dialog::THEME;
+        let folders = self.music_dirs.len();
+        let Some(d) = &mut self.settings_dialog else { return };
+        if d.adding.is_some() || d.confirm_remove.is_some() {
+            return;
+        }
+        match hit {
+            Hit::SettingsTab(i) => d.tab = i,
+            Hit::SettingsRow(i) if d.tab == THEME => {
+                if d.theme == i {
+                    self.apply_theme(i);
+                } else {
+                    d.theme = i;
+                }
+            }
+            Hit::SettingsRow(i) => {
+                if d.folder == i && i == folders {
+                    d.adding = Some(Field::new("~/"));
+                }
+                d.folder = i.min(folders);
+            }
+            _ => {}
+        }
+    }
+
     /// `g c`: show the current track where it's playing from: its row in
     /// the playlist, or in the Tracks pane when played from the library.
     fn go_to_current(&mut self) {
@@ -1815,6 +2047,29 @@ impl App {
             return;
         }
         let pos = Position::new(m.column, m.row);
+        if self.settings_dialog.is_some() {
+            let hit = self.hits.iter().rev().find(|(r, _)| r.contains(pos)).map(|&(_, h)| h);
+            match (m.kind, hit) {
+                (MouseEventKind::ScrollDown, _) => self.on_settings_key(KeyCode::Down.into()),
+                (MouseEventKind::ScrollUp, _) => self.on_settings_key(KeyCode::Up.into()),
+                (MouseEventKind::Down(MouseButton::Left), Some(h @ (Hit::SettingsTab(_) | Hit::SettingsRow(_)))) => {
+                    self.on_settings_tap(h)
+                }
+                (MouseEventKind::Down(MouseButton::Left), Some(Hit::Dialog)) => {}
+                // A tap outside closes it, like the cheatsheet (but not
+                // while typing a path or answering a question).
+                (MouseEventKind::Down(_), _)
+                    if self
+                        .settings_dialog
+                        .as_ref()
+                        .is_some_and(|d| d.adding.is_none() && d.confirm_remove.is_none()) =>
+                {
+                    self.settings_dialog = None
+                }
+                _ => {}
+            }
+            return;
+        }
         let Some(&(rect, hit)) = self.hits.iter().rev().find(|(r, _)| r.contains(pos)) else {
             return;
         };
@@ -1863,6 +2118,8 @@ impl App {
                 self.muted = !self.muted;
                 self.apply_volume();
             }
+            // Only while a dialog is open; see `on_settings_tap`.
+            Hit::Dialog | Hit::SettingsTab(_) | Hit::SettingsRow(_) => {}
         }
     }
 
@@ -1980,6 +2237,9 @@ impl App {
         if self.help.is_some() {
             return self.on_help_key(key.code);
         }
+        if self.settings_dialog.is_some() {
+            return self.on_settings_key(key);
+        }
         if self.station_edit.is_some() {
             return self.on_station_edit_key(key);
         }
@@ -2028,6 +2288,7 @@ impl App {
             KeyCode::Char('?') => self.help = Some(Help::default()),
             KeyCode::Char('u') => self.rescan(),
             KeyCode::Char('T') => self.cycle_theme(),
+            KeyCode::Char('S') => self.open_settings(),
             KeyCode::Enter => match self.focus {
                 Focus::Library(2) => self.enter_in_tracks(),
                 Focus::Playlist if self.playlist_tab == 0 => self.play_selected(),
@@ -2154,10 +2415,27 @@ impl App {
             }
         }
         self.draw_status(frame, status);
+        let dialog_open = self.confirm_quit
+            || self.help.is_some()
+            || self.settings_dialog.is_some()
+            || self.station_edit.is_some()
+            || self.confirm_delete.is_some();
+        if dialog_open {
+            dim_backdrop(t, frame);
+        }
         if self.confirm_quit {
             draw_confirm_quit(t, frame, area);
         } else if let Some(h) = &mut self.help {
             draw_help(t, frame, area, h);
+        } else if self.settings_dialog.is_some() {
+            let view = settings_dialog::View {
+                folders: self.folder_info(),
+                from_cli: self.roots_from_cli,
+                current_theme: self.theme,
+            };
+            if let Some(d) = &mut self.settings_dialog {
+                settings_dialog::draw(t, frame, area, d, &view, &mut self.hits);
+            }
         } else if let Some(ed) = &self.station_edit {
             draw_station_edit(t, frame, area, ed);
         } else if let Some(st) = self.confirm_delete.and_then(|i| self.stations.list.get(i)) {
@@ -3162,7 +3440,17 @@ impl App {
             _ => &[],
         };
         let pending = self.pending.as_deref();
-        let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if self.station_edit.is_some() {
+        let settings_keys: &[(&str, &str)] = match &self.settings_dialog {
+            Some(d) if d.adding.is_some() => &[("Tab", "complete"), ("⏎", "add"), ("^u", "clear"), ("Esc", "cancel")],
+            Some(d) if d.confirm_remove.is_some() => &[("y", "remove"), ("n", "keep")],
+            Some(d) if d.tab == settings_dialog::THEME => {
+                &[("jk", "move"), ("⏎", "apply"), ("Tab", "next tab"), ("Esc", "close")]
+            }
+            _ => &[("jk", "move"), ("a", "add"), ("d", "remove"), ("Tab", "next tab"), ("Esc", "close")],
+        };
+        let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if self.settings_dialog.is_some() {
+            (" SETTINGS ", t.search, settings_keys)
+        } else if self.station_edit.is_some() {
             (
                 " STATION ",
                 t.search,
@@ -3243,6 +3531,7 @@ impl App {
                     ("a", "artist mode"),
                     ("u", "rescan"),
                     ("T", "theme"),
+                    ("S", "settings"),
                     ("?", "help"),
                     ("q", "quit"),
                 ],
@@ -3253,6 +3542,7 @@ impl App {
             Span::raw(" "),
         ];
         let keys = if self.searching
+            || self.settings_dialog.is_some()
             || self.pending.is_some()
             || self.station_edit.is_some()
             || self.confirm_delete.is_some()
@@ -3310,6 +3600,52 @@ fn move_table(state: &mut TableState, len: usize, delta: isize) {
     state.select(Some((cur + delta).clamp(0, len as isize - 1) as usize));
 }
 
+/// Darken everything drawn so far, so an open dialog stands out (like the
+/// dark overlay behind a modal on a web page). Colors the theme gives as
+/// RGB are mixed toward black, with text also faded into its background;
+/// the Terminal theme's named colors can't be mixed, so they get the
+/// terminal's DIM attribute instead.
+fn dim_backdrop(t: &Theme, frame: &mut Frame) {
+    // How much darker, and how far text fades into its background, in %.
+    const DARKEN: u16 = 45;
+    const FADE: u16 = 40;
+    let mix = |a: (u8, u8, u8), b: (u8, u8, u8), pct: u16| {
+        let m = |x: u8, y: u8| ((x as u16 * (100 - pct) + y as u16 * pct) / 100) as u8;
+        (m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
+    };
+    let rgb = |c: Color| match c {
+        Color::Rgb(r, g, b) => Some((r, g, b)),
+        _ => None,
+    };
+    let black = (0, 0, 0);
+    let area = frame.area();
+    let buf = frame.buffer_mut();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let cell = &mut buf[(x, y)];
+            // Reset means "the theme's default", which `draw` painted.
+            let fg = if cell.fg == Color::Reset { t.fg } else { cell.fg };
+            let bg = if cell.bg == Color::Reset { t.bg } else { cell.bg };
+            match (rgb(fg), rgb(bg)) {
+                (Some(f), Some(b)) => {
+                    let (r, g, bl) = mix(mix(f, b, FADE), black, DARKEN);
+                    cell.fg = Color::Rgb(r, g, bl);
+                    let (r, g, bl) = mix(b, black, DARKEN);
+                    cell.bg = Color::Rgb(r, g, bl);
+                }
+                (None, Some(b)) => {
+                    let (r, g, bl) = mix(b, black, DARKEN);
+                    cell.bg = Color::Rgb(r, g, bl);
+                    cell.modifier.insert(Modifier::DIM);
+                }
+                _ => {
+                    cell.modifier.insert(Modifier::DIM);
+                }
+            }
+        }
+    }
+}
+
 /// A small box in the middle of the screen asking to confirm quitting.
 fn draw_confirm_quit(t: &Theme, frame: &mut Frame, area: Rect) {
     let [row] = Layout::vertical([Constraint::Length(5)])
@@ -3342,6 +3678,10 @@ fn draw_confirm_quit(t: &Theme, frame: &mut Frame, area: Rect) {
 /// room (Normal on the left, the rest on the right), else one that scrolls.
 /// Only rows matching the `/` filter show. The scroll position is clamped
 /// here to what there is to scroll.
+///
+/// Its size and place come from the *whole* cheatsheet, not the filtered
+/// rows, so the box stays put while you type a filter. Matches fill it
+/// from the top left.
 fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help) {
     let section = |(name, keys): &(&str, Vec<(&'static str, &'static str)>)| {
         let mut lines = vec![Line::from(format!(" {name}").fg(t.accent).bold())];
@@ -3361,24 +3701,45 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help) {
         .max()
         .unwrap_or(0) as u16
         + 2;
-    let shown = filter_help(&h.filter);
-    let two_columns = area.width >= col_width * 2 + 4 && shown.len() > 1;
-    let mut columns: Vec<Vec<Line>> = if two_columns {
-        vec![
-            section(&shown[0]),
-            shown[1..].iter().flat_map(section).collect(),
-        ]
+    // Lines a section takes: its title, its rows, a blank line.
+    let lines_of = |rows: usize| rows + 2;
+    let two_columns = area.width >= col_width * 2 + 4;
+    let n_columns: u16 = if two_columns { 2 } else { 1 };
+    // The unfiltered layout decides the size: Normal on the left, the
+    // rest on the right (or everything in one column).
+    let full_height = if two_columns {
+        let left = lines_of(HELP[0].1.len());
+        let right: usize = HELP[1..].iter().map(|(_, k)| lines_of(k.len())).sum();
+        left.max(right)
     } else {
-        vec![shown.iter().flat_map(section).collect()]
+        HELP.iter().map(|(_, k)| lines_of(k.len())).sum()
     };
+    // Borders take 2 rows; keep a row free above and below if possible.
+    let height = (full_height as u16 + 2).min(area.height.saturating_sub(2).max(3));
+    let width = (col_width * n_columns + 2).min(area.width);
+    let visible = height.saturating_sub(2) as usize;
+
+    let shown = filter_help(&h.filter);
+    let mut columns: Vec<Vec<Line>> = vec![Vec::new(); n_columns as usize];
+    if h.filter.is_empty() && two_columns {
+        columns[0] = section(&shown[0]);
+        columns[1] = shown[1..].iter().flat_map(section).collect();
+    } else {
+        // Filtered: one section after another, down the left column first,
+        // moving to the next column when the next section won't fit.
+        let mut col = 0;
+        for sec in &shown {
+            let lines = section(sec);
+            if col + 1 < columns.len() && !columns[col].is_empty() && columns[col].len() + lines.len() > visible {
+                col += 1;
+            }
+            columns[col].extend(lines);
+        }
+    }
     if shown.is_empty() {
         columns[0] = vec![Line::from("  No keys match".fg(t.dim))];
     }
     let tallest = columns.iter().map(Vec::len).max().unwrap_or(0);
-
-    // Borders take 2 rows; keep a row free above and below if possible.
-    let height = (tallest as u16 + 2).min(area.height.saturating_sub(2).max(3));
-    let width = (col_width * columns.len() as u16 + 2).min(area.width);
     let [row] = Layout::vertical([Constraint::Length(height)])
         .flex(Flex::Center)
         .areas(area);
@@ -3386,7 +3747,6 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help) {
         .flex(Flex::Center)
         .areas(row);
     frame.render_widget(Clear, dialog);
-    let visible = height.saturating_sub(2) as usize;
     h.top = h.top.min(tallest.saturating_sub(visible));
     let hint = if h.typing {
         " Enter keep · Esc clear "
@@ -3692,6 +4052,39 @@ fn file_name(p: &std::path::Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+/// A text field on one row: `label`, then the text on a `surface`
+/// background `width` cells wide, with a block cursor when `focused`.
+/// Long text scrolls sideways to keep the cursor in view.
+fn field_line(
+    t: &Theme,
+    label: &str,
+    label_width: usize,
+    f: &Field,
+    focused: bool,
+    width: usize,
+) -> Line<'static> {
+    let start = f.cursor.saturating_sub(width.saturating_sub(1));
+    let shown: Vec<char> = f.text.chars().skip(start).take(width).collect();
+    let at = f.cursor - start;
+    let base = Style::new().bg(t.surface).fg(t.fg);
+    let label_color = if focused { t.accent } else { t.muted };
+    let mut spans = vec![Span::from(format!("  {label:<label_width$}")).fg(label_color).bold()];
+    let text = |cs: &[char]| cs.iter().collect::<String>();
+    if focused {
+        spans.push(Span::styled(text(&shown[..at.min(shown.len())]), base));
+        let cursor: String = shown.get(at).map_or(" ".into(), |c| c.to_string());
+        spans.push(Span::styled(cursor, base.bg(t.accent).fg(t.on_accent)));
+        let after = shown.get(at + 1..).unwrap_or_default();
+        spans.push(Span::styled(text(after), base));
+        let used = shown.len().max(at + 1);
+        spans.push(Span::styled(" ".repeat(width.saturating_sub(used)), base));
+    } else {
+        spans.push(Span::styled(text(&shown), base));
+        spans.push(Span::styled(" ".repeat(width.saturating_sub(shown.len())), base));
+    }
+    Line::from(spans)
+}
+
 /// The Add / Edit station dialog.
 fn draw_station_edit(t: &Theme, frame: &mut Frame, area: Rect, ed: &StationEdit) {
     let width = area.width.min(72);
@@ -3706,30 +4099,8 @@ fn draw_station_edit(t: &Theme, frame: &mut Frame, area: Rect, ed: &StationEdit)
     frame.render_widget(block, dialog);
     let [_, name, url, _, err] = Layout::vertical([Constraint::Length(1); 5]).areas(inner);
     let field_width = inner.width.saturating_sub(10) as usize;
-    let field = |label: &'static str, f: &Field, focused: bool| {
-        // Scroll sideways to keep the cursor in view.
-        let start = f.cursor.saturating_sub(field_width.saturating_sub(1));
-        let shown: Vec<char> = f.text.chars().skip(start).take(field_width).collect();
-        let at = f.cursor - start;
-        let base = Style::new().bg(t.surface).fg(t.fg);
-        let mut spans = vec![Span::from(format!("  {label:<6}")).fg(if focused { t.accent } else { t.muted }).bold()];
-        let text = |cs: &[char]| cs.iter().collect::<String>();
-        if focused {
-            spans.push(Span::styled(text(&shown[..at.min(shown.len())]), base));
-            let cursor: String = shown.get(at).map_or(" ".into(), |c| c.to_string());
-            spans.push(Span::styled(cursor, base.bg(t.accent).fg(t.on_accent)));
-            let after = shown.get(at + 1..).unwrap_or_default();
-            spans.push(Span::styled(text(after), base));
-            let used = shown.len().max(at + 1);
-            spans.push(Span::styled(" ".repeat(field_width.saturating_sub(used)), base));
-        } else {
-            spans.push(Span::styled(text(&shown), base));
-            spans.push(Span::styled(" ".repeat(field_width.saturating_sub(shown.len())), base));
-        }
-        Line::from(spans)
-    };
-    frame.render_widget(field("Name", &ed.name, !ed.on_url), name);
-    frame.render_widget(field("URL", &ed.url, ed.on_url), url);
+    frame.render_widget(field_line(t, "Name", 6, &ed.name, !ed.on_url, field_width), name);
+    frame.render_widget(field_line(t, "URL", 6, &ed.url, ed.on_url, field_width), url);
     let hint = match &ed.error {
         Some(e) => Line::from(format!("  {e}").fg(radio::art::REC_RED)),
         None if !ed.on_url && ed.name.text.is_empty() => {
@@ -3784,12 +4155,13 @@ fn report_line(r: &ScanReport, total: usize) -> String {
 }
 
 const USAGE: &str = "\
-Usage: tuinamp [--theme NAME] [FOLDER...]   open the TUI, scanning FOLDERs (default: ~/Music)
+Usage: tuinamp [--theme NAME] [FOLDER...]   open the TUI, scanning FOLDERs (default: the
+                                            folders in Settings, S in the app; at first ~/Music)
        tuinamp scan [FOLDER...]             scan only, print a report, no TUI
        tuinamp ctl play-pause|play|pause|stop|next|prev
                                             control the running app (bind media keys to this)
 
-Press T in the app to cycle themes.";
+Press T in the app to cycle themes, S for settings.";
 
 /// `tuinamp scan`: run the scanner in the terminal, without the UI.
 /// Handy for testing and for timing the scan.
@@ -3850,8 +4222,11 @@ fn main() -> Result<()> {
             _ => roots.push(PathBuf::from(arg)),
         }
     }
-    if roots.is_empty() {
-        roots.push(library::default_music_dir());
+    // Folders on the command line are for this session only; without
+    // any, the saved ones (Settings → Library).
+    let roots_from_cli = !roots.is_empty();
+    if !roots_from_cli {
+        roots = settings.music_dirs.clone();
     }
     let db_path = library::default_db_path();
 
@@ -3863,7 +4238,7 @@ fn main() -> Result<()> {
     // Shift+drag still selects text in most terminals.
     // Bracketed paste: a pasted URL arrives as one piece, not as keys.
     let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
-    let result = App::new(db_path, roots, settings, settings_path).run(&mut terminal);
+    let result = App::new(db_path, roots, roots_from_cli, settings, settings_path).run(&mut terminal);
     let _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     result

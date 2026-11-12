@@ -8,6 +8,9 @@ use ratatui::style::Color;
 
 pub struct Theme {
     pub name: &'static str,
+    /// A light background (dark text). `T` stays within light or dark
+    /// themes, so cycling never flashes from one to the other.
+    pub light: bool,
     /// Background of the whole app. `Color::Reset` keeps the terminal's own.
     pub bg: Color,
     /// Subtle highlight: the playing row, unfocused selections, buttons.
@@ -54,12 +57,20 @@ const fn blend(a: u32, b: u32, pct: u32) -> u32 {
     out
 }
 
+/// Is this background light? Perceived brightness (the eye sees green as
+/// much brighter than blue), 0-255, against the middle.
+const fn is_light(bg: u32) -> bool {
+    let (r, g, b) = ((bg >> 16) & 0xff, (bg >> 8) & 0xff, bg & 0xff);
+    (r * 299 + g * 587 + b * 114) / 1000 > 128
+}
+
 /// Build a theme from 10 hex colors, in this order:
 /// bg, surface, fg, muted, dim, border, accent, search, playing, volume.
 /// Text on accent backgrounds uses `bg`, which works for dark and light themes.
 const fn palette(name: &'static str, c: [u32; 10]) -> Theme {
     Theme {
         name,
+        light: is_light(c[0]),
         bg: hex(c[0]),
         surface: hex(c[1]),
         // A step from bg toward surface, so stripes are subtle.
@@ -80,6 +91,8 @@ const fn palette(name: &'static str, c: [u32; 10]) -> Theme {
 /// your terminal already has.
 const TERMINAL: Theme = Theme {
     name: "Terminal",
+    // Unknown, really; most terminals are dark.
+    light: false,
     bg: Color::Reset,
     surface: Color::Rgb(45, 45, 60),
     // We don't know the terminal's background, so assume a dark one.
@@ -166,7 +179,43 @@ pub fn find(name: &str) -> Option<usize> {
         .or_else(|| names.iter().position(|n| n.contains(&want)))
 }
 
+/// The next theme after `i` that's as light (or dark) as it, wrapping
+/// around. What `T` does.
+pub fn next_alike(i: usize) -> usize {
+    let light = THEMES[i].light;
+    (1..=THEMES.len())
+        .map(|step| (i + step) % THEMES.len())
+        .find(|&j| THEMES[j].light == light)
+        .unwrap_or(i)
+}
+
+/// Theme indexes grouped for menus: the dark ones, then the light ones,
+/// each in `THEMES` order.
+pub fn grouped() -> [(&'static str, Vec<usize>); 2] {
+    let of = |light: bool| (0..THEMES.len()).filter(|&i| THEMES[i].light == light).collect();
+    [("Dark", of(false)), ("Light", of(true))]
+}
+
 /// All theme names, for `--help` and error messages.
 pub fn names() -> String {
     THEMES.iter().map(|t| t.name).collect::<Vec<_>>().join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn light_themes_are_detected() {
+        let light: Vec<&str> = THEMES.iter().filter(|t| t.light).map(|t| t.name).collect();
+        assert_eq!(light, ["Catppuccin Latte", "Tokyo Night Day", "Dayfox", "Dawnfox"]);
+    }
+
+    #[test]
+    fn next_alike_stays_in_its_group() {
+        for i in 0..THEMES.len() {
+            assert_eq!(THEMES[next_alike(i)].light, THEMES[i].light);
+            assert_ne!(next_alike(i), i);
+        }
+    }
 }

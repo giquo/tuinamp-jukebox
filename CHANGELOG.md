@@ -9,6 +9,19 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 
 ## [Unreleased]
 
+### Added
+- Settings dialog (`S`). Library tab: add and remove music folders
+  (Tab-completes paths, asks before removing, rescans right away), saved as
+  `music_dir` lines in `settings.conf`. Theme tab: the themes grouped into
+  Dark and Light, each with a color preview, applied with Enter.
+
+### Changed
+- `T` cycles only through themes of the same kind (light or dark).
+- The screen behind an open dialog is dimmed.
+- The `?` cheatsheet keeps the same size and position while you filter it.
+- Folders given on the command line are used for that session only; without
+  any, the folders from Settings are scanned.
+
 ## [0.1.0] - 2026-11-11
 
 The first working version: a local-music player with a library, a playlist

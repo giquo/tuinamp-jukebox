@@ -33,6 +33,12 @@
 - `␣ s t` - sort albums by title
 - `␣ s y` - sort albums by year
 
+#### settings (`S`)
+- `S` - open Settings; `Tab` / `h` `l` / `1` `2` switch tabs, `Esc` closes
+- Library tab: `a` add a folder (`Tab` completes the path), `d` remove one (asks first)
+- Theme tab: `j` / `k` move, `Enter` applies the theme
+- `T` (anywhere) - next theme, staying with light or dark ones
+
 #### help
 - `?` - cheatsheet of all keys (j/k scroll, Esc closes)
 - `/` (in the cheatsheet) - filter it: Enter keeps the filter, Esc clears it

@@ -1,4 +1,5 @@
-//! User settings that survive restarts: theme, album sort, volume...
+//! User settings that survive restarts: music folders, theme, album sort,
+//! volume...
 //!
 //! Stored as plain `key = value` lines in `~/.config/tuinamp/settings.conf`,
 //! so it's easy to read or edit by hand. Unknown keys and bad values are
@@ -9,13 +10,18 @@ use std::{fs, io, path::PathBuf};
 
 use crate::{
     Repeat,
-    library::browse::{AlbumSort, ArtistMode},
+    library::{
+        self,
+        browse::{AlbumSort, ArtistMode},
+    },
     radio::{self, record::MAX_BACK_MINUTES},
     theme::{self, THEMES},
 };
 
 #[derive(Clone, PartialEq)]
 pub struct Settings {
+    /// Folders the library is scanned from. Never empty once loaded.
+    pub music_dirs: Vec<PathBuf>,
     /// Index into `THEMES`. Saved by name, so reordering themes is harmless.
     pub theme: usize,
     pub album_sort: AlbumSort,
@@ -33,6 +39,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            music_dirs: vec![library::default_music_dir()],
             theme: 0,
             album_sort: AlbumSort::Title,
             artist_mode: ArtistMode::AlbumArtist,
@@ -63,6 +70,9 @@ impl Settings {
 
     fn parse(text: &str) -> Self {
         let mut s = Self::default();
+        // One `music_dir` line per folder. The first one replaces the
+        // default folder, the rest add to it.
+        let mut dirs = Vec::new();
         for line in text.lines() {
             let line = line.trim();
             if line.starts_with('#') {
@@ -105,8 +115,17 @@ impl Settings {
                         .map_or(s.record_back_minutes, |m| m.clamp(1, MAX_BACK_MINUTES))
                 }
                 "record_dir" if !value.is_empty() => s.record_dir = Some(PathBuf::from(value)),
+                "music_dir" if !value.is_empty() => {
+                    let dir = PathBuf::from(value);
+                    if !dirs.contains(&dir) {
+                        dirs.push(dir);
+                    }
+                }
                 _ => {}
             }
+        }
+        if !dirs.is_empty() {
+            s.music_dirs = dirs;
         }
         s
     }
@@ -125,8 +144,15 @@ impl Settings {
             Repeat::Single => "single",
             Repeat::Off => "off",
         };
+        let music_dirs: String = self
+            .music_dirs
+            .iter()
+            .map(|d| format!("music_dir = {}\n", d.display()))
+            .collect();
         format!(
             "# TUInamp settings. Saved by the app whenever one changes.\n\
+             # Library folders, one line each (S in the app to change them).\n\
+             {music_dirs}\
              theme = {}\n\
              album_sort = {album_sort}\n\
              artist_mode = {artist_mode}\n\
@@ -168,6 +194,7 @@ mod tests {
     #[test]
     fn round_trip() {
         let s = Settings {
+            music_dirs: vec![PathBuf::from("/music/a"), PathBuf::from("/mnt/b c")],
             theme: THEMES.len() - 1,
             album_sort: AlbumSort::Year,
             artist_mode: ArtistMode::Artist,
@@ -186,5 +213,12 @@ mod tests {
         let s = Settings::parse("theme = nope\nvolume = loud\nrepeat=single\ngarbage\n");
         assert!(s.theme == 0 && s.volume == 70);
         assert!(s.repeat == Repeat::Single);
+        assert!(s.music_dirs == vec![library::default_music_dir()]);
+    }
+
+    #[test]
+    fn music_dirs_skip_duplicates() {
+        let s = Settings::parse("music_dir = /a\nmusic_dir = /b\nmusic_dir = /a\nmusic_dir =\n");
+        assert!(s.music_dirs == vec![PathBuf::from("/a"), PathBuf::from("/b")]);
     }
 }
