@@ -10,6 +10,11 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 ## [Unreleased]
 
 ### Added
+- `tuinamp --version` (`-V`) prints the version and platform, e.g.
+  `tuinamp 0.1.0 (linux-x86_64)`.
+- `build.sh`: release builds named after the version and platform in
+  `dist/` (`tuinamp-0.1.0-linux-x86_64`, `…-windows-x86_64.exe`); `all`
+  builds this machine's platform and Windows.
 - The session survives quitting: the playlist (and the saved playlist it
   came from), its current track and the position are written to
   `session.m3u8` / `session.conf` next to the library database, every few

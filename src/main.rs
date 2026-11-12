@@ -5720,8 +5720,16 @@ Usage: tuinamp [--theme NAME] [FOLDER...]   open the TUI, scanning FOLDERs (defa
        tuinamp scan [FOLDER...]             scan only, print a report, no TUI
        tuinamp ctl play-pause|play|pause|stop|next|prev
                                             control the running app (bind media keys to this)
+       tuinamp --version                    print the version and platform
 
 Press T in the app to cycle themes, S for settings.";
+
+/// "0.1.0 (linux-x86_64)": the version from Cargo.toml, which cargo hands
+/// to the compiler, and the platform as `build.sh` names the binaries.
+fn version() -> String {
+    use std::env::consts::{ARCH, OS};
+    format!("{} ({OS}-{ARCH})", env!("CARGO_PKG_VERSION"))
+}
 
 /// `tuinamp scan`: run the scanner in the terminal, without the UI.
 /// Handy for testing and for timing the scan.
@@ -5765,6 +5773,10 @@ fn main() -> Result<()> {
     let mut roots = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "-V" | "--version" => {
+                println!("tuinamp {}", version());
+                return Ok(());
+            }
             "-h" | "--help" => {
                 println!("{USAGE}\nThemes: {}", theme::names());
                 return Ok(());
