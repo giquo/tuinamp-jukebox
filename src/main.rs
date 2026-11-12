@@ -128,8 +128,11 @@ enum Screen {
     Short,
 }
 
-/// Player panel height: borders, title bar and 11 rows of content.
-const PLAYER_HEIGHT: u16 = 14;
+/// Player panel height: borders, title bar, a blank row and 11 rows of
+/// content. When the screen is too short, the blank row goes first.
+const PLAYER_HEIGHT: u16 = 15;
+/// Rows the Player's content (below the title bar) needs.
+const PLAYER_CONTENT: u16 = art::ROWS + 6;
 
 /// Below this width the Player and Playlist stop sitting side by side.
 const WIDE_MIN_WIDTH: u16 = 120;
@@ -3622,8 +3625,10 @@ impl App {
         let inner = block.inner(area);
         frame.render_widget(block, area);
         self.hits.push((area, Hit::Panel(Focus::Player)));
-        let [title_bar, inner] =
-            Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+        // A blank row under the title while there's room for it.
+        let gap = u16::from(inner.height > 1 + PLAYER_CONTENT);
+        let [title_bar, _, inner] =
+            Layout::vertical([Constraint::Length(1), Constraint::Length(gap), Constraint::Fill(1)]).areas(inner);
         bar(
             frame,
             title_bar,
