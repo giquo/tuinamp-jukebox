@@ -1,0 +1,671 @@
+//! Playing a station: HTTP in, samples out.
+//!
+//! Two background threads per station:
+//!
+//! ```text
+//!  network thread                     decoder thread            audio thread
+//!  ureq ─▶ IcyReader ─┬─ chunks ─▶ Pipe ─▶ rodio Decoder ─▶ queue ─▶ LiveSource
+//!          (titles)   └─▶ Recorder (back buffer, file)
+//! ```
+//!
+//! - The **network thread** reads the stream. Stations mix the song title
+//!   into it every so often (the "ICY" protocol, from SHOUTcast);
+//!   `IcyReader` takes those bits out, so the rest is pure audio. Each
+//!   chunk goes to the recorder and on to the decoder.
+//! - The **decoder thread** runs the same decoder as for files, over a
+//!   `Pipe`: a reader that waits for the next chunk. Decoding may wait on
+//!   the network, and the audio thread must never wait, so it happens
+//!   here, and finished samples go into `queue`.
+//! - `LiveSource`, on rodio's audio thread, only takes samples from the
+//!   queue. If the network falls behind and the queue runs dry, it plays
+//!   silence until a second of audio has piled up again ("Buffering…").
+//!
+//! The UI holds a `Stream`. Dropping it tells both threads to stop.
+
+use std::{
+    collections::VecDeque,
+    io::{self, Read, Seek, SeekFrom},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{Receiver, SyncSender, sync_channel},
+    },
+    thread,
+    time::Duration,
+};
+
+use rodio::{ChannelCount, Decoder, Sample, SampleRate, Source, source::SeekError};
+
+use super::record::{self, Recorder};
+
+/// Seconds of audio to collect before starting, and again after running dry.
+const PREBUFFER_SECS: f32 = 1.5;
+const REBUFFER_SECS: f32 = 1.0;
+/// The decoder stays at most this far ahead of the speakers.
+const QUEUE_MAX_SECS: u32 = 10;
+/// Most bytes `Pipe` hands the decoder per read.
+const PIPE_READ_MAX: usize = 2048;
+/// Stations that send more than this when we asked for a playlist are
+/// probably sending audio after all.
+const PLAYLIST_MAX_BYTES: u64 = 64 * 1024;
+
+/// What the station says about itself, from the response headers.
+#[derive(Clone, Default)]
+pub struct Info {
+    /// Content-Type, like "audio/mpeg".
+    pub mime: String,
+    /// kbps, from `icy-br`.
+    pub bitrate: Option<u32>,
+}
+
+#[derive(Default)]
+struct Shared {
+    stop: AtomicBool,
+    /// Response headers are in and audio is arriving.
+    connected: AtomicBool,
+    /// No more samples are coming (the station hung up, or we stopped).
+    decoder_done: AtomicBool,
+    /// `LiveSource` ran dry and is waiting for more.
+    buffering: AtomicBool,
+    error: Mutex<Option<String>>,
+    /// A recording that failed (disk full...). The station keeps playing.
+    record_error: Mutex<Option<String>>,
+    title: Mutex<Option<String>>,
+    info: Mutex<Info>,
+    /// Decoded samples, interleaved (left, right, left...).
+    queue: Mutex<VecDeque<Sample>>,
+    /// Set by the decoder thread once it knows.
+    format: Mutex<Option<(ChannelCount, SampleRate)>>,
+    /// Bytes of the stream the decoder has read, and samples it has made
+    /// of them: together they say how many bytes a second of audio takes.
+    consumed: Arc<AtomicU64>,
+    decoded: AtomicU64,
+    recorder: Mutex<Option<Recorder>>,
+}
+
+impl Shared {
+    fn fail(&self, msg: String) {
+        let mut e = self.error.lock().unwrap();
+        if e.is_none() && !self.stop.load(Ordering::Relaxed) {
+            *e = Some(msg);
+        }
+    }
+
+    /// Samples per second, all channels together.
+    fn rate(&self) -> Option<f32> {
+        let (ch, rate) = (*self.format.lock().unwrap())?;
+        Some(ch.get() as f32 * rate.get() as f32)
+    }
+}
+
+pub struct Stream {
+    shared: Arc<Shared>,
+}
+
+impl Stream {
+    /// Connect to `url` on a background thread. `back_minutes` is how much
+    /// of the stream to keep for recording from a few minutes back.
+    pub fn start(url: String, back_minutes: u32) -> Self {
+        let shared = Arc::new(Shared::default());
+        *shared.recorder.lock().unwrap() = Some(Recorder::new(back_minutes));
+        let s = shared.clone();
+        thread::spawn(move || {
+            if let Err(e) = network(&url, &s) {
+                s.fail(e);
+            }
+            // Ends the decoder too: its pipe sees the end of the stream.
+        });
+        Self { shared }
+    }
+
+    pub fn connected(&self) -> bool {
+        self.shared.connected.load(Ordering::Relaxed)
+    }
+
+    /// Enough audio decoded to start playing.
+    pub fn ready(&self) -> bool {
+        let Some(rate) = self.shared.rate() else {
+            return false;
+        };
+        let have = self.shared.queue.lock().unwrap().len() as f32;
+        have >= rate * PREBUFFER_SECS || self.shared.decoder_done.load(Ordering::Relaxed)
+    }
+
+    /// The source to hand to the player. Only once `ready`.
+    pub fn source(&self) -> Option<LiveSource> {
+        let (channels, rate) = (*self.shared.format.lock().unwrap())?;
+        Some(LiveSource {
+            shared: self.shared.clone(),
+            channels,
+            rate,
+            frame: Vec::new(),
+            next: 0,
+            buffering: false,
+        })
+    }
+
+    pub fn buffering(&self) -> bool {
+        self.shared.buffering.load(Ordering::Relaxed)
+    }
+
+    pub fn error(&self) -> Option<String> {
+        self.shared.error.lock().unwrap().clone()
+    }
+
+    /// The song title the station sent last, if any.
+    pub fn title(&self) -> Option<String> {
+        self.shared.title.lock().unwrap().clone()
+    }
+
+    pub fn info(&self) -> Info {
+        self.shared.info.lock().unwrap().clone()
+    }
+
+    /// Start recording into `dir`. With `from_back`, from as far back as
+    /// is kept in memory. Returns the file's path.
+    pub fn start_recording(
+        &self,
+        dir: &std::path::Path,
+        station: &str,
+        from_back: bool,
+    ) -> Result<std::path::PathBuf, String> {
+        let mime = self.info().mime;
+        let track = self.title();
+        let from = if from_back {
+            record::From::Back
+        } else {
+            record::From::Byte(self.audible_byte())
+        };
+        let mut rec = self.shared.recorder.lock().unwrap();
+        let rec = rec.as_mut().ok_or("Not recording-capable")?;
+        let ext = record::extension(&mime, rec.head());
+        let path =
+            record::recording_path(dir, station, track.as_deref(), &record::local_stamp(), ext);
+        rec.start(path.clone(), from, ext)?;
+        Ok(path)
+    }
+
+    /// The byte of the stream coming out of the speakers now. The network
+    /// runs ahead of them: what's decoded and queued, plus what's still
+    /// on its way to the decoder. Stations send a burst of several seconds
+    /// when you tune in, so that can be a lot.
+    fn audible_byte(&self) -> u64 {
+        let s = &self.shared;
+        let consumed = s.consumed.load(Ordering::Relaxed);
+        let decoded = s.decoded.load(Ordering::Relaxed);
+        let queued = s.queue.lock().unwrap().len() as u64;
+        if decoded == 0 {
+            return consumed;
+        }
+        // Bytes per sample, times the samples not heard yet.
+        let unheard = (queued as f64 * consumed as f64 / decoded as f64) as u64;
+        consumed.saturating_sub(unheard)
+    }
+
+    /// Finish the recording, returning the file it went to.
+    pub fn stop_recording(&self) -> Option<std::path::PathBuf> {
+        let end = self.audible_byte();
+        self.shared
+            .recorder
+            .lock()
+            .unwrap()
+            .as_mut()?
+            .stop(Some(end))
+    }
+
+    /// Why the recording stopped on its own, once.
+    pub fn take_record_error(&self) -> Option<String> {
+        self.shared.record_error.lock().unwrap().take()
+    }
+
+    pub fn recording(&self) -> Option<record::Status> {
+        self.shared.recorder.lock().unwrap().as_ref()?.status()
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        // Close the file now, not whenever the network thread next wakes.
+        self.stop_recording();
+        self.shared.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+// ───────────────────────────── network ─────────────────────────────
+
+fn network(url: &str, shared: &Arc<Shared>) -> Result<(), String> {
+    let resp = open(url)?;
+    let metaint = resp
+        .header("icy-metaint")
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&n| n > 0);
+    let mime = resp.content_type().to_ascii_lowercase();
+    *shared.info.lock().unwrap() = Info {
+        mime: mime.clone(),
+        bitrate: resp
+            .header("icy-br")
+            .and_then(|v| v.split(',').next()?.trim().parse().ok()),
+    };
+    shared.connected.store(true, Ordering::Relaxed);
+
+    // A few chunks of slack; the decoder keeps up easily.
+    let (tx, rx) = sync_channel(16);
+    let s = shared.clone();
+    thread::spawn(move || {
+        decode(rx, &mime, &s);
+        s.decoder_done.store(true, Ordering::Relaxed);
+    });
+    pump(resp.into_reader(), metaint, tx, shared)
+}
+
+/// Copy the stream to the recorder and the decoder until it ends or
+/// we're told to stop.
+fn pump(
+    reader: impl Read,
+    metaint: Option<usize>,
+    tx: SyncSender<Vec<u8>>,
+    shared: &Shared,
+) -> Result<(), String> {
+    let mut reader = IcyReader::new(reader, metaint);
+    let mut buf = vec![0; 16 * 1024];
+    while !shared.stop.load(Ordering::Relaxed) {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("Connection lost: {e}"))?;
+        if n == 0 {
+            return Err("The station stopped sending".into());
+        }
+        if let Some(t) = reader.new_title.take() {
+            *shared.title.lock().unwrap() = t;
+        }
+        if let Some(rec) = shared.recorder.lock().unwrap().as_mut()
+            && let Err(e) = rec.feed(&buf[..n])
+        {
+            *shared.record_error.lock().unwrap() = Some(e);
+        }
+        if tx.send(buf[..n].to_vec()).is_err() {
+            return Ok(()); // the decoder gave up; it said why
+        }
+    }
+    Ok(())
+}
+
+/// GET the stream. Station links are sometimes playlists (`.m3u`, `.pls`)
+/// that point at the real stream; follow those, a few levels at most.
+fn open(url: &str) -> Result<ureq::Response, String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        // A live stream never finishes, so no overall timeout: just give up
+        // when it goes quiet.
+        .timeout_read(Duration::from_secs(15))
+        // Some stations (SomaFM) turn away clients that don't say who they are.
+        .user_agent(concat!("tuinamp/", env!("CARGO_PKG_VERSION")))
+        .build();
+    let mut url = url.to_string();
+    for _ in 0..3 {
+        let resp = agent
+            .get(&url)
+            // "Send me the song titles too."
+            .set("Icy-MetaData", "1")
+            .call()
+            .map_err(|e| match e {
+                ureq::Error::Status(code, r) => {
+                    format!("The station answered {code} {}", r.status_text())
+                }
+                ureq::Error::Transport(t) => format!("Can't connect: {t}"),
+            })?;
+        let mime = resp.content_type().to_ascii_lowercase();
+        let path = url
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if mime == "application/vnd.apple.mpegurl" || path.ends_with(".m3u8") {
+            return Err("HLS streams (.m3u8) aren't supported yet".into());
+        }
+        let playlist = mime.contains("mpegurl")
+            || mime.contains("scpls")
+            || mime.contains("x-pls")
+            || path.ends_with(".m3u")
+            || path.ends_with(".pls");
+        if !playlist {
+            return Ok(resp);
+        }
+        let mut text = String::new();
+        resp.into_reader()
+            .take(PLAYLIST_MAX_BYTES)
+            .read_to_string(&mut text)
+            .map_err(|e| format!("Can't read the playlist: {e}"))?;
+        if text.contains("#EXT-X-") {
+            return Err("HLS streams (.m3u8) aren't supported yet".into());
+        }
+        url = first_stream_in_playlist(&text).ok_or("The playlist has no stream in it")?;
+    }
+    Err("Too many playlists pointing at playlists".into())
+}
+
+/// The first web address in an M3U (one per line) or PLS (`File1=...`).
+fn first_stream_in_playlist(text: &str) -> Option<String> {
+    text.lines()
+        .map(str::trim)
+        .map(|l| match l.split_once('=') {
+            Some((k, v)) if k.to_ascii_lowercase().starts_with("file") => v.trim(),
+            _ => l,
+        })
+        .find(|l| super::valid_url(l))
+        .map(String::from)
+}
+
+/// Takes the ICY metadata out of a stream. With `icy-metaint: N`, after
+/// every N bytes of audio comes one length byte L, then L×16 bytes of text
+/// like `StreamTitle='Artist - Song';`.
+struct IcyReader<R> {
+    inner: R,
+    metaint: Option<usize>,
+    /// Audio bytes left before the next metadata block.
+    left: usize,
+    /// Set when a block brought a title: Some(None) means it was empty.
+    new_title: Option<Option<String>>,
+}
+
+impl<R: Read> IcyReader<R> {
+    fn new(inner: R, metaint: Option<usize>) -> Self {
+        Self {
+            inner,
+            metaint,
+            left: metaint.unwrap_or(0),
+            new_title: None,
+        }
+    }
+}
+
+impl<R: Read> Read for IcyReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let Some(metaint) = self.metaint else {
+            return self.inner.read(buf);
+        };
+        if self.left == 0 {
+            let mut len = [0u8];
+            if self.inner.read(&mut len)? == 0 {
+                return Ok(0);
+            }
+            let mut meta = vec![0; len[0] as usize * 16];
+            self.inner.read_exact(&mut meta)?;
+            if let Some(t) = stream_title(&meta) {
+                self.new_title = Some(t);
+            }
+            self.left = metaint;
+        }
+        let want = buf.len().min(self.left);
+        let n = self.inner.read(&mut buf[..want])?;
+        self.left -= n;
+        Ok(n)
+    }
+}
+
+/// `StreamTitle='…';` out of a metadata block. Some(None) for an empty
+/// title, None if the block doesn't have one at all.
+fn stream_title(meta: &[u8]) -> Option<Option<String>> {
+    // Mostly UTF-8, but older stations send Latin-1, where every byte is
+    // the character with that number.
+    let text = match std::str::from_utf8(meta) {
+        Ok(s) => s.to_string(),
+        Err(_) => meta.iter().map(|&b| b as char).collect(),
+    };
+    let text = text.trim_end_matches('\0');
+    let start = text.find("StreamTitle='")? + "StreamTitle='".len();
+    let rest = &text[start..];
+    let end = rest
+        .find("';")
+        .or_else(|| rest.rfind('\''))
+        .unwrap_or(rest.len());
+    let title = rest[..end].trim();
+    Some((!title.is_empty()).then(|| title.to_string()))
+}
+
+// ───────────────────────────── decoding ─────────────────────────────
+
+/// Decode chunks from the network thread into the queue.
+fn decode(rx: Receiver<Vec<u8>>, mime: &str, shared: &Shared) {
+    let pipe = Pipe {
+        rx: Mutex::new(rx),
+        chunk: Vec::new(),
+        pos: 0,
+        consumed: shared.consumed.clone(),
+    };
+    let mut builder = Decoder::builder().with_data(pipe).with_seekable(false);
+    if !mime.is_empty() {
+        builder = builder.with_mime_type(mime);
+    }
+    let decoder = match builder.build() {
+        Ok(d) => d,
+        Err(e) => {
+            let what = if mime.is_empty() { "this stream" } else { mime };
+            return shared.fail(format!("Can't play {what}: {e}"));
+        }
+    };
+    let (channels, rate) = (decoder.channels(), decoder.sample_rate());
+    *shared.format.lock().unwrap() = Some((channels, rate));
+    let max = (channels.get() as u32 * rate.get() * QUEUE_MAX_SECS) as usize;
+
+    let mut batch = Vec::with_capacity(4096);
+    for s in decoder {
+        batch.push(s);
+        if batch.len() < 4096 {
+            continue;
+        }
+        // Don't run further ahead than `max`.
+        while shared.queue.lock().unwrap().len() > max {
+            if shared.stop.load(Ordering::Relaxed) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        shared
+            .decoded
+            .fetch_add(batch.len() as u64, Ordering::Relaxed);
+        shared.queue.lock().unwrap().extend(batch.drain(..));
+        if shared.stop.load(Ordering::Relaxed) {
+            return;
+        }
+    }
+    shared
+        .decoded
+        .fetch_add(batch.len() as u64, Ordering::Relaxed);
+    shared.queue.lock().unwrap().extend(batch);
+}
+
+/// The decoder wants a file; this reads the chunks the network thread
+/// sends as one. It can't seek, and says so.
+struct Pipe {
+    // The decoder needs `Sync`, which a Receiver isn't on its own. Only
+    // this thread ever touches it, so `get_mut` never actually locks.
+    rx: Mutex<Receiver<Vec<u8>>>,
+    chunk: Vec<u8>,
+    pos: usize,
+    /// Counts the bytes handed to the decoder.
+    consumed: Arc<AtomicU64>,
+}
+
+impl Read for Pipe {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.pos >= self.chunk.len() {
+            match self.rx.get_mut().unwrap().recv() {
+                Ok(c) => {
+                    self.chunk = c;
+                    self.pos = 0;
+                }
+                Err(_) => return Ok(0), // network thread done: end of stream
+            }
+        }
+        // Small reads: the decoder buffers whatever one read gives it, up to
+        // 32 KB, and bytes sitting there would throw `audible_byte` off by
+        // seconds on a slow station.
+        let n = buf
+            .len()
+            .min(self.chunk.len() - self.pos)
+            .min(PIPE_READ_MAX);
+        buf[..n].copy_from_slice(&self.chunk[self.pos..self.pos + n]);
+        self.pos += n;
+        self.consumed.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
+}
+
+impl Seek for Pipe {
+    fn seek(&mut self, _: SeekFrom) -> io::Result<u64> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "a live stream can't seek",
+        ))
+    }
+}
+
+// ───────────────────────────── playing ─────────────────────────────
+
+/// The station as a rodio `Source`: whatever the decoder has queued.
+pub struct LiveSource {
+    shared: Arc<Shared>,
+    channels: ChannelCount,
+    rate: SampleRate,
+    /// Samples taken from the queue, a whole number of frames, so a gap
+    /// of silence never swaps left and right.
+    frame: Vec<Sample>,
+    next: usize,
+    buffering: bool,
+}
+
+impl LiveSource {
+    fn refill(&mut self) {
+        self.frame.clear();
+        self.next = 0;
+        let ch = self.channels.get() as usize;
+        let per_sec = ch as f32 * self.rate.get() as f32;
+        let done = self.shared.decoder_done.load(Ordering::Relaxed);
+        let mut q = self.shared.queue.lock().unwrap();
+        if self.buffering && (q.len() as f32 >= per_sec * REBUFFER_SECS || done) {
+            self.buffering = false;
+            self.shared.buffering.store(false, Ordering::Relaxed);
+        } else if !self.buffering && q.is_empty() && !done {
+            self.buffering = true;
+            self.shared.buffering.store(true, Ordering::Relaxed);
+        }
+        if !self.buffering {
+            let n = q.len().min(2048) / ch * ch;
+            self.frame.extend(q.drain(..n));
+        }
+    }
+}
+
+impl Iterator for LiveSource {
+    type Item = Sample;
+
+    fn next(&mut self) -> Option<Sample> {
+        if self.next >= self.frame.len() {
+            if self.shared.stop.load(Ordering::Relaxed) {
+                return None;
+            }
+            self.refill();
+            if self.frame.is_empty() {
+                if self.shared.decoder_done.load(Ordering::Relaxed)
+                    && self.shared.queue.lock().unwrap().is_empty()
+                {
+                    return None; // the station is gone and we've played it all
+                }
+                // One frame of silence while waiting.
+                self.frame.resize(self.channels.get() as usize, 0.0);
+            }
+        }
+        let s = self.frame[self.next];
+        self.next += 1;
+        Some(s)
+    }
+}
+
+impl Source for LiveSource {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn channels(&self) -> ChannelCount {
+        self.channels
+    }
+
+    fn sample_rate(&self) -> SampleRate {
+        self.rate
+    }
+
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+
+    fn try_seek(&mut self, _: Duration) -> Result<(), SeekError> {
+        Err(SeekError::NotSupported {
+            underlying_source: "a live radio stream",
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icy_metadata_is_taken_out() {
+        // 4 audio bytes, a 1×16-byte block with a title, 4 more, an empty block.
+        let mut data = b"abcd".to_vec();
+        let mut meta = b"StreamTitle='A - B';".to_vec();
+        meta.resize(32, 0);
+        data.push(2);
+        data.extend(&meta);
+        data.extend(b"efgh");
+        data.push(0);
+        data.extend(b"ij");
+        let mut r = IcyReader::new(&data[..], Some(4));
+        let mut audio: Vec<u8> = Vec::new();
+        let mut buf = [0u8; 3];
+        let mut titles = Vec::new();
+        loop {
+            let n = r.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            audio.extend(&buf[..n]);
+            if let Some(t) = r.new_title.take() {
+                titles.push(t);
+            }
+        }
+        assert_eq!(audio, b"abcdefghij");
+        assert_eq!(titles, vec![Some("A - B".to_string())]);
+    }
+
+    #[test]
+    fn titles() {
+        assert_eq!(stream_title(b"StreamTitle='';StreamUrl='';"), Some(None));
+        assert_eq!(stream_title(b"StreamUrl='x';"), None);
+        assert_eq!(
+            stream_title(b"StreamTitle='It's me';"),
+            Some(Some("It's me".into()))
+        );
+        // Latin-1 "Canción".
+        assert_eq!(
+            stream_title(b"StreamTitle='Canci\xf3n';"),
+            Some(Some("Canción".into()))
+        );
+    }
+
+    #[test]
+    fn playlists() {
+        let pls = "[playlist]\nNumberOfEntries=1\nFile1=http://a.example/live\nTitle1=A\n";
+        assert_eq!(
+            first_stream_in_playlist(pls).as_deref(),
+            Some("http://a.example/live")
+        );
+        let m3u = "#EXTM3U\n#EXTINF:-1,B\nhttps://b.example/s.mp3\n";
+        assert_eq!(
+            first_stream_in_playlist(m3u).as_deref(),
+            Some("https://b.example/s.mp3")
+        );
+        assert_eq!(first_stream_in_playlist("nothing"), None);
+    }
+}

@@ -7,7 +7,8 @@
 //! rodio's own audio thread, so the UI never has to feed it: we just say
 //! "load this file", "pause", "seek", and read the position back.
 //!
-//! This module only knows about one file at a time. Which file comes next
+//! This module only knows about one file (or radio stream, see
+//! `radio::stream`) at a time. Which file comes next
 //! (the playlist, repeat, play counts) is decided in `main.rs`.
 //!
 //! It also *taps* the audio for the spectrum analyzer: each file's samples
@@ -101,6 +102,13 @@ impl Audio {
         self.tapped.clear();
         self.player.append(Tap::new(decoder, self.tapped.clone()));
         Ok(())
+    }
+
+    /// Replace whatever is loaded with a live stream (radio), paused.
+    pub fn load_live<S: Source + Send + 'static>(&self, source: S) {
+        self.player.clear();
+        self.tapped.clear();
+        self.player.append(Tap::new(source, self.tapped.clone()));
     }
 
     pub fn play(&self) {

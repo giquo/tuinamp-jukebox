@@ -1,5 +1,6 @@
 
-#### go to (Library mode)
+#### go to (`g …`)
+- `g c` - go to the current track (playlist row, or Tracks pane when played from the library)
 - `g p` - go to playlist
 - `g m` - go to manage
 - `g q` - go to queue
@@ -15,3 +16,23 @@
 - `4` - library
 - `5` - radio
 - `6` - youtube
+
+#### radio (tab `5`)
+- `Enter` - play the selected station (on the one playing: stop)
+- `c` / `x` - stop / play it again (live radio can't pause)
+- `<` / `>` - previous / next station
+- `a` - add a station (name, then URL; paste works)
+- `e` - edit the selected station
+- `d` / `Del` - delete it (asks first)
+- `J` / `K` - move it down / up
+- `r` - record from now; again: stop
+- `R` - record from minutes back (`record_back_minutes` in settings.conf, default 5)
+
+#### leader (`Space …`)
+- `␣ p c` - clear playlist
+- `␣ s t` - sort albums by title
+- `␣ s y` - sort albums by year
+
+#### help
+- `?` - cheatsheet of all keys (j/k scroll, Esc closes)
+- `/` (in the cheatsheet) - filter it: Enter keeps the filter, Esc clears it

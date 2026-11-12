@@ -158,6 +158,49 @@ impl Browser {
         }
     }
 
+    /// Select library item `item` in the Tracks pane, picking its artist
+    /// and album first if it isn't listed (and dropping the search if that
+    /// hides it). Returns whether the search had to go; `None` if the item
+    /// can't be shown at all.
+    pub fn reveal(&mut self, lib: &Library, item: usize) -> Option<bool> {
+        if let Some(i) = self.tracks.iter().position(|&t| t == item) {
+            self.sel[2] = i;
+            return Some(false);
+        }
+        let it = &lib.items[item];
+        let artist = match self.mode {
+            ArtistMode::AlbumArtist => &it.album_artist,
+            ArtistMode::Artist => &it.artist,
+        };
+        for drop_query in [false, true] {
+            if drop_query {
+                if self.query.is_empty() {
+                    break;
+                }
+                self.query.clear();
+            }
+            self.sel = [0; 3];
+            self.rebuild(lib);
+            if let Some(i) = self.artists.iter().position(|a| a == artist) {
+                self.sel[0] = i + 1;
+                self.rebuild(lib);
+            }
+            if let Some(i) = self
+                .albums
+                .iter()
+                .position(|a| a.album_artist == it.album_artist && a.name == it.album)
+            {
+                self.sel[1] = i + 1;
+                self.rebuild(lib);
+            }
+            if let Some(i) = self.tracks.iter().position(|&t| t == item) {
+                self.sel[2] = i;
+                return Some(drop_query);
+            }
+        }
+        None
+    }
+
     /// Recompute all three panes from the library, the query and the
     /// current selection.
     pub fn rebuild(&mut self, lib: &Library) {

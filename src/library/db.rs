@@ -12,7 +12,7 @@ use rusqlite::{Connection, Row, params};
 use super::model::Track;
 
 /// Bump this and add a migration step in `migrate` whenever the schema changes.
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 
 /// Open (or create) the database file and make sure the schema is current.
 pub fn open(path: &Path) -> Result<Connection> {
@@ -63,7 +63,18 @@ fn migrate(conn: &Connection) -> Result<()> {
              ALTER TABLE tracks ADD COLUMN last_played INTEGER;",
         )?;
     }
-    // Next change: `if version < 3 { ... }` and bump SCHEMA_VERSION.
+    if version < 3 {
+        // Seek-bar waveforms (see `waveform`), redone when the file changes.
+        conn.execute_batch(
+            "CREATE TABLE waveforms (
+                path  BLOB    PRIMARY KEY,
+                mtime INTEGER NOT NULL,
+                size  INTEGER NOT NULL,
+                data  BLOB    NOT NULL
+            );",
+        )?;
+    }
+    // Next change: `if version < 4 { ... }` and bump SCHEMA_VERSION.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -166,8 +177,10 @@ pub fn apply_changes(conn: &mut Connection, upserts: &[Track], removed: &[PathBu
             ])?;
         }
         let mut del = tx.prepare("DELETE FROM tracks WHERE path = ?1")?;
+        let mut del_wave = tx.prepare("DELETE FROM waveforms WHERE path = ?1")?;
         for p in removed {
             del.execute([path_to_bytes(p)])?;
+            del_wave.execute([path_to_bytes(p)])?;
         }
     }
     tx.commit()?;
@@ -175,6 +188,25 @@ pub fn apply_changes(conn: &mut Connection, upserts: &[Track], removed: &[PathBu
 }
 
 // Linux file names are raw bytes and don't have to be valid UTF-8, so the
+/// The cached waveform of `path`, if it was made from the file as it is
+/// now (same `mtime` and `size`).
+pub fn load_waveform(conn: &Connection, path: &Path, mtime: i64, size: i64) -> Option<Vec<u8>> {
+    conn.query_row(
+        "SELECT data FROM waveforms WHERE path = ?1 AND mtime = ?2 AND size = ?3",
+        params![path_to_bytes(path), mtime, size],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+pub fn save_waveform(conn: &Connection, path: &Path, mtime: i64, size: i64, data: &[u8]) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO waveforms (path, mtime, size, data) VALUES (?1, ?2, ?3, ?4)",
+        params![path_to_bytes(path), mtime, size, data],
+    )?;
+    Ok(())
+}
+
 // path is stored as a BLOB of the exact bytes. Converting to text could
 // mangle a weird name and then we couldn't open the file anymore.
 #[cfg(unix)]

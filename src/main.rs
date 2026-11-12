@@ -1,8 +1,9 @@
 //! TUInamp Jukebox.
 //!
-//! The library (`library/`), playlist (`playlist.rs`) and audio playback
-//! (`player.rs`, with the analyzer in `spectrum.rs`) are real. Still fake:
-//! saved playlists (the Manage tab) and shuffle.
+//! The library (`library/`), playlist (`playlist.rs`), internet radio
+//! (`radio/`) and audio playback (`player.rs`, with the analyzer in
+//! `spectrum.rs`) are real. Still fake: saved playlists (the Manage tab)
+//! and shuffle.
 
 mod art;
 mod columns;
@@ -11,10 +12,12 @@ mod library;
 mod mpris;
 mod player;
 mod playlist;
+mod radio;
 mod remote;
 mod settings;
 mod spectrum;
 mod theme;
+mod waveform;
 
 use std::{
     path::PathBuf,
@@ -34,7 +37,7 @@ use playlist::{Entry, Playlist};
 use ratatui::{
     DefaultTerminal, Frame,
     crossterm::{
-        event::{DisableMouseCapture, EnableMouseCapture},
+        event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
         execute,
     },
     crossterm::event::{
@@ -66,6 +69,8 @@ const TITLE_ALBUM_ARTIST: &str = "\u{f0849} Album Artist"; // md-account_group
 const TITLE_ARTIST: &str = "\u{f0803} Artist"; // md-account_music
 const TITLE_ALBUM: &str = "\u{f0025} Album"; // md-album
 const TITLE_TRACKS: &str = "\u{f0387} Tracks"; // md-music_note
+const TITLE_STATIONS: &str = "\u{f0439} Stations"; // md-radio
+const TITLE_ON_AIR: &str = "\u{f0bbb} On air"; // md-access_point
 
 const ICON_PREV: &str = "\u{f048}";
 const ICON_PLAY: &str = "\u{f04b}";
@@ -77,6 +82,7 @@ const ICON_REPEAT: &str = "\u{f01e}";
 const ICON_VOL: &str = "\u{f028}";
 const ICON_MUTE: &str = "\u{f026}";
 const ICON_MUSIC: &str = "\u{f001}";
+const ICON_RADIO: &str = "\u{f0439}"; // md-radio
 
 /// Fake saved playlists for the Manage tab: (name, tracks, length).
 const SAVED: &[(&str, u32, &str)] = &[
@@ -117,13 +123,13 @@ enum Screen {
     Short,
 }
 
-/// Player panel height: borders, title bar and 10 rows of content.
-const PLAYER_HEIGHT: u16 = 13;
+/// Player panel height: borders, title bar and 11 rows of content.
+const PLAYER_HEIGHT: u16 = 14;
 
 /// Below this width the Player and Playlist stop sitting side by side.
 const WIDE_MIN_WIDTH: u16 = 120;
 /// Height needed to stack Player, Playlist and Library (and the status bar).
-const STACKED_MIN_HEIGHT: u16 = 37;
+const STACKED_MIN_HEIGHT: u16 = 38;
 /// Library width needed for two of Artist / Album / Tracks; below it, one.
 const TWO_PANES_MIN_WIDTH: u16 = 70;
 
@@ -174,15 +180,225 @@ enum RowList {
     Artists,
     Albums,
     Tracks,
+    Stations,
+}
+
+/// The `?` cheatsheet: sections of (keys, what they do).
+const HELP: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Normal",
+        &[
+            ("j k  ↑ ↓", "move"),
+            ("PgUp PgDn", "move a page"),
+            ("Home End G", "top / bottom"),
+            ("Ctrl+h j k l", "move between panels"),
+            ("1 2 3", "Playlist · Manage · Queue"),
+            ("4 5 6", "Library · Radio · Youtube"),
+            ("Enter", "play selected track (else play/pause)"),
+            ("c", "play / pause"),
+            ("x", "stop"),
+            ("< >", "previous / next track"),
+            ("h l", "Player: seek ∓5 s · Tracks: columns"),
+            ("t", "elapsed / remaining time"),
+            ("+ -", "volume"),
+            ("m", "mute"),
+            ("s", "shuffle"),
+            ("r", "repeat: all / one / off"),
+            ("p", "add to playlist"),
+            ("d Del", "remove from playlist"),
+            ("/", "search"),
+            ("Esc", "clear search"),
+            ("a", "artist / album artist"),
+            ("u", "rescan library"),
+            ("T", "next theme"),
+            ("?", "this cheatsheet (/ filters it)"),
+            ("q", "quit"),
+        ],
+    ),
+    (
+        "Go to   g …",
+        &[
+            ("g c", "current track"),
+            ("g p", "playlist"),
+            ("g m", "manage"),
+            ("g q", "queue"),
+            ("g r", "artists"),
+            ("g l", "albums"),
+            ("g t", "tracks"),
+            ("g g", "top of the list"),
+        ],
+    ),
+    (
+        "Radio   tab 5",
+        &[
+            ("Enter", "play the station · again: stop"),
+            ("c  x", "stop / play it again"),
+            ("< >", "previous / next station"),
+            ("a", "add a station"),
+            ("e", "edit its name and URL"),
+            ("d Del", "delete a station"),
+            ("J K", "move it down / up"),
+            ("r", "record from now · again: stop"),
+            ("R", "record from minutes back"),
+        ],
+    ),
+    (
+        "Leader   Space …",
+        &[
+            ("␣ p c", "clear playlist"),
+            ("␣ s t", "sort albums by title"),
+            ("␣ s y", "sort albums by year"),
+        ],
+    ),
+    (
+        "Search   / …",
+        &[
+            ("words", "match anywhere"),
+            ("a: aa:", "artist · album artist"),
+            ("al: t:", "album · title"),
+            ("\"…\"", "exact phrase"),
+            ("Enter", "keep the filter"),
+            ("Esc", "clear it"),
+        ],
+    ),
+    (
+        "Mouse / touch",
+        &[
+            ("tap", "select, focus, press"),
+            ("tap again", "open / play the selected row"),
+            ("tap a bar", "seek · set volume"),
+            ("wheel/swipe", "scroll"),
+        ],
+    ),
+];
+/// Width of the keys column in the cheatsheet.
+const HELP_KEY_WIDTH: usize = 14;
+
+/// The open `?` cheatsheet.
+#[derive(Default)]
+struct Help {
+    /// Scrolled down this many lines.
+    top: usize,
+    /// `/` filter: only rows whose keys, text or section match every word.
+    filter: String,
+    /// Typing the filter (keys go into it instead of scrolling).
+    typing: bool,
+}
+
+/// The cheatsheet sections and rows matching `filter`, empty sections
+/// dropped. Each word must appear in the row's keys, text or section name,
+/// so "leader" lists the whole Leader section and "play" every play key.
+fn filter_help(filter: &str) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+    let words: Vec<String> = library::normalize(filter)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    HELP.iter()
+        .map(|&(name, keys)| {
+            let rows = keys
+                .iter()
+                .copied()
+                .filter(|(k, d)| {
+                    let hay = library::normalize(&format!("{name} {k} {d}"));
+                    words.iter().all(|w| hay.contains(w.as_str()))
+                })
+                .collect::<Vec<_>>();
+            (name, rows)
+        })
+        .filter(|(_, rows)| !rows.is_empty())
+        .collect()
 }
 
 /// Lines a mouse wheel notch (or a swipe step in Termux) scrolls.
 const WHEEL_ROWS: isize = 3;
 
+/// The station playing, or tuning in.
+struct Live {
+    station: radio::Station,
+    stream: radio::stream::Stream,
+    /// Handed to the player yet (it waits for some audio to pile up).
+    attached: bool,
+    /// When we started tuning in.
+    since: Instant,
+    /// When the sound started.
+    on_air: Option<Instant>,
+}
+
+/// Give up on a station that hasn't played a sound by then.
+const TUNE_IN_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// A line of text being typed, with a cursor (counted in chars).
+#[derive(Default)]
+struct Field {
+    text: String,
+    cursor: usize,
+}
+
+impl Field {
+    fn new(text: &str) -> Self {
+        Self {
+            text: text.into(),
+            cursor: text.chars().count(),
+        }
+    }
+
+    /// Byte offset of char `i`, for editing the String.
+    fn byte(&self, i: usize) -> usize {
+        self.text.char_indices().nth(i).map_or(self.text.len(), |(b, _)| b)
+    }
+
+    fn insert(&mut self, s: &str) {
+        // A pasted line break would end up in the file; keep it one line.
+        let s: String = s.chars().filter(|c| !c.is_control()).collect();
+        let at = self.byte(self.cursor);
+        self.text.insert_str(at, &s);
+        self.cursor += s.chars().count();
+    }
+
+    fn backspace(&mut self) {
+        if self.cursor > 0 {
+            self.cursor -= 1;
+            let at = self.byte(self.cursor);
+            self.text.remove(at);
+        }
+    }
+
+    fn delete(&mut self) {
+        if self.cursor < self.text.chars().count() {
+            let at = self.byte(self.cursor);
+            self.text.remove(at);
+        }
+    }
+}
+
+/// The Add / Edit station dialog.
+struct StationEdit {
+    /// The row being edited; None when adding.
+    index: Option<usize>,
+    name: Field,
+    url: Field,
+    /// Typing into the URL (else the name).
+    on_url: bool,
+    /// Why the last Enter didn't save.
+    error: Option<String>,
+}
+
+/// What the desktop's media controls and Termux's notification show.
+struct NowPlaying {
+    /// Changes when the track (or radio song) does.
+    key: String,
+    title: String,
+    artist: String,
+    album: String,
+    secs: f64,
+}
+
 struct App {
     quit: bool,
     /// Asking "Quit while playing?" before `q` really quits.
     confirm_quit: bool,
+    /// The `?` cheatsheet, when open.
+    help: Option<Help>,
     playing: bool,
     show_remaining: bool,
     position: f64, // seconds into current track
@@ -252,7 +468,7 @@ struct App {
     termux: bool,
     /// Track and play state the notification shows, to update it only
     /// when they change.
-    notified: Option<(Option<PathBuf>, bool)>,
+    notified: Option<(Option<String>, bool)>,
     /// Registered with the desktop as an MPRIS player (media keys, GNOME's
     /// media controls). None without a desktop session.
     #[cfg(target_os = "linux")]
@@ -260,7 +476,7 @@ struct App {
     /// What MPRIS was last told: track, loaded, playing, and the position
     /// at that moment, to notice seeks.
     #[cfg(target_os = "linux")]
-    mpris_told: Option<(Option<PathBuf>, bool, bool, f64, Instant)>,
+    mpris_told: Option<(Option<String>, bool, bool, f64, Instant)>,
 
     // ── playback ──
     /// `None` if no sound output could be opened; the app still works,
@@ -278,6 +494,34 @@ struct App {
     analyzer: Analyzer,
     /// Reused every frame for the samples read from the tap.
     samples: Vec<f32>,
+    /// The visualizer's bars of the last frame, 0-100. The radio's grille
+    /// lights up with them.
+    viz_bars: Vec<u64>,
+
+    // ── radio ──
+    stations: radio::Stations,
+    station_state: TableState,
+    /// The Add / Edit station dialog, when open.
+    station_edit: Option<StationEdit>,
+    /// Asking "Delete this station?" about this row.
+    confirm_delete: Option<usize>,
+    /// The station on air, or tuning in.
+    live: Option<Live>,
+    /// While the radio is what the player shows: its station, kept after
+    /// stopping so `c` can tune in again. Cleared when a track plays.
+    radio_resume: Option<radio::Station>,
+    /// Where the dial's needle is drawn; slides to the station's spot.
+    needle: f32,
+    record_back_minutes: u32,
+    record_dir: Option<PathBuf>,
+
+    // ── seek-bar waveform ──
+    /// The waveform shown, and the track it belongs to.
+    waveform: Option<(PathBuf, waveform::Waveform)>,
+    /// One being computed in the background, for that track.
+    wave_job: Option<(PathBuf, Receiver<Result<waveform::Waveform, String>>)>,
+    /// Track whose waveform couldn't be made; it keeps the plain bar.
+    wave_failed: Option<PathBuf>,
 }
 
 impl App {
@@ -313,7 +557,23 @@ impl App {
         browser.album_sort = settings.album_sort;
         browser.rebuild(&lib);
         let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone()));
+        let stations = radio::Stations::load(settings_path.with_file_name("stations.conf"));
+        let station_state =
+            TableState::default().with_selected((!stations.list.is_empty()).then_some(0));
         Self {
+            record_back_minutes: settings.record_back_minutes,
+            record_dir: settings.record_dir.clone(),
+            stations,
+            station_state,
+            station_edit: None,
+            confirm_delete: None,
+            live: None,
+            radio_resume: None,
+            needle: 0.0,
+            viz_bars: Vec::new(),
+            waveform: None,
+            wave_job: None,
+            wave_failed: None,
             quit: false,
             confirm_quit: false,
             playing: false,
@@ -340,6 +600,7 @@ impl App {
             searching: false,
             pending: None,
             hits: Vec::new(),
+            help: None,
             remote: None,
             termux: remote::in_termux(),
             notified: None,
@@ -386,6 +647,8 @@ impl App {
             shuffle: self.shuffle,
             repeat: self.repeat,
             show_remaining: self.show_remaining,
+            record_back_minutes: self.record_back_minutes,
+            record_dir: self.record_dir.clone(),
         }
     }
 
@@ -421,6 +684,7 @@ impl App {
                 match event::read()? {
                     Event::Key(key) if key.kind == KeyEventKind::Press => self.on_key(key),
                     Event::Mouse(m) => self.on_mouse(m),
+                    Event::Paste(text) => self.on_paste(&text),
                     _ => {}
                 }
                 self.save_settings();
@@ -428,11 +692,15 @@ impl App {
             self.poll_remote();
             self.poll_scan();
             self.tick_playback();
+            self.tick_radio();
             self.sync_cover();
+            self.sync_waveform();
             self.sync_notification();
             #[cfg(target_os = "linux")]
             self.sync_mpris();
         }
+        // Finishes a recording's file.
+        self.stop_radio();
         if self.termux && self.notified.is_some() {
             remote::remove_notification();
         }
@@ -485,29 +753,31 @@ impl App {
         let Some(mut m) = self.mpris.take() else {
             return;
         };
-        let entry = self.queue().current_entry();
-        let path = entry.map(|e| e.path.clone());
-        let loaded = self.loaded.is_some();
-        let fresh = self.mpris_told.as_ref().is_some_and(|(p, l, playing, pos, at)| {
+        let now = self.now_playing();
+        let key = now.as_ref().map(|n| n.key.clone());
+        let loaded = self.loaded.is_some() || self.live.is_some();
+        // The radio has no position to follow.
+        let live = self.live.is_some();
+        let fresh = self.mpris_told.as_ref().is_some_and(|(k, l, playing, pos, at)| {
             let expected = if *playing {
                 pos + at.elapsed().as_secs_f64()
             } else {
                 *pos
             };
-            *p == path
+            *k == key
                 && *l == loaded
                 && *playing == self.playing
-                && (self.position - expected).abs() < 2.0
+                && (live || (self.position - expected).abs() < 2.0)
         });
         if !fresh {
-            let track = entry.map(|e| mpris::Track {
-                title: &e.title,
-                artist: &e.artist,
-                album: &e.album,
-                secs: e.secs(),
+            let track = now.as_ref().map(|n| mpris::Track {
+                title: &n.title,
+                artist: &n.artist,
+                album: &n.album,
+                secs: n.secs,
             });
             m.update(track, loaded, self.playing, self.position);
-            self.mpris_told = Some((path, loaded, self.playing, self.position, Instant::now()));
+            self.mpris_told = Some((key, loaded, self.playing, self.position, Instant::now()));
         }
         self.mpris = Some(m);
     }
@@ -518,16 +788,82 @@ impl App {
         if !self.termux {
             return;
         }
-        let entry = self.queue().current_entry();
-        let now = (entry.map(|e| e.path.clone()), self.playing);
+        let np = self.now_playing();
+        let now = (np.as_ref().map(|n| n.key.clone()), self.playing);
         if self.notified.as_ref() == Some(&now) {
             return;
         }
-        match entry {
-            Some(e) => remote::notify(&e.title, &e.artist, self.playing),
+        match np {
+            Some(n) => remote::notify(&n.title, &n.artist, self.playing),
             None => remote::notify("TUInamp Jukebox", "Nothing loaded", false),
         }
         self.notified = Some(now);
+    }
+
+    /// The radio's song (or the station), else the queue's current track.
+    fn now_playing(&self) -> Option<NowPlaying> {
+        if let Some(st) = &self.radio_resume {
+            let song = self.live.as_ref().and_then(|l| l.stream.title());
+            return Some(NowPlaying {
+                key: format!("{}\n{}", st.url, song.as_deref().unwrap_or("")),
+                title: song.unwrap_or_else(|| st.name.clone()),
+                artist: st.name.clone(),
+                album: "Radio".into(),
+                secs: 0.0,
+            });
+        }
+        let e = self.queue().current_entry()?;
+        Some(NowPlaying {
+            key: e.path.display().to_string(),
+            title: e.title.clone(),
+            artist: e.artist.clone(),
+            album: e.album.clone(),
+            secs: e.secs(),
+        })
+    }
+
+    /// Keep the seek bar's waveform for the current track: from the cache
+    /// if it's there, else computed in the background. One at a time, so
+    /// skipping through tracks quickly doesn't start a pile of decoders;
+    /// a finished one is cached even if the track has changed meanwhile.
+    fn sync_waveform(&mut self) {
+        let current = match self.radio_resume {
+            Some(_) => None,
+            None => self.queue().current_entry().map(|e| e.path.clone()),
+        };
+        if let Some((path, rx)) = &self.wave_job {
+            match rx.try_recv() {
+                Ok(result) => {
+                    let path = path.clone();
+                    self.wave_job = None;
+                    match result {
+                        Ok(w) => {
+                            if let (Some(db), Some((mtime, size))) = (&self.db, fingerprint(&path)) {
+                                let _ = library::db::save_waveform(db, &path, mtime, size, &w.to_bytes());
+                            }
+                            if Some(&path) == current.as_ref() {
+                                self.waveform = Some((path, w));
+                            }
+                        }
+                        Err(_) => self.wave_failed = Some(path),
+                    }
+                }
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => self.wave_job = None,
+            }
+        }
+        let Some(path) = current else { return };
+        let shown = self.waveform.as_ref().is_some_and(|(p, _)| *p == path);
+        if shown || self.wave_failed.as_ref() == Some(&path) {
+            return;
+        }
+        let cached = self.db.as_ref().zip(fingerprint(&path)).and_then(|(db, (mtime, size))| {
+            library::db::load_waveform(db, &path, mtime, size)
+        });
+        match cached.as_deref().and_then(waveform::Waveform::from_bytes) {
+            Some(w) => self.waveform = Some((path, w)),
+            None => self.wave_job = Some((path.clone(), waveform::spawn(path))),
+        }
     }
 
     /// When the current track changes, start reading its cover (and restart
@@ -601,6 +937,8 @@ impl App {
     /// Open the queue's current track, and start it if `start`.
     /// Returns false (and says why in the status bar) if it can't be played.
     fn load_current(&mut self, start: bool) -> bool {
+        // A track takes over from the radio.
+        self.end_radio();
         self.position = 0.0;
         self.counted = false;
         self.loaded = None;
@@ -639,6 +977,9 @@ impl App {
     /// be played (missing, or a format we can't decode) are skipped, going
     /// at most once around the list.
     fn step(&mut self, forward: bool) {
+        if self.radio_resume.is_some() {
+            return self.step_station(forward);
+        }
         let start = self.playing;
         if forward && self.library_done() {
             // Done with what was played from the library: back to the
@@ -679,6 +1020,10 @@ impl App {
     }
 
     fn stop(&mut self) {
+        if self.live.is_some() {
+            self.stop_radio();
+            return;
+        }
         if let Some(a) = &self.audio {
             a.stop();
         }
@@ -688,6 +1033,14 @@ impl App {
     }
 
     fn toggle_play(&mut self) {
+        // The radio can't pause (it's live), so it stops, and plays again.
+        if self.live.is_some() {
+            self.stop_radio();
+            return;
+        }
+        if let Some(st) = self.radio_resume.clone() {
+            return self.play_station(st);
+        }
         if self.playing {
             if let Some(a) = &self.audio {
                 a.pause();
@@ -759,6 +1112,9 @@ impl App {
     /// h/l with the player focused: jump `delta` seconds.
     fn seek_by(&mut self, delta: f64) {
         let Some(audio) = &self.audio else { return };
+        if self.radio_resume.is_some() {
+            return; // live: nothing to seek in
+        }
         if self.loaded.is_none() {
             return;
         }
@@ -862,7 +1218,9 @@ impl App {
             return;
         };
         // Only matters if the playlist is what's playing.
-        let was_loaded = self.playlist.remove(i) && matches!(self.play_from, PlayFrom::Playlist);
+        let was_loaded = self.playlist.remove(i)
+            && matches!(self.play_from, PlayFrom::Playlist)
+            && self.radio_resume.is_none();
         if was_loaded {
             // It was the loaded track. Stop it, and if it was playing, go
             // on with the one that slid into its place.
@@ -878,6 +1236,286 @@ impl App {
         self.playlist_state
             .select((len > 0).then(|| i.min(len - 1)));
         self.status = format!("Removed “{title}”");
+    }
+
+    // ───────────────────────────── radio ─────────────────────────────
+
+    /// Tune in to `st`. The sound starts a moment later, see `tick_radio`.
+    fn play_station(&mut self, st: radio::Station) {
+        self.end_radio();
+        self.stop();
+        if self.audio.is_none() {
+            self.status = "No sound output".into();
+            return;
+        }
+        self.status = format!("Tuning in to {}…", st.name);
+        self.live = Some(Live {
+            stream: radio::stream::Stream::start(st.url.clone(), self.record_back_minutes),
+            station: st.clone(),
+            attached: false,
+            since: Instant::now(),
+            on_air: None,
+        });
+        self.radio_resume = Some(st);
+        self.playing = true;
+        self.marquee_start = Instant::now();
+    }
+
+    /// Stop the radio, keeping its station for `c`. A recording is
+    /// finished, and the status bar says where it went.
+    fn stop_radio(&mut self) -> Option<String> {
+        let live = self.live.take()?;
+        if let Some(a) = &self.audio {
+            a.stop();
+        }
+        self.playing = false;
+        let saved = live.stream.stop_recording().map(|p| format!("Saved “{}”", file_name(&p)));
+        if let Some(s) = &saved {
+            self.status = s.clone();
+        }
+        saved
+    }
+
+    /// Done with the radio altogether: a track is about to play.
+    fn end_radio(&mut self) {
+        self.stop_radio();
+        self.radio_resume = None;
+    }
+
+    /// Every frame: start the sound once enough has arrived, and notice
+    /// when a station fails or goes quiet.
+    fn tick_radio(&mut self) {
+        let Some(live) = &mut self.live else { return };
+        let name = live.station.name.clone();
+        if let Some(e) = live.stream.take_record_error() {
+            self.status = e;
+        }
+        let problem = if let Some(e) = live.stream.error() {
+            Some(e)
+        } else if !live.attached {
+            match (&self.audio, live.stream.source()) {
+                (Some(audio), Some(src)) if live.stream.ready() => {
+                    audio.load_live(src);
+                    audio.play();
+                    live.attached = true;
+                    live.on_air = Some(Instant::now());
+                    self.status = format!("On air: {name}");
+                    None
+                }
+                _ if live.since.elapsed() > TUNE_IN_TIMEOUT => {
+                    Some(format!("no sound after {} s", TUNE_IN_TIMEOUT.as_secs()))
+                }
+                _ => None,
+            }
+        } else if self.audio.as_ref().is_some_and(Audio::finished) {
+            Some("the station stopped sending".into())
+        } else {
+            None
+        };
+        if let Some(e) = problem {
+            let saved = self.stop_radio();
+            self.status = match saved {
+                Some(s) => format!("{name}: {e} · {s}"),
+                None => format!("{name}: {e}"),
+            };
+        }
+    }
+
+    /// `r` / `R` in the Radio tab: start recording the station on air (with
+    /// `from_back`, from minutes ago), or stop recording.
+    fn toggle_recording(&mut self, from_back: bool) {
+        let Some(live) = &self.live else {
+            self.status = "Play a station first (Enter), then r records it".into();
+            return;
+        };
+        if let Some(p) = live.stream.stop_recording() {
+            self.status = format!("Saved “{}”", file_name(&p));
+            return;
+        }
+        if !live.attached {
+            self.status = "Wait until the station is playing".into();
+            return;
+        }
+        let dir = self.record_dir.clone().unwrap_or_else(radio::record::default_dir);
+        self.status = match live.stream.start_recording(&dir, &live.station.name, from_back) {
+            Ok(p) => format!("Recording to “{}”", file_name(&p)),
+            Err(e) => e,
+        };
+    }
+
+    fn selected_station(&self) -> Option<usize> {
+        self.station_state
+            .selected()
+            .filter(|&i| i < self.stations.list.len())
+    }
+
+    /// Row of the station the radio is on (or was last), if still listed.
+    fn radio_row(&self) -> Option<usize> {
+        let url = &self.radio_resume.as_ref()?.url;
+        self.stations.list.iter().position(|s| &s.url == url)
+    }
+
+    /// Enter in the Radio tab: play the selected station, or stop it if
+    /// it's the one on air.
+    fn enter_in_radio(&mut self) {
+        let Some(i) = self.selected_station() else {
+            self.status = "No stations yet: press a to add one".into();
+            return;
+        };
+        let st = self.stations.list[i].clone();
+        if self.live.as_ref().is_some_and(|l| l.station.url == st.url) {
+            self.stop_radio();
+        } else {
+            self.play_station(st);
+        }
+    }
+
+    /// `<` `>` and the media keys while on the radio: the station above or
+    /// below in the list, wrapping around. Plays it if the radio was on.
+    fn step_station(&mut self, forward: bool) {
+        let n = self.stations.list.len();
+        if n == 0 {
+            return;
+        }
+        let i = match self.radio_row().or(self.selected_station()) {
+            Some(c) if forward => (c + 1) % n,
+            Some(c) => (c + n - 1) % n,
+            None => 0,
+        };
+        self.station_state.select(Some(i));
+        let st = self.stations.list[i].clone();
+        if self.live.is_some() {
+            self.play_station(st);
+        } else {
+            self.radio_resume = Some(st);
+        }
+    }
+
+    fn save_stations(&mut self) {
+        if let Err(e) = self.stations.save() {
+            self.status = format!("Couldn't save the stations: {e}");
+        }
+    }
+
+    /// `a` (None) or `e` (the selected row): open the station dialog.
+    fn open_station_edit(&mut self, index: Option<usize>) {
+        let (name, url) = match index.and_then(|i| self.stations.list.get(i)) {
+            Some(st) => (st.name.as_str(), st.url.as_str()),
+            None => ("", ""),
+        };
+        self.station_edit = Some(StationEdit {
+            index,
+            name: Field::new(name),
+            url: Field::new(url),
+            on_url: false,
+            error: None,
+        });
+    }
+
+    /// Keys while the station dialog is open.
+    fn on_station_edit_key(&mut self, key: KeyEvent) {
+        let Some(ed) = &mut self.station_edit else { return };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let field = if ed.on_url { &mut ed.url } else { &mut ed.name };
+        let len = field.text.chars().count();
+        match key.code {
+            KeyCode::Esc => self.station_edit = None,
+            KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down => ed.on_url = !ed.on_url,
+            KeyCode::Enter if !ed.on_url => ed.on_url = true,
+            KeyCode::Enter => self.save_station_edit(),
+            KeyCode::Char('u') if ctrl => *field = Field::default(),
+            KeyCode::Char('a') if ctrl => field.cursor = 0,
+            KeyCode::Char('e') if ctrl => field.cursor = len,
+            KeyCode::Char(c) if !ctrl => field.insert(c.encode_utf8(&mut [0; 4])),
+            KeyCode::Backspace => field.backspace(),
+            KeyCode::Delete => field.delete(),
+            KeyCode::Left => field.cursor = field.cursor.saturating_sub(1),
+            KeyCode::Right => field.cursor = (field.cursor + 1).min(len),
+            KeyCode::Home => field.cursor = 0,
+            KeyCode::End => field.cursor = len,
+            _ => {}
+        }
+    }
+
+    /// Text pasted into the terminal. Only the station dialog takes it.
+    fn on_paste(&mut self, text: &str) {
+        if let Some(ed) = &mut self.station_edit {
+            let field = if ed.on_url { &mut ed.url } else { &mut ed.name };
+            field.insert(text.trim());
+        }
+    }
+
+    /// Enter on the URL: check it, then add or update the station.
+    fn save_station_edit(&mut self) {
+        let Some(ed) = &mut self.station_edit else { return };
+        let url = ed.url.text.trim().to_string();
+        if !radio::valid_url(&url) {
+            ed.error = Some("The URL should start with http:// or https://".into());
+            ed.on_url = true;
+            return;
+        }
+        if let Some(other) = self
+            .stations
+            .list
+            .iter()
+            .enumerate()
+            .find(|(i, s)| s.url == url && Some(*i) != ed.index)
+        {
+            ed.error = Some(format!("Already in the list, as “{}”", other.1.name));
+            return;
+        }
+        let name = match ed.name.text.trim() {
+            "" => radio::name_for_url(&url),
+            n => n.to_string(),
+        };
+        let st = radio::Station { name, url };
+        let i = match ed.index {
+            Some(i) if i < self.stations.list.len() => {
+                self.stations.list[i] = st.clone();
+                self.status = format!("Saved “{}”", st.name);
+                i
+            }
+            _ => {
+                self.stations.list.push(st.clone());
+                self.status = format!("Added “{}”", st.name);
+                self.stations.list.len() - 1
+            }
+        };
+        self.station_edit = None;
+        self.station_state.select(Some(i));
+        self.save_stations();
+    }
+
+    /// Keys while asking whether to delete a station.
+    fn on_confirm_delete_key(&mut self, i: usize, code: KeyCode) {
+        match code {
+            KeyCode::Char('y' | 'Y' | 'd') | KeyCode::Enter => {
+                self.confirm_delete = None;
+                if i >= self.stations.list.len() {
+                    return;
+                }
+                // Playing it doesn't stop: the radio has its own copy.
+                let st = self.stations.list.remove(i);
+                self.status = format!("Deleted “{}”", st.name);
+                let len = self.stations.list.len();
+                self.station_state.select((len > 0).then(|| i.min(len - 1)));
+                self.save_stations();
+            }
+            KeyCode::Char('n' | 'N' | 'q') | KeyCode::Esc => self.confirm_delete = None,
+            _ => {}
+        }
+    }
+
+    /// `J` / `K`: move the selected station down / up the list.
+    fn move_station(&mut self, delta: isize) {
+        let Some(i) = self.selected_station() else { return };
+        let j = i as isize + delta;
+        if j < 0 || j as usize >= self.stations.list.len() {
+            return;
+        }
+        self.stations.list.swap(i, j as usize);
+        self.station_state.select(Some(j as usize));
+        self.save_stations();
     }
 
     /// Drain any messages the scanner thread has sent, without waiting.
@@ -989,6 +1627,9 @@ impl App {
     /// j/k/PgUp/PgDn/g/G: move the selection in the focused panel.
     fn scroll(&mut self, delta: isize) {
         match self.focus {
+            Focus::Library(_) if self.main_tab == 1 => {
+                move_table(&mut self.station_state, self.stations.list.len(), delta)
+            }
             Focus::Library(pane) => self.browser.move_selection(&self.lib, pane, delta),
             Focus::Playlist => match self.playlist_tab {
                 0 => move_table(&mut self.playlist_state, self.playlist.len(), delta),
@@ -1015,10 +1656,12 @@ impl App {
         seq.push(c);
         match seq.as_str() {
             // Space leader: sort albums by title / year.
-            " s" => self.pending = Some(seq),
+            " s" | " p" => self.pending = Some(seq),
+            " pc" => self.clear_playlist(),
             " st" => self.browser.set_album_sort(&self.lib, AlbumSort::Title),
             " sy" => self.browser.set_album_sort(&self.lib, AlbumSort::Year),
             "gg" => self.scroll(isize::MIN / 2),
+            "gc" => self.go_to_current(),
             "gp" | "gm" | "gq" => {
                 self.focus = Focus::Playlist;
                 self.playlist_tab = match c {
@@ -1037,6 +1680,101 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Keys while the cheatsheet is open: scroll it, or close it.
+    /// `/` filters it, like the library search: Enter keeps the filter,
+    /// Esc clears it (and a second Esc closes the cheatsheet).
+    fn on_help_key(&mut self, code: KeyCode) {
+        let Some(h) = &mut self.help else { return };
+        if h.typing {
+            match code {
+                KeyCode::Enter => h.typing = false,
+                KeyCode::Esc => {
+                    h.typing = false;
+                    h.filter.clear();
+                }
+                KeyCode::Backspace => {
+                    h.filter.pop();
+                }
+                KeyCode::Char(c) => h.filter.push(c),
+                _ => return,
+            }
+            h.top = 0;
+            return;
+        }
+        match code {
+            KeyCode::Char('j') | KeyCode::Down => h.top += 1,
+            KeyCode::Char('k') | KeyCode::Up => h.top = h.top.saturating_sub(1),
+            KeyCode::PageDown | KeyCode::Char(' ') => h.top += 10,
+            KeyCode::PageUp => h.top = h.top.saturating_sub(10),
+            KeyCode::Home | KeyCode::Char('g') => h.top = 0,
+            KeyCode::Char('/') => h.typing = true,
+            KeyCode::Esc if !h.filter.is_empty() => {
+                h.filter.clear();
+                h.top = 0;
+            }
+            KeyCode::Esc | KeyCode::Char('?' | 'q') | KeyCode::Enter => self.help = None,
+            _ => {}
+        }
+    }
+
+    /// `g c`: show the current track where it's playing from: its row in
+    /// the playlist, or in the Tracks pane when played from the library.
+    fn go_to_current(&mut self) {
+        let path = match &self.play_from {
+            PlayFrom::Playlist => {
+                let Some(cur) = self.playlist.current else {
+                    self.status = "Nothing playing".into();
+                    return;
+                };
+                self.focus = Focus::Playlist;
+                self.playlist_tab = 0;
+                self.playlist_state.select(Some(cur));
+                return;
+            }
+            PlayFrom::Library(q) => match q.current_entry() {
+                Some(e) => e.path.clone(),
+                None => return,
+            },
+        };
+        let Some(item) = self.lib.items.iter().position(|it| it.track.path == path) else {
+            self.status = "The current track isn't in the library any more".into();
+            return;
+        };
+        match self.browser.reveal(&self.lib, item) {
+            Some(dropped_search) => {
+                self.main_tab = 0;
+                self.focus = Focus::Library(2);
+                if dropped_search {
+                    self.status = "Search cleared to show the current track".into();
+                }
+            }
+            None => self.status = "Can't find the current track in the library".into(),
+        }
+    }
+
+    /// `Space p c`: empty the playlist. A track playing from it keeps
+    /// going on its own, and playback stops when it ends.
+    fn clear_playlist(&mut self) {
+        let n = self.playlist.len();
+        if n == 0 {
+            self.status = "The playlist is already empty".into();
+            return;
+        }
+        if let PlayFrom::Playlist = self.play_from
+            && let Some(e) = self.playlist.current_entry()
+            && Some(&e.path) == self.loaded.as_ref()
+        {
+            let mut q = Playlist::default();
+            q.add([e.clone()]);
+            q.current = Some(0);
+            self.play_from = PlayFrom::Library(q);
+        }
+        self.playlist = Playlist::default();
+        self.playlist_state.select(None);
+        *self.playlist_state.offset_mut() = 0;
+        self.status = format!("Cleared the playlist ({n} tracks)");
     }
 
     fn start_search(&mut self) {
@@ -1061,7 +1799,16 @@ impl App {
     // this is the touch support too.
 
     fn on_mouse(&mut self, m: MouseEvent) {
-        if self.confirm_quit {
+        if self.confirm_quit || self.station_edit.is_some() || self.confirm_delete.is_some() {
+            return;
+        }
+        if let Some(h) = &mut self.help {
+            match m.kind {
+                MouseEventKind::ScrollDown => h.top += WHEEL_ROWS as usize,
+                MouseEventKind::ScrollUp => h.top = h.top.saturating_sub(WHEEL_ROWS as usize),
+                MouseEventKind::Down(_) => self.help = None,
+                _ => {}
+            }
             return;
         }
         let pos = Position::new(m.column, m.row);
@@ -1138,6 +1885,17 @@ impl App {
                     self.saved_state.select(Some(i));
                 }
             }
+            RowList::Stations => {
+                self.focus = Focus::Library(self.last_lib_pane);
+                if i >= self.stations.list.len() {
+                    return;
+                }
+                if self.station_state.selected() == Some(i) {
+                    self.enter_in_radio();
+                } else {
+                    self.station_state.select(Some(i));
+                }
+            }
             RowList::Artists | RowList::Albums | RowList::Tracks => {
                 let pane = match list {
                     RowList::Artists => 0,
@@ -1178,6 +1936,7 @@ impl App {
                 RowList::Artists => Focus::Library(0),
                 RowList::Albums => Focus::Library(1),
                 RowList::Tracks => Focus::Library(2),
+                RowList::Stations => Focus::Library(self.last_lib_pane),
             },
             Hit::Panel(f) => f,
             _ => return,
@@ -1186,6 +1945,7 @@ impl App {
         // Move the view, then the selection by as much, so the list scrolls
         // under a highlight that stays put (`draw` keeps both in range).
         let offset = match focus {
+            Focus::Library(_) if self.main_tab == 1 => self.station_state.offset_mut(),
             Focus::Library(p @ (0 | 1)) => self.pane_states[p].offset_mut(),
             Focus::Library(_) => self.track_state.offset_mut(),
             Focus::Playlist if self.playlist_tab == 0 => self.playlist_state.offset_mut(),
@@ -1214,6 +1974,15 @@ impl App {
         if self.confirm_quit {
             return self.on_confirm_quit_key(key.code);
         }
+        if self.help.is_some() {
+            return self.on_help_key(key.code);
+        }
+        if self.station_edit.is_some() {
+            return self.on_station_edit_key(key);
+        }
+        if let Some(i) = self.confirm_delete {
+            return self.on_confirm_delete_key(i, key.code);
+        }
         if self.searching {
             return self.on_search_key(key.code);
         }
@@ -1231,12 +2000,29 @@ impl App {
             }
             return;
         }
+        // The Radio tab has keys of its own; elsewhere these do the usual.
+        let in_radio = self.main_tab == 1 && matches!(self.focus, Focus::Library(_));
         match key.code {
+            KeyCode::Enter if in_radio => self.enter_in_radio(),
+            KeyCode::Char('a') if in_radio => self.open_station_edit(None),
+            KeyCode::Char('e') if in_radio => {
+                if let Some(i) = self.selected_station() {
+                    self.open_station_edit(Some(i))
+                }
+            }
+            KeyCode::Char('d') | KeyCode::Delete if in_radio => {
+                self.confirm_delete = self.selected_station();
+            }
+            KeyCode::Char('J') if in_radio => self.move_station(1),
+            KeyCode::Char('K') if in_radio => self.move_station(-1),
+            KeyCode::Char('r') if in_radio => self.toggle_recording(false),
+            KeyCode::Char('R') if in_radio => self.toggle_recording(true),
             // Don't cut the music off by accident: ask first if it's playing.
             KeyCode::Char('q') if self.playing => self.confirm_quit = true,
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Esc => self.browser.set_query(&self.lib, String::new()),
             KeyCode::Char('/') => self.start_search(),
+            KeyCode::Char('?') => self.help = Some(Help::default()),
             KeyCode::Char('u') => self.rescan(),
             KeyCode::Char('T') => self.cycle_theme(),
             KeyCode::Enter => match self.focus {
@@ -1367,6 +2153,12 @@ impl App {
         self.draw_status(frame, status);
         if self.confirm_quit {
             draw_confirm_quit(t, frame, area);
+        } else if let Some(h) = &mut self.help {
+            draw_help(t, frame, area, h);
+        } else if let Some(ed) = &self.station_edit {
+            draw_station_edit(t, frame, area, ed);
+        } else if let Some(st) = self.confirm_delete.and_then(|i| self.stations.list.get(i)) {
+            draw_confirm_delete(t, frame, area, &st.name);
         }
     }
 
@@ -1386,15 +2178,18 @@ impl App {
             Line::default(),
         );
 
+        // The seek bar gets two rows, for a taller waveform.
         let [head, _, track, seek, _, controls] = Layout::vertical([
             Constraint::Length(art::ROWS),
             Constraint::Length(1),
             Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(2),
             Constraint::Length(1),
             Constraint::Length(1),
         ])
         .areas(inner);
+        // Bars grow up from the bottom row; one-line things sit there too.
+        let [_, seek_bottom] = Layout::vertical([Constraint::Length(1); 2]).areas(seek);
 
         // Head unit: album art | visualizer | quality
         let [cover, viz, quality] = Layout::horizontal([
@@ -1407,12 +2202,16 @@ impl App {
 
         // Before `entry` below borrows `self`, since this needs `&mut self`.
         let bars = self.spectrum_bars(viz.width as usize);
-        let entry = self.queue().current_entry();
+        self.viz_bars.clone_from(&bars);
+        // On the radio, the player shows the station instead of a track.
+        let radio = self.radio_resume.is_some();
+        let entry = if radio { None } else { self.queue().current_entry() };
         let len = entry.map_or(0.0, Entry::secs);
 
         match &self.cover {
+            _ if radio => draw_placeholder(t, frame, cover, ICON_RADIO),
             Some(c) => c.render(cover, frame.buffer_mut()),
-            None => draw_no_cover(t, frame, cover),
+            None => draw_placeholder(t, frame, cover, ICON_MUSIC),
         }
 
         frame.render_widget(
@@ -1423,14 +2222,24 @@ impl App {
             viz,
         );
 
-        let bitrate = entry
-            .and_then(|e| e.bitrate)
-            .map(|b| format!("{b} kbps"))
-            .unwrap_or_default();
-        let rate = entry
-            .and_then(|e| e.sample_rate)
-            .map(|r| format!("{:.1} kHz", r as f64 / 1000.0))
-            .unwrap_or_default();
+        let (bitrate, rate) = if radio {
+            let info = self.live.as_ref().map(|l| l.stream.info()).unwrap_or_default();
+            (
+                info.bitrate.map(|b| format!("{b} kbps")).unwrap_or_default(),
+                "LIVE".to_string(),
+            )
+        } else {
+            (
+                entry
+                    .and_then(|e| e.bitrate)
+                    .map(|b| format!("{b} kbps"))
+                    .unwrap_or_default(),
+                entry
+                    .and_then(|e| e.sample_rate)
+                    .map(|r| format!("{:.1} kHz", r as f64 / 1000.0))
+                    .unwrap_or_default(),
+            )
+        };
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from(""),
@@ -1442,6 +2251,7 @@ impl App {
 
         // Track name
         let track_line = match entry {
+            _ if radio => self.radio_track_line(),
             Some(e) => Line::from(vec![
                 Span::from(e.title.as_str()).bold(),
                 Span::from(format!(" - {} - {}", e.artist, e.album)).fg(t.muted),
@@ -1453,32 +2263,81 @@ impl App {
         let offset = marquee_offset(overflow, self.marquee_start.elapsed());
         frame.render_widget(Paragraph::new(track_line).scroll((0, offset)), track);
 
-        // Seek bar. A local file is all there from the start, so it counts
-        // as fully buffered. Radio/Youtube streams will report how far
-        // they've downloaded here instead.
-        let buffered = len;
+        let wave = entry.and_then(|e| {
+            let (path, w) = self.waveform.as_ref()?;
+            (*path == e.path).then_some(w)
+        });
+        if radio {
+            frame.render_widget(self.radio_live_line(seek_bottom.width as usize), seek_bottom);
+        } else {
+            let w = wave.cloned();
+            self.draw_seek(frame, seek, len, w.as_ref());
+        }
+        self.draw_controls(frame, controls);
+    }
+
+    /// The seek bar, two rows tall: the track's waveform once it's known,
+    /// else a plain bar on the bottom row. The time so far on the left, the
+    /// length on the right, both in columns as wide as the longest time can
+    /// be, so the bar doesn't change size as the numbers do.
+    fn draw_seek(&mut self, frame: &mut Frame, area: Rect, len: f64, wave: Option<&waveform::Waveform>) {
+        let t = self.t();
+        let [top, bottom] = Layout::vertical([Constraint::Length(1); 2]).areas(area);
         let time_text = if self.show_remaining {
             format!("-{}", mmss(len - self.position))
         } else {
             mmss(self.position)
         };
-        let label = format!("{time_text} / {} ", mmss(len));
-        let speed = format!(" {}x", self.speed);
-        let bar_width =
-            (seek.width as usize).saturating_sub(label.chars().count() + speed.chars().count());
-        let label_width = Span::from(label.as_str()).width() as u16;
+        let total = mmss(len);
+        // Room for "-04:52" plus a space next to the bar.
+        let label = total.chars().count() + 2;
+        let width = (area.width as usize).saturating_sub(2 * label);
+        let bar_x = area.x + label as u16;
         self.hits.push((
             Rect {
-                x: seek.x + label_width,
-                width: bar_width as u16,
-                ..seek
+                x: bar_x,
+                width: width as u16,
+                ..area
             },
             Hit::Seek,
         ));
-        let mut seek_line = vec![Span::from(label).fg(t.accent).bold()];
-        seek_line.extend(seek_bar(t, bar_width, self.position, buffered, len));
-        seek_line.push(Span::from(speed).fg(t.dim));
-        frame.render_widget(Line::from(seek_line), seek);
+        frame.render_widget(
+            Line::from(vec![
+                Span::from(format!("{time_text:<label$}")).fg(t.accent).bold(),
+                Span::raw(" ".repeat(width)),
+                Span::from(format!("{total:>label$}")).fg(t.dim),
+            ]),
+            bottom,
+        );
+        let bar_row = |row: Rect| Rect {
+            x: bar_x,
+            width: width as u16,
+            ..row
+        };
+        match wave {
+            Some(w) => {
+                let played = if len > 0.0 {
+                    ((self.position / len).clamp(0.0, 1.0) * width as f64).round() as usize
+                } else {
+                    0
+                };
+                let (up, down) = wave_rows(t, &w.columns(width), played);
+                frame.render_widget(Line::from(up), bar_row(top));
+                frame.render_widget(Line::from(down), bar_row(bottom));
+            }
+            None => {
+                // A local file is all there from the start, so it counts as
+                // fully buffered. Youtube streams will report how far
+                // they've downloaded here instead.
+                let bar = seek_bar(t, width, self.position, len, len);
+                frame.render_widget(Line::from(bar.to_vec()), bar_row(bottom));
+            }
+        }
+    }
+
+    /// Transport buttons, shuffle / repeat and volume.
+    fn draw_controls(&mut self, frame: &mut Frame, controls: Rect) {
+        let t = self.t();
 
         // Controls: transport buttons | shuffle/repeat | volume
         let [buttons, modes, volume] = Layout::horizontal([
@@ -1525,6 +2384,15 @@ impl App {
         );
         frame.render_widget(mode_line, modes);
 
+        // Playback speed after the volume line.
+        let speed = format!(" {}x", self.speed);
+        let [volume, speed_area] = Layout::horizontal([
+            Constraint::Min(1),
+            Constraint::Length(Span::from(speed.as_str()).width() as u16),
+        ])
+        .areas(volume);
+        frame.render_widget(Span::from(speed).fg(t.dim), speed_area);
+
         let vol = if self.muted { 0 } else { self.volume };
         let vol_label = format!(
             "{} {:>3}%",
@@ -1557,6 +2425,258 @@ impl App {
                 .unfilled_style(Style::new().fg(t.dim)),
             volume,
         );
+    }
+
+    /// What the radio is doing, in a few words.
+    fn radio_state(&self) -> &'static str {
+        match &self.live {
+            Some(l) if l.attached && l.stream.buffering() => "Buffering…",
+            Some(l) if l.attached => "",
+            Some(l) if l.stream.connected() => "Buffering…",
+            Some(_) => "Connecting…",
+            None => "Stopped · c to play",
+        }
+    }
+
+    /// The player's track line on the radio: station, then the song.
+    fn radio_track_line(&self) -> Line<'static> {
+        let t = self.t();
+        let Some(st) = &self.radio_resume else {
+            return Line::default();
+        };
+        let song = self.live.as_ref().and_then(|l| l.stream.title());
+        let after = match (self.radio_state(), song) {
+            ("", Some(song)) => song,
+            ("", None) => "no song title".into(),
+            (state, _) => state.into(),
+        };
+        Line::from(vec![
+            Span::from(st.name.clone()).bold(),
+            Span::from(format!(" - {after}")).fg(t.muted),
+        ])
+    }
+
+    /// Where the seek bar goes on the radio: how long it's been on air,
+    /// and the recording if there is one.
+    fn radio_live_line(&self, width: usize) -> Line<'static> {
+        let t = self.t();
+        let on_air = self.live.as_ref().and_then(|l| l.on_air);
+        let (label, style) = match on_air {
+            Some(at) => (
+                format!("● LIVE {} ", clock(at.elapsed().as_secs())),
+                Style::new().fg(t.accent).bold(),
+            ),
+            None if self.live.is_some() => ("◌ TUNING IN ".into(), Style::new().fg(t.dim)),
+            None => ("■ STOPPED ".into(), Style::new().fg(t.dim)),
+        };
+        let rec = self
+            .live
+            .as_ref()
+            .and_then(|l| l.stream.recording())
+            .map(|r| format!(" ● REC {}", clock(r.secs)))
+            .unwrap_or_default();
+        let used = Span::from(label.as_str()).width() + Span::from(rec.as_str()).width();
+        let rule = if on_air.is_some() { "━" } else { "─" };
+        Line::from(vec![
+            Span::styled(label, style),
+            Span::from(rule.repeat(width.saturating_sub(used))).fg(if on_air.is_some() {
+                t.volume
+            } else {
+                t.dim
+            }),
+            Span::from(rec).fg(radio::art::REC_RED).bold(),
+        ])
+    }
+
+    /// The Radio tab: the stations on top, the radio itself below.
+    fn draw_radio(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let [list_area, radio_area] = Layout::vertical([Constraint::Percentage(50); 2]).areas(area);
+        let focused = matches!(self.focus, Focus::Library(_));
+        let n = self.stations.list.len();
+        let sel = self.selected_station();
+        let body = titled_pane(
+            t,
+            frame,
+            list_area,
+            panel(t, "", focused),
+            TITLE_STATIONS,
+            &position(sel.map_or(0, |i| i + 1), n),
+        );
+        let [body, footer] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(body);
+        bar(
+            frame,
+            footer,
+            Line::default(),
+            None,
+            Line::from(format!("{n} stations ").fg(t.dim)),
+        );
+        if n == 0 {
+            centered_message(t, frame, body, "No stations yet. Press a to add one.");
+        } else {
+            let on_air = self.radio_row();
+            let live = self.live.is_some();
+            let shown = visible_rows(self.station_state.offset_mut(), sel, n, body.height as usize);
+            let rows = self.stations.list[shown.clone()].iter().zip(shown.clone()).map(|(st, i)| {
+                let here = Some(i) == on_air;
+                let marker = match (here, live) {
+                    (true, true) => ICON_PLAY,
+                    (true, false) => ICON_STOP,
+                    _ => " ",
+                };
+                let row = Row::new(vec![
+                    Cell::from(marker),
+                    Cell::from(st.name.clone()),
+                    Cell::from(st.url.clone()).fg(t.dim),
+                ])
+                .style(stripe(t, i));
+                if here { row.fg(t.playing).bold() } else { row }
+            });
+            let table = Table::new(
+                rows,
+                [Constraint::Length(1), Constraint::Fill(1), Constraint::Fill(2)],
+            )
+            .row_highlight_style(selection(t, focused));
+            let mut state = TableState::default().with_selected(slice_state(sel, &shown));
+            frame.render_stateful_widget(table, body, &mut state);
+            self.hits.push((
+                body,
+                Hit::Rows {
+                    list: RowList::Stations,
+                    first: shown.start,
+                },
+            ));
+        }
+
+        let block = panel(t, "", false);
+        let inner = block.inner(radio_area);
+        frame.render_widget(block, radio_area);
+        let [head, _, inner] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Fill(1),
+        ])
+        .areas(inner);
+        frame.render_widget(Line::from(format!(" {TITLE_ON_AIR}").fg(t.fg).bold()), head);
+        self.draw_radio_art(frame, inner);
+    }
+
+    /// The tabletop radio, animated while it plays, and what's on under it.
+    fn draw_radio_art(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let live = self.live.as_ref();
+        let sounding = live.is_some_and(|l| l.attached && !l.stream.buffering());
+        let ms = self.marquee_start.elapsed().as_millis();
+
+        // The needle slides to the station's spot on the dial (or the
+        // selected one's, with the radio off), and trembles a bit on air.
+        let n = self.stations.list.len();
+        let row = self.radio_row().or(self.selected_station());
+        let target = match row {
+            Some(i) if n > 1 => i as f32 / (n - 1) as f32,
+            _ => 0.5,
+        };
+        self.needle += (target - self.needle) * 0.25;
+        let wobble = if sounding { (ms as f32 / 400.0).sin() * 0.015 } else { 0.0 };
+
+        let levels: Vec<f32> = if sounding && !self.viz_bars.is_empty() {
+            // The loudest of the visualizer's bars in each slice of it.
+            let bars = &self.viz_bars;
+            let cells = radio::art::GRILLE;
+            (0..cells)
+                .map(|c| {
+                    let start = c * bars.len() / cells;
+                    let end = ((c + 1) * bars.len() / cells).max(start + 1);
+                    bars[start..end].iter().copied().max().unwrap_or(0) as f32 / 100.0
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let waves = match live {
+            _ if sounding => (ms / 300 % 4) as usize,
+            // Tuning in: one wave, blinking.
+            Some(_) => (ms / 500 % 2) as usize,
+            None => 0,
+        };
+        let recording = live.and_then(|l| l.stream.recording());
+        let name = self
+            .radio_resume
+            .as_ref()
+            .or(row.and_then(|i| self.stations.list.get(i)))
+            .map(|s| s.name.clone());
+        let overflow = name.as_ref().map_or(0, |n| {
+            n.chars()
+                .count()
+                .saturating_sub(radio::art::name_width(recording.is_some()))
+        });
+        let scene = radio::art::Scene {
+            station: name.as_deref(),
+            scroll: marquee_offset(overflow, self.marquee_start.elapsed()) as usize,
+            needle: self.needle + wobble,
+            levels: &levels,
+            waves,
+            on: live.is_some(),
+            recording: recording.is_some(),
+        };
+
+        // Under the radio: the song, details, and recording.
+        let mut info = Vec::new();
+        let song = live.and_then(|l| l.stream.title());
+        info.push(match (self.radio_state(), song) {
+            ("", Some(s)) => Line::from(format!("♪ {s}").fg(t.fg).bold()),
+            ("", None) => Line::from("♪ (the station sends no song titles)".fg(t.dim)),
+            (_, _) if self.radio_resume.is_none() => {
+                Line::from("Pick a station and press Enter".fg(t.dim))
+            }
+            (state, _) => Line::from(state.fg(t.dim)),
+        });
+        if let Some(l) = live {
+            let info_ = l.stream.info();
+            let mut parts = Vec::new();
+            if let Some(at) = l.on_air {
+                parts.push(format!("on air {}", clock(at.elapsed().as_secs())));
+            }
+            if let Some(b) = info_.bitrate {
+                parts.push(format!("{b} kbps"));
+            }
+            if !info_.mime.is_empty() {
+                parts.push(info_.mime.clone());
+            }
+            info.push(Line::from(parts.join(" · ").fg(t.muted)));
+        }
+        info.push(match &recording {
+            Some(r) => Line::from(vec![
+                Span::from(format!("● REC {} ", clock(r.secs))).fg(radio::art::REC_RED).bold(),
+                Span::from(file_name(&r.path)).fg(t.muted),
+            ]),
+            None if live.is_some_and(|l| l.attached) => Line::from(
+                format!("r record · R record from {} min back", self.record_back_minutes).fg(t.dim),
+            ),
+            None => Line::default(),
+        });
+
+        let info_rows = info.len() as u16;
+        let art_rows = area.height.saturating_sub(info_rows + 1).min(radio::art::HEIGHT);
+        let show_art = area.width >= radio::art::WIDTH && art_rows + 3 >= radio::art::HEIGHT;
+        let mut lines = Vec::new();
+        if show_art {
+            let art = radio::art::fit(radio::art::lines(t, &scene), art_rows);
+            // Pad each row to the full width so they line up when centered.
+            lines.extend(art.into_iter().map(|l| {
+                let pad = (radio::art::WIDTH as usize).saturating_sub(l.width());
+                let mut spans = l.spans;
+                spans.push(Span::raw(" ".repeat(pad)));
+                Line::from(spans)
+            }));
+            lines.push(Line::default());
+        }
+        lines.extend(info);
+        let height = (lines.len() as u16).min(area.height);
+        let [mid] = Layout::vertical([Constraint::Length(height)])
+            .flex(Flex::Center)
+            .areas(area);
+        frame.render_widget(Paragraph::new(lines).centered(), mid);
     }
 
     /// Right side of the playlist's bottom row: what the current tab holds.
@@ -1787,14 +2907,10 @@ impl App {
         ));
         bar(frame, tab_bar, tab_line, None, search);
 
-        if self.main_tab != 0 {
-            let msg = [
-                "",
-                "Radio stations: coming soon",
-                "Youtube Music: coming soon",
-            ][self.main_tab];
-            centered_message(t, frame, inner, msg);
-            return;
+        match self.main_tab {
+            1 => return self.draw_radio(frame, inner),
+            2 => return centered_message(t, frame, inner, "Youtube Music: coming soon"),
+            _ => {}
         }
 
         let panes = self.library_panes();
@@ -2032,6 +3148,14 @@ impl App {
         let t = self.t();
         // What Enter / d do depends on the focused panel, so say so.
         let context: &[(&str, &str)] = match self.focus {
+            Focus::Library(_) if self.main_tab == 1 => &[
+                ("⏎", "play/stop"),
+                ("a", "add"),
+                ("e", "edit"),
+                ("d", "delete"),
+                ("r", "record"),
+                ("R", "record from back"),
+            ],
             Focus::Library(2) => &[("p", "add to playlist"), ("⏎", "play from here")],
             Focus::Library(_) => &[("p", "add to playlist")],
             Focus::Playlist if self.playlist_tab == 0 => &[("⏎", "play"), ("d", "remove")],
@@ -2039,8 +3163,31 @@ impl App {
             _ => &[],
         };
         let pending = self.pending.as_deref();
-        let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if pending == Some(" ") {
-            (" SPACE ", t.search, &[("s", "sort albums…"), ("Esc", "cancel")])
+        let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if self.station_edit.is_some() {
+            (
+                " STATION ",
+                t.search,
+                &[
+                    ("Tab", "name / URL"),
+                    ("⏎", "next · save"),
+                    ("^u", "clear field"),
+                    ("Esc", "cancel"),
+                ],
+            )
+        } else if self.confirm_delete.is_some() {
+            (" DELETE ", t.search, &[("y", "delete"), ("n", "keep")])
+        } else if pending == Some(" ") {
+            (
+                " LEADER ",
+                t.search,
+                &[("p", "playlist…"), ("s", "sort albums…"), ("Esc", "cancel")],
+            )
+        } else if pending == Some(" p") {
+            (
+                " PLAYLIST ",
+                t.search,
+                &[("c", "clear"), ("Esc", "cancel")],
+            )
         } else if pending == Some(" s") {
             (
                 " SORT ALBUMS ",
@@ -2052,6 +3199,7 @@ impl App {
                 " GO TO ",
                 t.search,
                 &[
+                    ("c", "current track"),
                     ("p", "playlist"),
                     ("m", "manage"),
                     ("q", "queue"),
@@ -2096,6 +3244,7 @@ impl App {
                     ("a", "artist mode"),
                     ("u", "rescan"),
                     ("T", "theme"),
+                    ("?", "help"),
                     ("q", "quit"),
                 ],
             )
@@ -2104,7 +3253,11 @@ impl App {
             Span::from(mode).bg(mode_color).fg(t.on_accent).bold(),
             Span::raw(" "),
         ];
-        let keys = if self.searching || self.pending.is_some() {
+        let keys = if self.searching
+            || self.pending.is_some()
+            || self.station_edit.is_some()
+            || self.confirm_delete.is_some()
+        {
             keys
         } else {
             &[context, keys].concat()
@@ -2184,6 +3337,84 @@ fn draw_confirm_quit(t: &Theme, frame: &mut Frame, area: Rect) {
         .block(block),
         dialog,
     );
+}
+
+/// The `?` cheatsheet, centered over everything. Two columns when there's
+/// room (Normal on the left, the rest on the right), else one that scrolls.
+/// Only rows matching the `/` filter show. The scroll position is clamped
+/// here to what there is to scroll.
+fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help) {
+    let section = |(name, keys): &(&str, Vec<(&'static str, &'static str)>)| {
+        let mut lines = vec![Line::from(format!(" {name}").fg(t.accent).bold())];
+        lines.extend(keys.iter().map(|(k, d)| {
+            Line::from(vec![
+                Span::from(format!("  {k:<HELP_KEY_WIDTH$}")).fg(t.search).bold(),
+                Span::from(*d).fg(t.fg),
+            ])
+        }));
+        lines.push(Line::default());
+        lines
+    };
+    let col_width = HELP
+        .iter()
+        .flat_map(|(_, keys)| keys.iter())
+        .map(|(_, d)| 2 + HELP_KEY_WIDTH + Span::from(*d).width())
+        .max()
+        .unwrap_or(0) as u16
+        + 2;
+    let shown = filter_help(&h.filter);
+    let two_columns = area.width >= col_width * 2 + 4 && shown.len() > 1;
+    let mut columns: Vec<Vec<Line>> = if two_columns {
+        vec![
+            section(&shown[0]),
+            shown[1..].iter().flat_map(section).collect(),
+        ]
+    } else {
+        vec![shown.iter().flat_map(section).collect()]
+    };
+    if shown.is_empty() {
+        columns[0] = vec![Line::from("  No keys match".fg(t.dim))];
+    }
+    let tallest = columns.iter().map(Vec::len).max().unwrap_or(0);
+
+    // Borders take 2 rows; keep a row free above and below if possible.
+    let height = (tallest as u16 + 2).min(area.height.saturating_sub(2).max(3));
+    let width = (col_width * columns.len() as u16 + 2).min(area.width);
+    let [row] = Layout::vertical([Constraint::Length(height)])
+        .flex(Flex::Center)
+        .areas(area);
+    let [dialog] = Layout::horizontal([Constraint::Length(width)])
+        .flex(Flex::Center)
+        .areas(row);
+    frame.render_widget(Clear, dialog);
+    let visible = height.saturating_sub(2) as usize;
+    h.top = h.top.min(tallest.saturating_sub(visible));
+    let hint = if h.typing {
+        " Enter keep · Esc clear "
+    } else if tallest > visible {
+        " / filter · j/k scroll · Esc close "
+    } else {
+        " / filter · Esc close "
+    };
+    let title = if h.typing || !h.filter.is_empty() {
+        let cursor = if h.typing { "▏" } else { "" };
+        Line::from(vec![
+            Span::from(" Keys  "),
+            Span::from(format!("/{}{cursor} ", h.filter)).fg(t.search),
+        ])
+    } else {
+        Line::from(" Keys ")
+    };
+    let block = panel(t, "", true)
+        .title(title)
+        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
+        .style(Style::new().bg(t.bg).fg(t.fg));
+    let inner = block.inner(dialog);
+    frame.render_widget(block, dialog);
+    let areas = Layout::horizontal(vec![Constraint::Length(col_width); columns.len()]).split(inner);
+    for (lines, &col) in columns.into_iter().zip(areas.iter()) {
+        frame.render_widget(Paragraph::new(lines).scroll((h.top as u16, 0)), col);
+    }
 }
 
 fn panel<'a>(t: &Theme, title: &'a str, focused: bool) -> Block<'a> {
@@ -2332,6 +3563,23 @@ fn bar(frame: &mut Frame, area: Rect, left: Line, center: Option<Line>, right: L
 ///
 /// All three are in seconds; `len` is the whole track. With no length
 /// (nothing loaded) the whole bar is empty.
+/// The waveform's two rows (top, bottom), one span per column: bars two
+/// rows tall growing up, so 16 heights with `▁`…`█` eighth blocks. Both
+/// channels in one: each column takes the louder side.
+fn wave_rows(t: &Theme, cols: &[(u8, u8)], played: usize) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+    const BLOCKS: [&str; 9] = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
+    let mut top = Vec::with_capacity(cols.len());
+    let mut bottom = Vec::with_capacity(cols.len());
+    for (i, &(l, r)) in cols.iter().enumerate() {
+        // 0..=255 to sixteenths, at least one so quiet parts still show.
+        let h = ((l.max(r) as usize * 16 + 127) / 255).max(1);
+        let style = Style::new().fg(if i < played { t.accent } else { t.muted });
+        bottom.push(Span::styled(BLOCKS[h.min(8)], style));
+        top.push(Span::styled(BLOCKS[h.saturating_sub(8)], style));
+    }
+    (top, bottom)
+}
+
 fn seek_bar(t: &Theme, width: usize, position: f64, buffered: f64, len: f64) -> [Span<'static>; 3] {
     // Seconds → number of cells, never past the end of the bar.
     let cells = |secs: f64| {
@@ -2381,12 +3629,13 @@ fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
 }
 
 /// Stand-in for album art: a dim box with a note in the middle.
-fn draw_no_cover(t: &Theme, frame: &mut Frame, area: Rect) {
+/// Where the album art goes when there's none: a dotted box with `icon`.
+fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str) {
     let rows: Vec<Line> = (0..area.height)
         .map(|r| {
             if r == area.height / 2 {
                 let side = "░".repeat((area.width as usize).saturating_sub(2) / 2);
-                Line::from(format!("{side}{ICON_MUSIC} {side}").fg(t.dim))
+                Line::from(format!("{side}{icon} {side}").fg(t.dim))
             } else {
                 Line::from("░".repeat(area.width as usize).fg(t.dim))
             }
@@ -2424,6 +3673,97 @@ fn mmss(secs: f64) -> String {
 
 fn hmmss(s: u32) -> String {
     format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
+}
+
+/// "4:05", or "1:04:05" past an hour.
+fn clock(s: u64) -> String {
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+}
+
+/// A file's modification time (seconds) and size, to tell when a cached
+/// waveform is out of date.
+fn fingerprint(p: &std::path::Path) -> Option<(i64, i64)> {
+    let m = std::fs::metadata(p).ok()?;
+    let mtime = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
+    Some((mtime, m.len() as i64))
+}
+
+fn file_name(p: &std::path::Path) -> String {
+    p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// The Add / Edit station dialog.
+fn draw_station_edit(t: &Theme, frame: &mut Frame, area: Rect, ed: &StationEdit) {
+    let width = area.width.min(72);
+    let [row] = Layout::vertical([Constraint::Length(8)]).flex(Flex::Center).areas(area);
+    let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
+    frame.render_widget(Clear, dialog);
+    let title = if ed.index.is_some() { " Edit station " } else { " Add station " };
+    let block = panel(t, title, true)
+        .title_bottom(Line::from(" Tab switch · Enter save · Esc cancel ".fg(t.dim)).right_aligned())
+        .style(Style::new().bg(t.bg).fg(t.fg));
+    let inner = block.inner(dialog);
+    frame.render_widget(block, dialog);
+    let [_, name, url, _, err] = Layout::vertical([Constraint::Length(1); 5]).areas(inner);
+    let field_width = inner.width.saturating_sub(10) as usize;
+    let field = |label: &'static str, f: &Field, focused: bool| {
+        // Scroll sideways to keep the cursor in view.
+        let start = f.cursor.saturating_sub(field_width.saturating_sub(1));
+        let shown: Vec<char> = f.text.chars().skip(start).take(field_width).collect();
+        let at = f.cursor - start;
+        let base = Style::new().bg(t.surface).fg(t.fg);
+        let mut spans = vec![Span::from(format!("  {label:<6}")).fg(if focused { t.accent } else { t.muted }).bold()];
+        let text = |cs: &[char]| cs.iter().collect::<String>();
+        if focused {
+            spans.push(Span::styled(text(&shown[..at.min(shown.len())]), base));
+            let cursor: String = shown.get(at).map_or(" ".into(), |c| c.to_string());
+            spans.push(Span::styled(cursor, base.bg(t.accent).fg(t.on_accent)));
+            let after = shown.get(at + 1..).unwrap_or_default();
+            spans.push(Span::styled(text(after), base));
+            let used = shown.len().max(at + 1);
+            spans.push(Span::styled(" ".repeat(field_width.saturating_sub(used)), base));
+        } else {
+            spans.push(Span::styled(text(&shown), base));
+            spans.push(Span::styled(" ".repeat(field_width.saturating_sub(shown.len())), base));
+        }
+        Line::from(spans)
+    };
+    frame.render_widget(field("Name", &ed.name, !ed.on_url), name);
+    frame.render_widget(field("URL", &ed.url, ed.on_url), url);
+    let hint = match &ed.error {
+        Some(e) => Line::from(format!("  {e}").fg(radio::art::REC_RED)),
+        None if !ed.on_url && ed.name.text.is_empty() => {
+            Line::from("  An empty name uses the URL's host".fg(t.dim))
+        }
+        None => Line::from("  Paste works too".fg(t.dim)),
+    };
+    frame.render_widget(hint, err);
+}
+
+/// "Delete this station?"
+fn draw_confirm_delete(t: &Theme, frame: &mut Frame, area: Rect, name: &str) {
+    let text = format!("Delete “{name}”?");
+    let width = (Span::from(text.as_str()).width() as u16 + 6).clamp(30, area.width);
+    let [row] = Layout::vertical([Constraint::Length(5)]).flex(Flex::Center).areas(area);
+    let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
+    frame.render_widget(Clear, dialog);
+    let block = panel(t, " Delete station ", true).style(Style::new().bg(t.bg).fg(t.fg));
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(text),
+            Line::from(""),
+            Line::from(vec![
+                Span::from("y").fg(t.accent).bold(),
+                Span::from(" delete    ").fg(t.dim),
+                Span::from("n").fg(t.accent).bold(),
+                Span::from(" keep it").fg(t.dim),
+            ]),
+        ])
+        .centered()
+        .block(block),
+        dialog,
+    );
 }
 
 /// "Library: 8,091 tracks · 12 read · 8,079 unchanged · 352 WMA skipped · 1.2 s"
@@ -2522,9 +3862,10 @@ fn main() -> Result<()> {
     let mut terminal = ratatui::init();
     // Clicks, taps (Termux sends touches as clicks) and the wheel.
     // Shift+drag still selects text in most terminals.
-    let _ = execute!(std::io::stdout(), EnableMouseCapture);
+    // Bracketed paste: a pasted URL arrives as one piece, not as keys.
+    let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
     let result = App::new(db_path, roots, settings, settings_path).run(&mut terminal);
-    let _ = execute!(std::io::stdout(), DisableMouseCapture);
+    let _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     result
 }

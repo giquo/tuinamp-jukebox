@@ -10,6 +10,7 @@ use std::{fs, io, path::PathBuf};
 use crate::{
     Repeat,
     library::browse::{AlbumSort, ArtistMode},
+    radio::{self, record::MAX_BACK_MINUTES},
     theme::{self, THEMES},
 };
 
@@ -23,6 +24,10 @@ pub struct Settings {
     pub shuffle: bool,
     pub repeat: Repeat,
     pub show_remaining: bool,
+    /// How far back the radio's `R` starts a recording, in minutes.
+    pub record_back_minutes: u32,
+    /// Where radio recordings go; None for the default (see `radio::record`).
+    pub record_dir: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -35,6 +40,8 @@ impl Default for Settings {
             shuffle: false,
             repeat: Repeat::Playlist,
             show_remaining: false,
+            record_back_minutes: 5,
+            record_dir: None,
         }
     }
 }
@@ -92,6 +99,12 @@ impl Settings {
                     }
                 }
                 "show_remaining" => s.show_remaining = value.parse().unwrap_or(s.show_remaining),
+                "record_back_minutes" => {
+                    s.record_back_minutes = value
+                        .parse::<u32>()
+                        .map_or(s.record_back_minutes, |m| m.clamp(1, MAX_BACK_MINUTES))
+                }
+                "record_dir" if !value.is_empty() => s.record_dir = Some(PathBuf::from(value)),
                 _ => {}
             }
         }
@@ -120,8 +133,19 @@ impl Settings {
              volume = {}\n\
              shuffle = {}\n\
              repeat = {repeat}\n\
-             show_remaining = {}\n",
-            THEMES[self.theme].name, self.volume, self.shuffle, self.show_remaining,
+             show_remaining = {}\n\
+             # Radio: R records from this many minutes back (1-{MAX_BACK_MINUTES}),\n\
+             # kept in memory while a station plays.\n\
+             record_back_minutes = {}\n\
+             # Radio recordings folder. Empty for {}.\n\
+             record_dir = {}\n",
+            THEMES[self.theme].name,
+            self.volume,
+            self.shuffle,
+            self.show_remaining,
+            self.record_back_minutes,
+            radio::record::default_dir().display(),
+            self.record_dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default(),
         )
     }
 
@@ -151,6 +175,8 @@ mod tests {
             shuffle: true,
             repeat: Repeat::Off,
             show_remaining: true,
+            record_back_minutes: 12,
+            record_dir: Some(PathBuf::from("/tmp/rec")),
         };
         assert!(Settings::parse(&s.to_text()) == s);
     }

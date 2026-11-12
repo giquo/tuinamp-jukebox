@@ -31,7 +31,7 @@ Displays the track currently playing.
 - **Play/Pause**, toggles icon and action depending on whether the track is playing or paused.
 - **Stop**. ❓ Resets position to 0; does Play afterwards restart the same track?
 - **Next track**, disabled if there isn't one.
-- **Position seek bar**.
+- **Position seek bar**: a waveform two rows tall (both channels combined, played part highlighted), computed once per track in the background and cached in the library DB. Plain bar while it computes and on the radio.
 - **Volume bar**, with a clickable speaker button to mute/unmute.
 - **Shuffle** button.
 - **Repeat** button, cycles through: `repeat playlist` → `repeat single track` → `off`.
@@ -129,10 +129,14 @@ and fix them here.
 - Files that can't be written (WMA, unreadable tags, read-only folders) are listed with the reason.
 - ❓ Keybinding: `e` = edit tags of the selection?
 
-#### Radio Station (later)
-- Play Icecast/Shoutcast HTTP streams.
-- Show "now playing" from the stream's ICY metadata.
-- Station discovery via the radio-browser.info API; save favorite stations.
+#### Radio Station
+- Play Icecast/Shoutcast HTTP streams (MP3, AAC-LC, Ogg Vorbis), also through `.m3u` / `.pls` links. (done)
+- Show "now playing" from the stream's ICY metadata. (done)
+- Station list with add / edit / delete / reorder, saved to `~/.config/tuinamp/stations.conf`. (done)
+- Record what plays to a file, as sent (no re-encoding), from now (`r`) or from minutes back (`R`), like radio-tui. (done)
+- An animated ASCII tabletop radio under the list. (done)
+- Not yet: HLS (`.m3u8`) streams, HE-AAC and Opus (the decoder doesn't do them).
+- Later: station discovery via the radio-browser.info API; favorites.
 
 #### YouTube Music (later, optional)
 - No official API: would rely on yt-dlp or an unofficial client (like a port of `ytmusicapi`).
@@ -206,5 +210,5 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 5. Vim motions, config file, MPRIS.
 6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5).
 7. Visualizer, EQ.
-8. Radio.
+8. Radio. (done: streams, titles, station list, recording)
 9. YouTube Music.

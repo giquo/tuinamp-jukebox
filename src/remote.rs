@@ -15,11 +15,15 @@
 //! line with the command.
 
 use std::{
-    io::{BufRead, BufReader, Write},
-    os::unix::net::{UnixListener, UnixStream},
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
     thread,
+};
+#[cfg(unix)]
+use std::{
+    io::{BufRead, BufReader, Write},
+    path::PathBuf,
+    os::unix::net::{UnixListener, UnixStream},
     time::Duration,
 };
 
@@ -59,6 +63,7 @@ impl Cmd {
         })
     }
 
+    #[cfg(unix)]
     fn name(self) -> &'static str {
         match self {
             // Not sent by `ctl`.
@@ -75,6 +80,7 @@ impl Cmd {
 
 /// Where the running app listens. `$XDG_RUNTIME_DIR` on desktop Linux;
 /// Termux has none, but sets `$TMPDIR` to its own tmp folder.
+#[cfg(unix)]
 pub fn socket_path() -> PathBuf {
     dirs::runtime_dir()
         .unwrap_or_else(std::env::temp_dir)
@@ -82,6 +88,7 @@ pub fn socket_path() -> PathBuf {
 }
 
 /// `tuinamp ctl <cmd>`: send `cmd` to the running app.
+#[cfg(unix)]
 pub fn send(cmd: Cmd) -> Result<(), String> {
     let path = socket_path();
     let mut stream = UnixStream::connect(&path)
@@ -90,11 +97,13 @@ pub fn send(cmd: Cmd) -> Result<(), String> {
 }
 
 /// The app's end: a socket checked once per frame for commands.
+#[cfg(unix)]
 pub struct Server {
     listener: UnixListener,
     path: PathBuf,
 }
 
+#[cfg(unix)]
 impl Server {
     /// Start listening. Fails if another tuinamp already is.
     pub fn start() -> Result<Self, String> {
@@ -130,9 +139,34 @@ impl Server {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Server {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+// No Unix sockets in Rust's standard library on Windows, so no remote
+// control there (yet). `Server::start` failing just turns media keys off.
+#[cfg(not(unix))]
+const NOT_SUPPORTED: &str = "remote control isn't supported on this platform yet";
+
+#[cfg(not(unix))]
+pub fn send(_cmd: Cmd) -> Result<(), String> {
+    Err(NOT_SUPPORTED.into())
+}
+
+#[cfg(not(unix))]
+pub struct Server;
+
+#[cfg(not(unix))]
+impl Server {
+    pub fn start() -> Result<Self, String> {
+        Err(NOT_SUPPORTED.into())
+    }
+
+    pub fn poll(&self) -> Vec<Cmd> {
+        Vec::new()
     }
 }
 
