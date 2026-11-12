@@ -14,6 +14,7 @@ mod player;
 mod playlist;
 mod radio;
 mod saved;
+mod session;
 mod remote;
 mod settings;
 mod settings_dialog;
@@ -133,6 +134,10 @@ enum Screen {
 const PLAYER_HEIGHT: u16 = 15;
 /// Rows the Player's content (below the title bar) needs.
 const PLAYER_CONTENT: u16 = art::ROWS + 6;
+
+/// How often the session (playlist, track and position) is written, if
+/// it changed. See `session`.
+const SESSION_EVERY: Duration = Duration::from_secs(5);
 
 /// Below this width the Player and Playlist stop sitting side by side.
 const WIDE_MIN_WIDTH: u16 = 120;
@@ -556,6 +561,11 @@ struct App {
     playlist_name: Option<String>,
     /// Its tracks as saved, to tell whether it has changed since.
     playlist_saved: Vec<PathBuf>,
+    /// What the session files (see `session`) hold now: the playlist's
+    /// paths and the rest, so they're only written when something changed.
+    session_saved: (Vec<PathBuf>, session::Session),
+    /// When the session was last checked for changes to write.
+    session_at: Instant,
     name_dialog: Option<NameDialog>,
     confirm: Option<Confirm>,
 
@@ -784,6 +794,8 @@ impl App {
             saved: saved::list(&saved::default_dir(&db_path)),
             playlist_name: None,
             playlist_saved: Vec::new(),
+            session_saved: Default::default(),
+            session_at: Instant::now(),
             name_dialog: None,
             confirm: None,
             play_queue: Playlist::default(),
@@ -856,6 +868,74 @@ impl App {
         }
     }
 
+    /// Where the session files go: next to the library database.
+    fn session_dir(&self) -> PathBuf {
+        self.db_path.parent().map_or_else(|| PathBuf::from("."), PathBuf::from)
+    }
+
+    /// The session as it is now.
+    fn session(&self) -> session::Session {
+        // The position only means something if the playlist's track is
+        // the one in the player (not one played from the library, say).
+        let in_player = self.playlist.current_entry().is_some_and(|e| Some(&e.path) == self.loaded.as_ref());
+        session::Session {
+            playlist_name: self.playlist_name.clone(),
+            current: self.playlist.current,
+            position: if in_player { self.position } else { 0.0 },
+        }
+    }
+
+    /// Write the session files if anything in them changed.
+    fn save_session(&mut self) {
+        self.session_at = Instant::now();
+        let now = (
+            self.playlist.entries.iter().map(|e| e.path.clone()).collect::<Vec<_>>(),
+            self.session(),
+        );
+        if now == self.session_saved {
+            return;
+        }
+        let tracks = (now.0 != self.session_saved.0).then_some(self.playlist.entries.as_slice());
+        match session::save(&self.session_dir(), &now.1, tracks) {
+            Ok(()) => self.session_saved = now,
+            Err(e) => self.status = format!("Couldn't save the session: {e}"),
+        }
+    }
+
+    /// At startup: bring back the playlist as it was when tuinamp quit,
+    /// with its track loaded at the same spot, paused.
+    fn restore_session(&mut self) {
+        let dir = self.session_dir();
+        let s = session::load(&dir);
+        // No file yet (first run) is just an empty playlist.
+        let Ok((entries, missing)) = self.read_saved(&session::tracks_path(&dir)) else { return };
+        self.playlist.add(entries);
+        // Still "from" its saved playlist, if that's still there. Its file
+        // is what unsaved changes (the `*`) are measured against.
+        if let Some(name) = s.playlist_name
+            && let Ok(items) = saved::read(&saved::file_for(&self.playlists_dir, &name))
+        {
+            self.playlist_name = Some(name);
+            self.playlist_saved = items.into_iter().map(|i| i.path).collect();
+        }
+        if let Some(c) = s.current.filter(|&c| c < self.playlist.len()) {
+            self.playlist.current = Some(c);
+        }
+        self.playlist_state.select(self.playlist.current);
+        if self.load_current(false)
+            && s.position > 0.0
+            && let Some(audio) = &self.audio
+            && audio.seek(s.position).is_ok()
+        {
+            self.position = s.position;
+        }
+        if missing > 0 {
+            self.status = format!("{missing} track{} in the playlist can't be found", if missing == 1 { "" } else { "s" });
+        }
+        // What's on disk now, so the first check doesn't rewrite it.
+        self.session_saved = (self.playlist.entries.iter().map(|e| e.path.clone()).collect(), self.session());
+    }
+
     fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
         match remote::Server::start() {
             Ok(server) => {
@@ -891,9 +971,15 @@ impl App {
             self.sync_notification();
             #[cfg(target_os = "linux")]
             self.sync_mpris();
+            // Every few seconds too, not just on quit: closing the
+            // terminal window kills tuinamp without letting it finish.
+            if self.session_at.elapsed() >= SESSION_EVERY {
+                self.save_session();
+            }
         }
         // Finishes a recording's file.
         self.stop_radio();
+        self.save_session();
         if self.termux && self.notified.is_some() {
             remote::remove_notification();
         }
@@ -5712,7 +5798,9 @@ fn main() -> Result<()> {
     // Shift+drag still selects text in most terminals.
     // Bracketed paste: a pasted URL arrives as one piece, not as keys.
     let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
-    let result = App::new(db_path, roots, roots_from_cli, settings, settings_path).run(&mut terminal);
+    let mut app = App::new(db_path, roots, roots_from_cli, settings, settings_path);
+    app.restore_session();
+    let result = app.run(&mut terminal);
     let _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     result

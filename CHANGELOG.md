@@ -10,6 +10,10 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 ## [Unreleased]
 
 ### Added
+- The session survives quitting: the playlist (and the saved playlist it
+  came from), its current track and the position are written to
+  `session.m3u8` / `session.conf` next to the library database, every few
+  seconds and on quit, and restored paused at startup.
 - Close the playlist (`␣ p x`): empties it and goes back to Untitled, unlike
   `␣ p c`, which keeps it the same saved playlist. Asks first if that loses
   unsaved changes.
