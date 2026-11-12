@@ -47,6 +47,7 @@
 - `␣ p s` - save playlist
 - `␣ p a` - save playlist as
 - `␣ p c` - clear playlist
+- `␣ p x` - close playlist: empty it and go back to Untitled (asks if there are unsaved changes)
 - `␣ q c` - clear the queue
 - `␣ t i` - edit tags (same as `i`)
 - `␣ t b` - bulk edit: in Tracks starts VISUAL to pick tracks; in Artist / Album, all their tracks

@@ -10,6 +10,9 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 ## [Unreleased]
 
 ### Added
+- Close the playlist (`␣ p x`): empties it and goes back to Untitled, unlike
+  `␣ p c`, which keeps it the same saved playlist. Asks first if that loses
+  unsaved changes.
 - Player: a blank row under the title, dropped first when the screen is short.
 - Settings dialog (`S`). Library tab: add and remove music folders
   (Tab-completes paths, asks before removing, rescans right away), saved as

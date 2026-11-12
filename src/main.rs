@@ -335,6 +335,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("␣ p s", "save playlist (Ctrl+s)"),
             ("␣ p a", "save playlist as…"),
             ("␣ p c", "clear playlist"),
+            ("␣ p x", "close playlist (back to Untitled)"),
             ("␣ q c", "clear the queue"),
             ("␣ t i", "edit tags"),
             ("␣ t b", "bulk edit: select tracks"),
@@ -490,6 +491,8 @@ enum Confirm {
     Delete(String),
     /// Loading over a playlist with unsaved changes.
     Load(String),
+    /// Closing a playlist with unsaved changes.
+    Close,
 }
 
 /// VISUAL mode in the Tracks pane (`v`): tracks picked for a bulk edit
@@ -1964,6 +1967,7 @@ impl App {
             " ti" => self.open_tags(),
             " tb" => self.bulk_tags(),
             " pc" => self.clear_playlist(),
+            " px" => self.close_playlist(false),
             " ps" => self.save_playlist(),
             " pa" => self.open_save_as(),
             " st" => self.browser.set_album_sort(&self.lib, AlbumSort::Title),
@@ -2333,6 +2337,28 @@ impl App {
         self.playlist_state.select(None);
         *self.playlist_state.offset_mut() = 0;
         self.status = format!("Cleared the playlist ({n} tracks)");
+    }
+
+    /// `Space p x`: close the playlist: empty it and go back to Untitled,
+    /// so what you add next doesn't end up in the saved one. Unlike
+    /// `Space p c`, which empties it but keeps it the same saved playlist.
+    /// Asks first if that loses unsaved changes (`confirmed` once it has).
+    fn close_playlist(&mut self, confirmed: bool) {
+        if self.playlist.is_empty() && self.playlist_name.is_none() {
+            self.status = "No playlist to close".into();
+            return;
+        }
+        if !confirmed && self.playlist_dirty() && !self.playlist.is_empty() {
+            self.confirm = Some(Confirm::Close);
+            return;
+        }
+        self.detach_playing();
+        self.playlist = Playlist::default();
+        self.playlist_saved.clear();
+        self.playlist_state.select(None);
+        *self.playlist_state.offset_mut() = 0;
+        let name = self.playlist_name.take().unwrap_or_else(|| "Untitled".into());
+        self.status = format!("Closed “{name}”");
     }
 
     /// Before the playlist is replaced: a track playing from it keeps
@@ -2769,6 +2795,7 @@ impl App {
         }
         match c {
             Confirm::Load(_) => self.load_saved(false, true),
+            Confirm::Close => self.close_playlist(true),
             Confirm::Delete(name) => {
                 match std::fs::remove_file(saved::file_for(&self.playlists_dir, &name)) {
                     Ok(()) => {
@@ -4793,7 +4820,7 @@ impl App {
             (
                 " PLAYLIST ",
                 t.search,
-                &[("s", "save"), ("a", "save as"), ("c", "clear"), ("Esc", "cancel")],
+                &[("s", "save"), ("a", "save as"), ("c", "clear"), ("x", "close"), ("Esc", "cancel")],
             )
         } else if pending == Some(" s") {
             (
@@ -5526,6 +5553,12 @@ fn draw_confirm(t: &Theme, frame: &mut Frame, area: Rect, c: &Confirm, current: 
             format!("Load “{name}” over the playlist?"),
             format!("Unsaved changes to “{}” are lost.", current.unwrap_or("Untitled")),
             " load    ",
+        ),
+        Confirm::Close => (
+            " Close playlist ",
+            format!("Close “{}” without saving?", current.unwrap_or("Untitled")),
+            "Its unsaved changes are lost.".to_string(),
+            " close    ",
         ),
     };
     let text_w = Span::from(question.as_str()).width().max(Span::from(detail.as_str()).width());
