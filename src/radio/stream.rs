@@ -141,6 +141,7 @@ impl Stream {
             frame: Vec::new(),
             next: 0,
             buffering: false,
+            span_left: SPAN.div_ceil(channels.get() as usize) * channels.get() as usize,
         })
     }
 
@@ -533,9 +534,20 @@ pub struct LiveSource {
     frame: Vec<Sample>,
     next: usize,
     buffering: bool,
+    /// Samples left in the current span, see `current_span_len`.
+    span_left: usize,
 }
 
+/// Samples per span (rounded to whole frames, see `LiveSource::span`).
+const SPAN: usize = 4096;
+
 impl LiveSource {
+    /// A span's length for this many channels: `SPAN`, in whole frames.
+    fn span(&self) -> usize {
+        let ch = self.channels.get() as usize;
+        SPAN.div_ceil(ch) * ch
+    }
+
     fn refill(&mut self) {
         self.frame.clear();
         self.next = 0;
@@ -578,13 +590,21 @@ impl Iterator for LiveSource {
         }
         let s = self.frame[self.next];
         self.next += 1;
+        self.span_left -= 1;
+        if self.span_left == 0 {
+            self.span_left = self.span();
+        }
         Some(s)
     }
 }
 
 impl Source for LiveSource {
+    /// Never `None` ("one endless span"), even though a station never
+    /// ends: rodio only re-reads the sample rate and channels at the start
+    /// of a span, so after an endless one it would play the next station at
+    /// this one's rate (a 44.1 kHz station after a 22 kHz one: slow).
     fn current_span_len(&self) -> Option<usize> {
-        None
+        Some(self.span_left)
     }
 
     fn channels(&self) -> ChannelCount {
