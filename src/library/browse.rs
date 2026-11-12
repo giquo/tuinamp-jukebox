@@ -128,6 +128,20 @@ impl Browser {
         self.rebuild(lib);
     }
 
+    /// Drop the search (Esc) but keep whatever is selected in each pane:
+    /// the same artist, album and track, now among the whole library.
+    pub fn clear_query(&mut self, lib: &Library) {
+        if self.query.is_empty() {
+            return;
+        }
+        let item = self.tracks.get(self.sel[2]).copied();
+        self.query.clear();
+        self.reload(lib);
+        if let Some(i) = item.and_then(|item| self.tracks.iter().position(|&t| t == item)) {
+            self.sel[2] = i;
+        }
+    }
+
     /// Swap in a freshly scanned library, keeping the selected artist and
     /// album if they still exist (so a background rescan doesn't make the
     /// cursor jump).

@@ -79,6 +79,8 @@ const ICON_STOP: &str = "\u{f04d}";
 const ICON_NEXT: &str = "\u{f051}";
 const ICON_SHUFFLE: &str = "\u{f074}";
 const ICON_REPEAT: &str = "\u{f01e}";
+/// Length of the volume line in the player's controls row.
+const VOLUME_BAR: u16 = 11;
 const ICON_VOL: &str = "\u{f028}";
 const ICON_MUTE: &str = "\u{f026}";
 const ICON_MUSIC: &str = "\u{f001}";
@@ -1581,7 +1583,8 @@ impl App {
             KeyCode::Enter => self.searching = false, // keep the filter
             KeyCode::Esc => {
                 self.searching = false;
-                query.clear();
+                self.browser.clear_query(&self.lib);
+                return;
             }
             KeyCode::Backspace => {
                 query.pop();
@@ -2020,7 +2023,7 @@ impl App {
             // Don't cut the music off by accident: ask first if it's playing.
             KeyCode::Char('q') if self.playing => self.confirm_quit = true,
             KeyCode::Char('q') => self.quit = true,
-            KeyCode::Esc => self.browser.set_query(&self.lib, String::new()),
+            KeyCode::Esc => self.browser.clear_query(&self.lib),
             KeyCode::Char('/') => self.start_search(),
             KeyCode::Char('?') => self.help = Some(Help::default()),
             KeyCode::Char('u') => self.rescan(),
@@ -2245,6 +2248,7 @@ impl App {
                 Line::from(""),
                 Line::from(bitrate.bold()),
                 Line::from(rate.fg(t.dim)),
+                Line::from(format!("{}x", self.speed).fg(t.dim)),
             ]),
             quality,
         );
@@ -2384,21 +2388,16 @@ impl App {
         );
         frame.render_widget(mode_line, modes);
 
-        // Playback speed after the volume line.
-        let speed = format!(" {}x", self.speed);
-        let [volume, speed_area] = Layout::horizontal([
-            Constraint::Min(1),
-            Constraint::Length(Span::from(speed.as_str()).width() as u16),
-        ])
-        .areas(volume);
-        frame.render_widget(Span::from(speed).fg(t.dim), speed_area);
-
         let vol = if self.muted { 0 } else { self.volume };
         let vol_label = format!(
             "{} {:>3}%",
             if self.muted { ICON_MUTE } else { ICON_VOL },
             vol
         );
+        // Pushed to the right edge, with a line VOLUME_BAR cells long.
+        let wanted = Span::from(vol_label.as_str()).width() as u16 + 1 + VOLUME_BAR;
+        let [_, volume] =
+            Layout::horizontal([Constraint::Min(0), Constraint::Length(wanted)]).areas(volume);
         // LineGauge draws the label, a space, then the line.
         let label_width = (Span::from(vol_label.as_str()).width() as u16).min(volume.width);
         self.hits.push((
