@@ -36,6 +36,12 @@ pub struct Theme {
     pub playing: Color,
     /// The volume bar and the spectrum visualizer.
     pub volume: Color,
+    /// Titles of the panes inside the panels (Album Artist, Album,
+    /// Tracks, Stations, On air). The palette's 1st accent, like `accent`.
+    pub title: Color,
+    /// The played part of the seek bar and waveform. The palette's 3rd
+    /// accent, like `playing`.
+    pub seek: Color,
 }
 
 /// `hex(0x89b4fa)` → `Color::Rgb(0x89, 0xb4, 0xfa)`. A `const fn`, so the
@@ -66,6 +72,9 @@ const fn is_light(bg: u32) -> bool {
 
 /// Build a theme from 10 hex colors, in this order:
 /// bg, surface, fg, muted, dim, border, accent, search, playing, volume.
+/// The last four are the accents, in the order Settings → Theme shows them:
+/// 1st focus, selection and pane titles, 2nd search, 3rd the playing
+/// track and the seek bar, 4th volume and the visualizer.
 /// Text on accent backgrounds uses `bg`, which works for dark and light themes.
 const fn palette(name: &'static str, c: [u32; 10]) -> Theme {
     Theme {
@@ -84,6 +93,8 @@ const fn palette(name: &'static str, c: [u32; 10]) -> Theme {
         search: hex(c[7]),
         playing: hex(c[8]),
         volume: hex(c[9]),
+        title: hex(c[6]),
+        seek: hex(c[8]),
     }
 }
 
@@ -106,11 +117,19 @@ const TERMINAL: Theme = Theme {
     search: Color::Yellow,
     playing: Color::Cyan,
     volume: Color::Yellow,
+    title: Color::Cyan,
+    seek: Color::Cyan,
 };
 
 #[rustfmt::skip]
 pub const THEMES: &[Theme] = &[
     TERMINAL,
+
+    // TUInamp's own: green segments on a dark glass, like the display of
+    // an old hardware player, with amber for search like a warning light.
+    //  roles:  bg       surface  fg       muted    dim      border   accent   search   playing  volume
+    palette("Green LCD",
+            [0x0a100b, 0x17281b, 0x8fe39a, 0x62b06f, 0x3e6e47, 0x2a4a30, 0x39ff6a, 0xffb347, 0xb4ff9a, 0x39ff6a]),
 
     // https://catppuccin.com/palette
     //  roles:  bg       surface0 text     subtext0 overlay0 surface2 blue     peach    green    yellow
@@ -155,6 +174,29 @@ pub const THEMES: &[Theme] = &[
     // https://github.com/navarasu/onedark.nvim (Atom's One Dark)
     palette("OneDark",
             [0x282c34, 0x3e4452, 0xabb2bf, 0x848b98, 0x5c6370, 0x4b5263, 0x61afef, 0xe5c07b, 0x98c379, 0xd19a66]),
+
+    // https://github.com/morhetz/gruvbox (dark, medium contrast)
+    //  roles:  bg0      bg1      fg       fg3      gray     bg3      yellow   orange   green    aqua
+    palette("Gruvbox Dark",
+            [0x282828, 0x3c3836, 0xebdbb2, 0xbdae93, 0x928374, 0x665c54, 0xfabd2f, 0xfe8019, 0xb8bb26, 0x8ec07c]),
+
+    // https://draculatheme.com/contribute (the spec palette). Dracula has
+    // no in-between text color, so muted is mixed from fg and comment.
+    //  roles:  bg       cur.line fg       muted                       comment  border                      purple   orange   green    pink
+    palette("Dracula",
+            [0x282a36, 0x44475a, 0xf8f8f2, blend(0xf8f8f2, 0x6272a4, 45), 0x6272a4, blend(0x44475a, 0x6272a4, 50), 0xbd93f9, 0xffb86c, 0x50fa7b, 0xff79c6]),
+
+    // https://github.com/ayu-theme/ayu-colors
+    //  roles:  bg       select   fg       muted                       comment  gutter   accent   keyword  string   tag
+    palette("Ayu Dark",
+            [0x0a0e14, 0x273747, 0xb3b1ad, blend(0xb3b1ad, 0x626a73, 45), 0x626a73, 0x3d424d, 0xe6b450, 0xff8f40, 0xc2d94c, 0x39bae6]),
+    palette("Ayu Mirage",
+            [0x1f2430, 0x34455a, 0xcbccc6, blend(0xcbccc6, 0x707a8c, 45), 0x5c6773, 0x3d4752, 0xffcc66, 0xffa759, 0xbae67e, 0x5ccfe6]),
+
+    // https://github.com/robb0wen/synthwave-vscode
+    //  roles:  bg       line     fg       muted                       comment  border   pink     yellow   green    cyan
+    palette("Synthwave '84",
+            [0x262335, 0x34294f, 0xf0eff1, blend(0xf0eff1, 0x848bbd, 45), 0x848bbd, 0x495495, 0xff7edb, 0xfede5d, 0x72f1b8, 0x36f9f6]),
 ];
 
 /// Find a theme by name, ignoring case, accents, spaces and dashes:

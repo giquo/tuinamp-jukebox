@@ -2877,7 +2877,7 @@ impl App {
             Constraint::Fill(1),
         ])
         .areas(inner);
-        frame.render_widget(Line::from(format!(" {TITLE_ON_AIR}").fg(t.fg).bold()), head);
+        frame.render_widget(Line::from(format!(" {TITLE_ON_AIR}").fg(t.title).bold()), head);
         self.draw_radio_art(frame, inner);
     }
 
@@ -3854,7 +3854,7 @@ fn titled_pane(
     .areas(inner);
     // Style the spans, not the lines: a Line's own style covers its whole
     // row, so the second one would recolor the first.
-    frame.render_widget(Line::from(format!(" {title}").fg(t.fg).bold()), head);
+    frame.render_widget(Line::from(format!(" {title}").fg(t.title).bold()), head);
     frame.render_widget(Line::from(format!("{right} ").fg(t.dim)).right_aligned(), head);
     body
 }
@@ -3976,7 +3976,7 @@ fn wave_rows(t: &Theme, cols: &[(u8, u8)], played: usize) -> (Vec<Span<'static>>
     for (i, &(l, r)) in cols.iter().enumerate() {
         // 0..=255 to sixteenths, at least one so quiet parts still show.
         let h = ((l.max(r) as usize * 16 + 127) / 255).max(1);
-        let style = Style::new().fg(if i < played { t.accent } else { t.muted });
+        let style = Style::new().fg(if i < played { t.seek } else { t.muted });
         bottom.push(Span::styled(BLOCKS[h.min(8)], style));
         top.push(Span::styled(BLOCKS[h.saturating_sub(8)], style));
     }
@@ -3997,7 +3997,7 @@ fn seek_bar(t: &Theme, width: usize, position: f64, buffered: f64, len: f64) -> 
     // three runs from overlapping if the numbers ever disagree.
     let loaded = cells(buffered).max(played);
     [
-        Span::from("█".repeat(played)).fg(t.accent),
+        Span::from("█".repeat(played)).fg(t.seek),
         Span::from("▒".repeat(loaded - played)).fg(t.muted),
         Span::from("░".repeat(width - loaded)).fg(t.dim),
     ]

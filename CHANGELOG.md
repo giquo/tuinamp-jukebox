@@ -14,12 +14,17 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   (Tab-completes paths, asks before removing, rescans right away), saved as
   `music_dir` lines in `settings.conf`. Theme tab: the themes grouped into
   Dark and Light, each with a color preview, applied with Enter.
+- Dark themes: Green LCD (TUInamp's own), Gruvbox Dark, Dracula, Ayu Dark,
+  Ayu Mirage and Synthwave '84.
 
 ### Changed
 - Enter on an album plays the whole album from its first track (on "All",
   everything the Tracks pane shows). The playlist is left alone and takes
   over again when the album ends.
 - `T` cycles only through themes of the same kind (light or dark).
+- Pane titles (Album Artist, Album, Tracks, Stations, On air) use the theme's
+  accent color, and the played part of the seek bar its 3rd accent (the
+  playing-track color) instead of the main one.
 - The screen behind an open dialog is dimmed.
 - The `?` cheatsheet keeps the same size and position while you filter it.
 - Folders given on the command line are used for that session only; without
