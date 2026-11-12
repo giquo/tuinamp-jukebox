@@ -48,6 +48,8 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   the library keep the title and length the file gives.
 
 ### Changed
+- The seek bar's waveform is drawn in braille, like btop's graphs: two bars
+  per cell, so twice the detail across (8 dots tall instead of 16 steps).
 - Enter on an album plays the whole album from its first track (on "All",
   everything the Tracks pane shows). The playlist is left alone and takes
   over again when the album ends.

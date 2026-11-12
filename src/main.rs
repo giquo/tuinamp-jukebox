@@ -3776,7 +3776,8 @@ impl App {
                 } else {
                     0
                 };
-                let (up, down) = wave_rows(t, &w.columns(width), played);
+                // Two bars per cell, see `wave_rows`.
+                let (up, down) = wave_rows(t, &w.columns(width * 2), played);
                 frame.render_widget(Line::from(up), bar_row(top));
                 frame.render_widget(Line::from(down), bar_row(bottom));
             }
@@ -5255,21 +5256,43 @@ fn bar(frame: &mut Frame, area: Rect, left: Line, center: Option<Line>, right: L
 ///
 /// All three are in seconds; `len` is the whole track. With no length
 /// (nothing loaded) the whole bar is empty.
-/// The waveform's two rows (top, bottom), one span per column: bars two
-/// rows tall growing up, so 16 heights with `▁`…`█` eighth blocks. Both
-/// channels in one: each column takes the louder side.
+/// The waveform's two rows (top, bottom), one span per cell, drawn in
+/// braille like btop's graphs. A braille character is a 2×4 grid of dots,
+/// so each cell holds two bars (`cols` has two entries per cell) and the
+/// two rows stack to bars 8 dots tall, growing up. Both channels in one:
+/// each bar takes the louder side. `played` counts cells.
 fn wave_rows(t: &Theme, cols: &[(u8, u8)], played: usize) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
-    const BLOCKS: [&str; 9] = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-    let mut top = Vec::with_capacity(cols.len());
-    let mut bottom = Vec::with_capacity(cols.len());
-    for (i, &(l, r)) in cols.iter().enumerate() {
-        // 0..=255 to sixteenths, at least one so quiet parts still show.
-        let h = ((l.max(r) as usize * 16 + 127) / 255).max(1);
+    let cells = cols.len().div_ceil(2);
+    let mut top = Vec::with_capacity(cells);
+    let mut bottom = Vec::with_capacity(cells);
+    // 0..=255 to 0..=8 dots, at least one so quiet parts still show.
+    let height = |c: Option<&(u8, u8)>| c.map_or(0, |&(l, r)| ((l.max(r) as usize * 8 + 127) / 255).max(1));
+    for (i, pair) in cols.chunks(2).enumerate() {
+        let (left, right) = (height(pair.first()), height(pair.get(1)));
         let style = Style::new().fg(if i < played { t.seek } else { t.muted });
-        bottom.push(Span::styled(BLOCKS[h.min(8)], style));
-        top.push(Span::styled(BLOCKS[h.saturating_sub(8)], style));
+        // The bottom row shows a bar's first 4 dots, the top row the rest.
+        bottom.push(Span::styled(braille(left.min(4), right.min(4)), style));
+        top.push(Span::styled(braille(left.saturating_sub(4), right.saturating_sub(4)), style));
     }
     (top, bottom)
+}
+
+/// One braille character with two bars, `left` and `right` dots tall
+/// (0..=4), growing up from the bottom of the cell.
+///
+/// Braille lives at U+2800, and each of the 8 dots is one bit of the code
+/// point. The bits don't go in reading order (dots 7 and 8, the bottom
+/// row, were added last), hence the tables: from the bottom row up.
+fn braille(left: usize, right: usize) -> String {
+    const LEFT: [u32; 4] = [0x40, 0x04, 0x02, 0x01];
+    const RIGHT: [u32; 4] = [0x80, 0x20, 0x10, 0x08];
+    let bits: u32 = LEFT[..left].iter().chain(&RIGHT[..right]).sum();
+    // Blank braille (U+2800) can draw as a visible square in some fonts,
+    // so empty cells are plain spaces.
+    if bits == 0 {
+        return " ".into();
+    }
+    char::from_u32(0x2800 + bits).unwrap_or(' ').to_string()
 }
 
 fn seek_bar(t: &Theme, width: usize, position: f64, buffered: f64, len: f64) -> [Span<'static>; 3] {
@@ -5655,4 +5678,18 @@ fn main() -> Result<()> {
     let _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn braille_bars_grow_up() {
+        assert_eq!(braille(0, 0), " ");
+        assert_eq!(braille(1, 0), "⡀"); // bottom-left dot
+        assert_eq!(braille(0, 1), "⢀"); // bottom-right dot
+        assert_eq!(braille(2, 1), "⣄");
+        assert_eq!(braille(4, 4), "⣿");
+    }
 }
