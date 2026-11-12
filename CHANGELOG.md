@@ -16,6 +16,9 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   the Tracks pane, then `d` cuts them, `J` / `K` move them, `e` queues them
   and `i` edits their tags. Cutting the track that's playing doesn't stop
   it, and pasting it back puts it in charge again from its new place.
+- Find in the playlist (`/` while it's focused): the cursor jumps to the
+  first title, artist or album that matches as you type, matches show in
+  the search color, and `n` / `N` go to the next / previous one.
 - `Ctrl+d` / `Ctrl+u` move half a page.
 - `tuinamp --version` (`-V`) prints the version and platform, e.g.
   `tuinamp 0.1.0 (linux-x86_64)`.
@@ -179,10 +182,8 @@ Planned milestones, ordered by what builds on what. Each one is a minor
 release; fixes in between bump the patch number (0.2.1, 0.2.2, ...).
 
 ### 0.2.0 - Playlist editing and motions
-- Reorder tracks in the playlist, `v` visual selection there, `dd`, and `p`
-  to paste moved tracks.
-- `n`/`N` next/previous match, `Ctrl+d`/`Ctrl+u` half pages.
-- Library: sort by date added.
+- Reordering, VISUAL selection, `dd` and `p` / `P` in the playlist, `n` /
+  `N` and half pages are in (see Unreleased).
 
 ### 0.3.0 - Saved playlists
 - Save / save as, load, append, rename and delete are in (see Unreleased).

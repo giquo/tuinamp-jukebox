@@ -246,7 +246,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("e", "add to the queue (plays next)"),
             ("i", "track info · edit tags"),
             ("v V", "select tracks · all (Tracks)"),
-            ("/", "search"),
+            ("/", "search the library (playlist: find in it)"),
             ("Esc", "clear search"),
             ("a", "artist / album artist"),
             ("u", "rescan library"),
@@ -277,6 +277,9 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("J K", "move the track down / up"),
             ("v V", "select tracks · all"),
             ("", "VISUAL: d cut, J K move them, e queue"),
+            ("/", "find a track: jumps as you type"),
+            ("n N", "next / previous match"),
+            ("Esc", "clear the match colors"),
         ],
     ),
     (
@@ -566,6 +569,11 @@ struct App {
     pl_visual: Option<Visual>,
     /// Tracks cut with `dd` (or `d` in VISUAL), waiting for `p` / `P`.
     cut: Vec<Entry>,
+    /// The playlist search (`/` in the playlist): what to look for, kept
+    /// after Enter for `n` / `N`.
+    pl_query: String,
+    /// While typing it: the row the cursor was on, to go back to on Esc.
+    pl_searching: Option<Option<usize>>,
 
     // ── saved playlists ──
     playlists_dir: PathBuf,
@@ -807,6 +815,8 @@ impl App {
             visual: None,
             pl_visual: None,
             cut: Vec::new(),
+            pl_query: String::new(),
+            pl_searching: None,
             playlists_dir: saved::default_dir(&db_path),
             saved: saved::list(&saved::default_dir(&db_path)),
             playlist_name: None,
@@ -2550,6 +2560,97 @@ impl App {
         }
     }
 
+    /// `/` in the playlist: find a track by title, artist or album, like
+    /// vim's search: the cursor jumps to the first match as you type, and
+    /// `n` / `N` go on to the next / previous one afterwards. Unlike the
+    /// library's search, nothing is hidden.
+    fn start_pl_search(&mut self) {
+        self.pl_searching = Some(self.playlist_state.selected());
+        self.pl_query.clear();
+    }
+
+    fn on_pl_search_key(&mut self, code: KeyCode) {
+        let Some(start) = self.pl_searching else { return };
+        match code {
+            KeyCode::Enter => {
+                self.pl_searching = None;
+                if !self.pl_query.is_empty() {
+                    self.status = self.match_count();
+                }
+                return;
+            }
+            // Back where it was, no search kept.
+            KeyCode::Esc => {
+                self.pl_searching = None;
+                self.pl_query.clear();
+                self.playlist_state.select(start);
+                return;
+            }
+            KeyCode::Backspace => {
+                self.pl_query.pop();
+            }
+            KeyCode::Char(c) => self.pl_query.push(c),
+            _ => return,
+        }
+        // Each key searches again from where the search started.
+        let from = start.unwrap_or(0);
+        match self.find_in_playlist(from, true, true) {
+            Some(i) => self.playlist_state.select(Some(i)),
+            None => self.playlist_state.select(start),
+        }
+    }
+
+    /// Whether playlist row `i` matches the search: its title, artist or
+    /// album contains it, ignoring case and accents.
+    fn pl_matches(&self, i: usize, needle: &str) -> bool {
+        let e = &self.playlist.entries[i];
+        [&e.title, &e.artist, &e.album].iter().any(|f| library::normalize(f).contains(needle))
+    }
+
+    /// The first match from row `from`, going down (or up), wrapping
+    /// around. `here` counts `from` itself.
+    fn find_in_playlist(&self, from: usize, down: bool, here: bool) -> Option<usize> {
+        let n = self.playlist.len();
+        let needle = library::normalize(&self.pl_query);
+        if n == 0 || needle.is_empty() {
+            return None;
+        }
+        let first = if here { 0 } else { 1 };
+        (first..n + first)
+            .map(|k| if down { (from + k) % n } else { (from + n * 2 - k) % n })
+            .find(|&i| self.pl_matches(i, &needle))
+    }
+
+    /// `n` / `N`: the next / previous match of the playlist search.
+    fn next_match(&mut self, down: bool) {
+        if self.pl_query.is_empty() {
+            self.status = "Nothing to repeat: / in the playlist searches it".into();
+            return;
+        }
+        let from = self.playlist_state.selected().unwrap_or(0);
+        match self.find_in_playlist(from, down, false) {
+            Some(i) => {
+                self.focus = Focus::Playlist;
+                self.playlist_tab = 0;
+                self.playlist_state.select(Some(i));
+                self.status = self.match_count();
+            }
+            None => self.status = format!("No match for “{}”", self.pl_query),
+        }
+    }
+
+    /// "Match 2 of 5", for the row the cursor is on.
+    fn match_count(&self) -> String {
+        let needle = library::normalize(&self.pl_query);
+        let matches: Vec<usize> = (0..self.playlist.len()).filter(|&i| self.pl_matches(i, &needle)).collect();
+        let at = self.playlist_state.selected().and_then(|c| matches.iter().position(|&m| m == c));
+        match (at, matches.len()) {
+            (_, 0) => format!("No match for “{}”", self.pl_query),
+            (Some(k), n) => format!("Match {} of {n} for “{}”", k + 1, self.pl_query),
+            (None, n) => format!("{n} matches for “{}”", self.pl_query),
+        }
+    }
+
     fn start_search(&mut self) {
         self.main_tab = 0;
         self.searching = true;
@@ -3624,6 +3725,9 @@ impl App {
         if self.searching {
             return self.on_search_key(key.code);
         }
+        if self.pl_searching.is_some() {
+            return self.on_pl_search_key(key.code);
+        }
         if let Some(prefix) = self.pending.take() {
             return self.on_prefixed_key(prefix, key.code);
         }
@@ -3662,6 +3766,8 @@ impl App {
             KeyCode::Char('P') if in_playlist => self.paste_playlist(false),
             KeyCode::Char('J') if in_playlist => self.move_in_playlist(false),
             KeyCode::Char('K') if in_playlist => self.move_in_playlist(true),
+            KeyCode::Char('/') if in_playlist => self.start_pl_search(),
+            KeyCode::Esc if in_playlist && !self.pl_query.is_empty() => self.pl_query.clear(),
             KeyCode::Enter if in_queue => {
                 if let Some(i) = queue_sel {
                     self.play_queued(i)
@@ -3720,6 +3826,8 @@ impl App {
             KeyCode::Char('V') => self.start_visual(true),
             KeyCode::Char('g') => self.pending = Some("g".into()),
             KeyCode::Char(' ') => self.pending = Some(" ".into()),
+            KeyCode::Char('n') => self.next_match(true),
+            KeyCode::Char('N') => self.next_match(false),
             KeyCode::Char('<') => self.step(false),
             KeyCode::Char('>') => self.step(true),
             KeyCode::Char('t') => self.show_remaining = !self.show_remaining,
@@ -4481,6 +4589,11 @@ impl App {
         let name = self.playlist_name.as_deref().unwrap_or("Untitled");
         let center = match (self.playlist_tab, dirty) {
             (1 | 2, _) => None,
+            _ if self.pl_searching.is_some() => Some(Line::from(vec![
+                Span::from("/").fg(t.search).bold(),
+                Span::from(self.pl_query.clone()).fg(t.fg),
+                Span::from("▏").fg(t.search),
+            ])),
             _ if self.pl_visual.is_some() => {
                 let n = self.pl_rows().len();
                 Some(Line::from(format!("{n} selected").fg(t.search).bold()))
@@ -4508,15 +4621,20 @@ impl App {
                     inner.height as usize,
                 );
                 let picked = self.pl_visual.as_ref().map(|v| v.rows(sel.unwrap_or(0))).unwrap_or_default();
+                // Search matches get the search color, like vim's hlsearch.
+                let needle = library::normalize(&self.pl_query);
+                let matched: Vec<bool> =
+                    shown.clone().map(|i| !needle.is_empty() && self.pl_matches(i, &needle)).collect();
                 let entries = &self.playlist.entries[shown.clone()];
                 let rows = entries.iter().zip(shown.clone()).map(|(e, i)| {
                     let is_current = Some(i) == self.playlist.current
                         && matches!(self.play_from, PlayFrom::Playlist);
                     let marker = if is_current { ICON_PLAY } else { " " };
+                    let title = Cell::from(e.title.as_str());
                     let row = Row::new(vec![
                         Cell::from(marker),
                         Cell::from(format!("{:>num_width$}", i + 1)).fg(t.dim),
-                        Cell::from(e.title.as_str()),
+                        if matched[i - shown.start] { title.fg(t.search).bold() } else { title },
                         Cell::from(e.artist.as_str()).fg(t.muted),
                         Cell::from(mmss(e.secs())).fg(t.dim),
                     ])
@@ -4980,6 +5098,7 @@ impl App {
                     ("pP", "paste"),
                     ("JK", "move"),
                     ("v", "select"),
+                    ("/", "find"),
                     ("e", "queue"),
                     ("^s", "save"),
                 ]
@@ -5095,6 +5214,12 @@ impl App {
         } else if pending == Some("d") {
             let what = if self.playlist_tab == 2 { "take out of the queue" } else { "cut (p pastes)" };
             (" DELETE ", t.search, &[("d", what), ("Esc", "cancel")][..])
+        } else if self.pl_searching.is_some() {
+            (
+                " FIND ",
+                t.search,
+                &[("type", "jump to a match"), ("⏎", "keep · n N next / previous"), ("Esc", "go back")],
+            )
         } else if self.pl_visual.is_some() {
             (
                 " VISUAL ",
@@ -5176,6 +5301,7 @@ impl App {
             || self.confirm.is_some()
             || self.visual.is_some()
             || self.pl_visual.is_some()
+            || self.pl_searching.is_some()
             || self.settings_dialog.is_some()
             || self.pending.is_some()
             || self.station_edit.is_some()

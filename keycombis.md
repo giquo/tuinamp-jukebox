@@ -39,6 +39,9 @@
 - `J` / `K` - move the track down / up
 - `v` / `V` / `Space` - VISUAL, as in the Tracks pane; then `d` cuts, `J` / `K` move the
   selection, `e` queues it, `i` edits its tags
+- `/` - find a track by title, artist or album: the cursor jumps as you type, `Enter`
+  keeps the search, `Esc` goes back. Matches show in the search color
+- `n` / `N` - next / previous match (wraps around); `Esc` clears the match colors
 
 #### playlists (tabs `1` and `2`)
 - `Ctrl+s` / `␣ p s` - save the playlist over the one it came from (Untitled: asks for a name)
