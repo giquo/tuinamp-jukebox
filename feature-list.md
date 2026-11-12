@@ -93,9 +93,9 @@ A list of its own, like Rhythmbox's Play Queue, separate from the playlist. (don
 - The Queue tab lists them, the playing one first with ▶. Enter plays one now, `d` takes one
   out (the playing one: skips it), `J`/`K` reorder, `␣ q c` / Clear empties it.
 - Total time of the queued songs.
-- Later maybe: a history of what it played, and "save as playlist".
-
-❓ Is the queue (and its history) persisted on app restart?
+- Later maybe: a history of what it played.
+- The queue survives a restart, with the session: a queued track that was playing comes
+  back loaded at the same spot.
 
 ---
 

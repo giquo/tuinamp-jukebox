@@ -17,6 +17,9 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   forward. Editing the playlist while shuffling is fine: tracks are
   followed wherever they move. Shuffle only applies to the playlist, not
   the queue or tracks played from the library.
+- The play queue is kept with the session (`session-queue.m3u8`): it's
+  back after a restart, and a queued track that was playing comes back
+  loaded at the same spot.
 
 ## [0.2.0] - 2026-11-12
 
@@ -197,10 +200,9 @@ release; fixes in between bump the patch number (0.3.1, 0.3.2, ...).
 - Restoring the last session (playlist, track, position) is in too.
 
 ### 0.4.0 - Queue
-- The play queue is in (in 0.2.0). Maybe still: a history of what it
-  played, and "save as playlist".
-- Open questions in the feature list get an answer: Previous after ~3 s,
-  Stop then Play, whether shuffle and repeat apply to the queue, and so on.
+- The play queue is in (in 0.2.0), the open questions are answered (see
+  the feature list), and shuffle and keeping the queue are in (see
+  Unreleased). Maybe still: a history of what it played.
 
 ### 0.5.0 - Tag editor
 - The single-track form and bulk editing are in (in 0.2.0). Still to
