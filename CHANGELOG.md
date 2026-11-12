@@ -179,9 +179,18 @@ release; fixes in between bump the patch number (0.2.1, 0.2.2, ...).
   `settings.conf`, migrating existing settings.
 - Remappable keys, done once the key map has settled.
 - An ASCII fallback when there's no Nerd Font.
+- User themes: create one in Settings → Theme (from scratch or from a copy
+  of any theme), then edit or delete it. Built-in themes can't be edited.
+  Saved as files in `~/.config/tuinamp/themes/`. The editor shows the
+  file's path in a read-only field, where `v` selects and `y` copies it.
 
-### 0.7.0 - Equalizer
-- 10 bands, with presets.
+### 0.7.0 - Speed, A-B repeat and equalizer
+- Playback speed in steps: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×,
+  keeping the pitch (time-stretching). The head unit already shows the
+  speed (always 1× for now).
+- A-B repeat: loop a part of the track, with a start and an end time typed
+  in two fields.
+- Equalizer: 10 bands, with presets.
 
 ### 0.8.0 - More radio formats
 - HLS (`.m3u8`) streams, HE-AAC and Opus. Likely needs decoders outside
@@ -189,6 +198,23 @@ release; fixes in between bump the patch number (0.2.1, 0.2.2, ...).
 
 ### 0.9.0 - Release candidate
 - Polish, documentation and fixes from everyday use, then 1.0.0.
+
+### 1.0.0 - Distribution
+Built by GitHub Actions on every release tag and attached to the GitHub
+release:
+- Linux x86_64 and arm64: a `.deb` (Debian, Ubuntu), an `.rpm` (Fedora,
+  openSUSE) and a plain `.tar.gz` binary for any other distribution.
+- Termux: an Android arm64 binary (`aarch64-linux-android`, built with the
+  NDK; a regular Linux arm64 binary doesn't run there). Later maybe a
+  package in the Termux repository.
+- Windows x86_64: a `.zip` with `tuinamp.exe`. Needs some porting first:
+  `tuinamp ctl` uses a Unix socket, and recording file names use `libc`
+  for the local time.
+- macOS: one universal binary for Apple Silicon and Intel, as a `.tar.gz`
+  and through a Homebrew tap (`brew install giquo/tap/tuinamp`). Unsigned,
+  as signing needs a paid Apple developer account.
+- Media keys on Windows and macOS: souvlaki, which already does MPRIS here,
+  also does Windows' and macOS' media controls.
 
 Marked as *later* in the feature list, not needed for 1.0.0: gapless
 playback, ReplayGain, crossfade, file watching, station discovery,

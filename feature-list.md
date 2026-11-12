@@ -35,6 +35,10 @@ Displays the track currently playing.
 - **Volume bar**, with a clickable speaker button to mute/unmute.
 - **Shuffle** button.
 - **Repeat** button, cycles through: `repeat playlist` → `repeat single track` → `off`.
+- **Playback speed**: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×, shown next to the seek bar. (planned, 0.7.0)
+  - Keeps the pitch (time-stretching), so voices don't sound higher or lower.
+- **A-B repeat**: loop part of a track between a start time and an end time, typed in two
+  fields (`mm:ss`). (planned, 0.7.0)
 
 #### Playback engine (later)
 - Gapless playback.
@@ -155,6 +159,11 @@ and fix them here.
 ### UI / UX
 - Album art display (`ratatui-image`: Kitty / Sixel / halfblocks fallback). (later)
 - Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). Persisting the choice comes with the config file.
+- **User themes** (planned, 0.6.0): create a theme in Settings → Theme (from scratch or
+  starting from a copy of any theme), and edit or delete it later. Only user themes can be
+  edited; built-in ones stay as they are. Each is a file in `~/.config/tuinamp/themes/`.
+  - The editor shows the theme file's path in a read-only field. In it, vim `v` selects
+    and `y` yanks (copies) the path, or a part of it.
 - Nerd Font glyphs with an ASCII fallback option.
 - Help overlay (`?`) listing keybindings.
 - Status bar: current mode, key hints, messages.
@@ -180,6 +189,24 @@ and fix them here.
 ### Config & state
 - Config file in TOML (`~/.config/tuinamp/config.toml`): music folders, theme, keybindings, glyph mode.
 - Restore last session: playlist, current track and position, volume, shuffle/repeat state.
+
+### Distribution (1.0.0)
+Release builds made by GitHub Actions from a version tag, attached to the GitHub release.
+
+| Platform | Package | Notes |
+|---|---|---|
+| Debian, Ubuntu | `.deb` (x86_64, arm64) | `cargo-deb` |
+| Fedora, openSUSE | `.rpm` (x86_64, arm64) | `cargo-generate-rpm` |
+| Other Linux | `.tar.gz` binary (x86_64, arm64) | Built on an old glibc so it runs on older distributions; needs ALSA (`libasound`) |
+| Termux | Android arm64 binary | Target `aarch64-linux-android` with the Android NDK (`cargo-ndk`). Termux uses Android's libc, so a Linux arm64 binary doesn't run there. Later maybe the Termux package repository |
+| Windows | `.zip` with `tuinamp.exe` (x86_64) | Port `tuinamp ctl` off Unix sockets (named pipe, or leave it out) and the `libc` local time in recording names |
+| macOS | universal binary `.tar.gz` (Apple Silicon + Intel) and a Homebrew tap | Built on GitHub's macOS runners. Unsigned: signing and notarizing need a paid Apple developer account; Homebrew installs don't hit the "unidentified developer" warning |
+
+- Media keys outside Linux: souvlaki (MPRIS here) also drives Windows' and macOS' media controls.
+- Paths: `dirs` gives each OS's own folders (AppData on Windows, `~/Library/Application Support`
+  on macOS); the docs should say so instead of only `~/.config` / `~/.local/share`.
+- `cargo-dist` can generate most of this (archives, Homebrew formula, installers); the `.deb`
+  and `.rpm` come from their own tools.
 
 ---
 
@@ -217,6 +244,7 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 4. Queue + saved playlists.
 5. Vim motions, config file, MPRIS.
 6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5).
-7. Visualizer, EQ.
+7. Visualizer, EQ, playback speed, A-B repeat. (done: visualizer)
 8. Radio. (done: streams, titles, station list, recording)
 9. YouTube Music.
+10. Distribution: deb, rpm, Linux binaries, Termux, Windows, macOS (for 1.0.0).
