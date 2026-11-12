@@ -1,0 +1,140 @@
+# Changelog
+
+All notable changes to TUInamp Jukebox. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/).
+
+**1.0.0** is the feature set in [`feature-list.md`](feature-list.md), except
+YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-11
+
+The first working version: a local-music player with a library, a playlist
+and internet radio, usable on desktop Linux and on Android (Termux).
+
+### Player
+- Plays local files with rodio and every Symphonia decoder: play/pause, stop,
+  previous/next, seeking, volume and mute, shuffle, and repeat all / one / off.
+  Files that can't be decoded are skipped.
+- Head unit: album art (embedded cover, or `cover`/`folder.jpg` next to the
+  track) drawn with blocks, a spectrum analyzer (2048-point FFT, log-spaced
+  bars, Winamp-style falloff), and the quality: bitrate, sample rate and
+  playback speed.
+- If the title, artist and album don't fit, the line slides back and forth.
+- Seek bar as a two-row waveform, computed once per track in the background
+  and cached in the library database. Elapsed time on the left (or remaining,
+  shown as `-mm:ss`, toggled with `t`), length on the right.
+- Volume bar at the right edge, with a speaker button to mute.
+- A track's play count goes up after half the track or 4 minutes.
+
+### Library
+- Scans music folders in the background (follows symlinks, reads tags in
+  parallel) and caches them in SQLite (`~/.local/share/tuinamp/library.db`).
+  Rescans (`u`) skip unchanged files and keep tracks under folders that
+  couldn't be read, such as an unmounted drive.
+- `tuinamp scan [FOLDER...]` scans without opening the TUI.
+- Musicmatch-style Album Artist → Album → Tracks browser, each with an "All"
+  entry. `a` switches to Artist; albums sort by title or by year.
+- Tags are shown exactly as they are in the files. Different spellings of the
+  same artist or album are never merged.
+- Track table with play counts and columns that scroll sideways (`h`/`l`),
+  with `#`, Title and Time pinned.
+- Search with `/`, ignoring case and accents, with field prefixes
+  (`a:`, `aa:`, `al:`, `t:`) and quoted phrases. Enter keeps the filter. Esc
+  clears it and keeps the selected artist, album and track.
+
+### Playlist
+- Add tracks, whole albums or whole artists from the library (`p`), remove
+  them (`d`), clear the playlist (`Space p c`). A track is only added once.
+- Enter plays the selected track. With an empty playlist, the rest of the
+  Tracks pane plays after it.
+
+### Radio
+- Station list: add, edit, delete and reorder, saved to
+  `~/.config/tuinamp/stations.conf`.
+- Icecast/Shoutcast HTTP streams (MP3, AAC-LC, Ogg Vorbis), also through
+  `.m3u`/`.pls` links, with prebuffering and song titles from ICY metadata.
+  The radio uses the same decoder as local files, so the spectrum works on it.
+- Recording like radio-tui: `r` records from now, `R` from minutes back.
+  The stream is saved as it was sent, without re-encoding.
+- An animated ASCII tabletop radio under the station list.
+
+### Interface
+- Layout with Player, Playlist and Library panels. Tabs work like nvim
+  buffers, and the panels stack when the terminal is narrow or short.
+- Themes: Terminal, OneDark, Catppuccin (Mocha, Macchiato, Frappé, Latte),
+  Tokyo Night (Night, Storm, Moon, Day) and Nightfox (all seven variants).
+  `T` cycles them. `--theme NAME` matches part of a name.
+- Keyboard first: vim motions, `Ctrl+h/j/k/l` between panels, number keys for
+  tabs (like cmus views), `g` go-to and `Space` leader key sequences.
+- `?` cheatsheet, filterable with `/`. Context-aware key hints in the
+  status bar.
+- Mouse and touch: tabs, panels, rows, buttons, seek and volume bars, wheel
+  and swipe scrolling.
+- If music is playing, `q` asks before quitting.
+- Theme, sorting, artist mode, volume, shuffle, repeat and time display are
+  saved to `~/.config/tuinamp/settings.conf`.
+- Only the visible rows are drawn, and memory is returned after a scan.
+  With a ~7,800-track library, memory use is about 28 MB.
+
+### System integration
+- MPRIS on desktop Linux: media keys and GNOME/KDE media controls.
+- `tuinamp ctl play-pause|play|pause|stop|next|prev` controls the running app.
+- Termux: plays through AAudio directly, with a media notification
+  (Termux:API).
+
+### Fixed
+- After switching stations, the radio played at the previous station's
+  sample rate (too slow or too fast).
+
+## Road to 1.0.0
+
+Planned milestones, ordered by what builds on what. Each one is a minor
+release; fixes in between bump the patch number (0.2.1, 0.2.2, ...).
+
+### 0.2.0 - Playlist editing and motions
+- Reorder tracks, `v` visual selection, `dd`, and `p` to paste moved tracks.
+- `n`/`N` next/previous match, `Ctrl+d`/`Ctrl+u` half pages.
+- Library: sort by date added.
+
+### 0.3.0 - Saved playlists
+- Save / save as (`.m3u8`), load or append, rename, delete, and a `*` mark
+  when the loaded playlist has changes. The Manage tab shows real data
+  instead of placeholders.
+- Restore the last session (playlist, track, position).
+
+### 0.4.0 - Queue
+- A real FIFO that plays before the playlist, with a history of what it
+  played and "save as playlist". The Queue tab stops previewing the
+  playlist.
+- Open questions in the feature list get an answer: Previous after ~3 s,
+  Stop then Play, whether shuffle and repeat apply to the queue, and so on.
+
+### 0.5.0 - Tag editor
+- A single-track form and bulk editing (from an artist, an album or a
+  visual selection), with a confirmation summary before writing.
+
+### 0.6.0 - Config
+- A TOML config file (music folders, theme, glyph mode) that replaces
+  `settings.conf`, migrating existing settings.
+- Remappable keys, done once the key map has settled.
+- An ASCII fallback when there's no Nerd Font.
+
+### 0.7.0 - Equalizer
+- 10 bands, with presets.
+
+### 0.8.0 - More radio formats
+- HLS (`.m3u8`) streams, HE-AAC and Opus. Likely needs decoders outside
+  Symphonia, so it may slip without holding up the rest.
+
+### 0.9.0 - Release candidate
+- Polish, documentation and fixes from everyday use, then 1.0.0.
+
+Marked as *later* in the feature list, not needed for 1.0.0: gapless
+playback, ReplayGain, crossfade, file watching, station discovery,
+scrobbling, lyrics and desktop notifications.
+
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/giquo/tuinamp-jukebox/releases/tag/v0.1.0
