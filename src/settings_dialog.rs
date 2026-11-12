@@ -1,4 +1,5 @@
-//! The Settings dialog (`S`): library folders and the color theme.
+//! The Settings dialog (`S`): library folders, the color theme, and where
+//! radio recordings go.
 //!
 //! This file holds the dialog's own state and drawing. What its keys *do*
 //! to the app (rescanning, switching themes) lives in `App` in main.rs,
@@ -22,9 +23,13 @@ use crate::{
     theme::{self, THEMES, Theme},
 };
 
-pub const TABS: [&str; 2] = ["Library", "Theme"];
+pub const TABS: [&str; 3] = ["Library", "Theme", "Radio"];
 pub const LIBRARY: usize = 0;
 pub const THEME: usize = 1;
+pub const RADIO: usize = 2;
+/// Radio tab rows.
+pub const RECORD_DIR: usize = 0;
+pub const BACK_MINUTES: usize = 1;
 
 /// Largest size of the dialog; smaller only on a small terminal.
 const WIDTH: u16 = 68;
@@ -41,7 +46,10 @@ pub struct SettingsDialog {
     pub theme: usize,
     /// First visible row of the theme list.
     pub theme_top: usize,
-    /// Typing a new folder's path.
+    /// Radio tab: selected row (RECORD_DIR or BACK_MINUTES).
+    pub radio_row: usize,
+    /// Typing a folder's path: a new music folder (Library tab), or the
+    /// recordings folder (Radio tab).
     pub adding: Option<Field>,
     /// Asking whether to remove this folder.
     pub confirm_remove: Option<usize>,
@@ -56,6 +64,7 @@ impl SettingsDialog {
             folder: 0,
             theme,
             theme_top: 0,
+            radio_row: RECORD_DIR,
             adding: None,
             confirm_remove: None,
             error: None,
@@ -181,6 +190,10 @@ pub struct View {
     /// The session scans folders from the command line, not these.
     pub from_cli: bool,
     pub current_theme: usize,
+    /// Where recordings go, and whether that's the default folder.
+    pub record_dir: PathBuf,
+    pub record_default: bool,
+    pub back_minutes: u32,
 }
 
 pub fn draw(
@@ -196,12 +209,16 @@ pub fn draw(
     let [row] = Layout::vertical([Constraint::Length(height)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
-    let hint = if d.adding.is_some() {
+    let hint = if d.adding.is_some() && d.tab == RADIO {
+        " Tab complete · Enter save · Esc cancel "
+    } else if d.adding.is_some() {
         " Tab complete · Enter add · Esc cancel "
     } else if d.confirm_remove.is_some() {
         " y remove · n keep "
     } else if d.tab == LIBRARY {
         " a add · d remove · Tab next · Esc close "
+    } else if d.tab == RADIO {
+        " Enter edit · d default · - + minutes · Esc close "
     } else {
         " Enter apply · Tab next · Esc close "
     };
@@ -230,6 +247,7 @@ pub fn draw(
 
     match d.tab {
         LIBRARY => draw_library(t, frame, body, d, &view.folders, view.from_cli, hits),
+        RADIO => draw_radio(t, frame, body, d, view, hits),
         _ => draw_themes(t, frame, body, d, view.current_theme, hits),
     }
 }
@@ -308,6 +326,64 @@ fn draw_library(
             ));
             lines.push(Line::from("  a change here switches to these.".fg(t.dim)));
         }
+    }
+    if let Some(e) = &d.error {
+        lines.push(Line::default());
+        lines.push(Line::from(format!("  {e}").fg(crate::radio::art::REC_RED)));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn draw_radio(
+    t: &Theme,
+    frame: &mut Frame,
+    area: Rect,
+    d: &SettingsDialog,
+    view: &View,
+    hits: &mut Vec<(Rect, Hit)>,
+) {
+    let w = area.width as usize;
+    let row = |i: usize, label: &str, value: String, note: &str| {
+        let selected = d.radio_row == i && d.adding.is_none();
+        let value = shorten(&value, w.saturating_sub(note.chars().count() + 22));
+        let pad = w.saturating_sub(18 + value.chars().count() + note.chars().count() + 2);
+        let line = Line::from(vec![
+            Span::from(format!("  {label:<16}")).fg(if selected { t.accent } else { t.muted }).bold(),
+            Span::from(value).fg(t.fg),
+            Span::raw(" ".repeat(pad)),
+            Span::from(note.to_string()).fg(t.dim),
+            Span::raw("  "),
+        ]);
+        if selected { line.bg(t.surface) } else { line }
+    };
+    let mut lines = vec![
+        Line::from(" Recordings".fg(t.accent).bold()),
+        row(
+            RECORD_DIR,
+            "Folder",
+            tilde(&view.record_dir),
+            if view.record_default { "default" } else { "" },
+        ),
+        row(BACK_MINUTES, "From back", format!("{} min", view.back_minutes), "- +"),
+    ];
+    for i in [RECORD_DIR, BACK_MINUTES] {
+        let y = area.y + 1 + i as u16;
+        if y < area.bottom() {
+            hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(i)));
+        }
+    }
+    lines.push(Line::default());
+    if let Some(field) = &d.adding {
+        lines.push(field_line(t, "Path", 6, field, true, w.saturating_sub(10)));
+        lines.push(Line::from("  Created on the first recording if it isn't there yet".fg(t.dim)));
+        lines.push(Line::from("  Empty: back to the default folder".fg(t.dim)));
+    } else if d.radio_row == RECORD_DIR {
+        lines.push(Line::from("  Where r and R in the Radio tab save their files,".fg(t.dim)));
+        lines.push(Line::from("  named after the station, song and time.".fg(t.dim)));
+    } else {
+        lines.push(Line::from("  How far back R starts a recording. The radio keeps".fg(t.dim)));
+        lines.push(Line::from("  that much audio, so a change counts from the next".fg(t.dim)));
+        lines.push(Line::from("  station you tune in.".fg(t.dim)));
     }
     if let Some(e) = &d.error {
         lines.push(Line::default());
@@ -399,7 +475,7 @@ fn thousands(n: usize) -> String {
 
 /// Keep the end of a long path (the folder's own name is the useful part):
 /// "/mnt/data/very/long/Music" → "…/long/Music".
-fn shorten(s: &str, max: usize) -> String {
+pub fn shorten(s: &str, max: usize) -> String {
     let n = s.chars().count();
     if n <= max || max < 2 {
         return s.to_string();

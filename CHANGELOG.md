@@ -13,7 +13,9 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 - Settings dialog (`S`). Library tab: add and remove music folders
   (Tab-completes paths, asks before removing, rescans right away), saved as
   `music_dir` lines in `settings.conf`. Theme tab: the themes grouped into
-  Dark and Light, each with a color preview, applied with Enter.
+  Dark and Light, each with a color preview, applied with Enter. Radio tab:
+  the recordings folder (Tab-completes, `d` for the default, created on the
+  first recording) and how many minutes back `R` records from.
 - Dark themes: Green LCD (TUInamp's own), Gruvbox Dark, Dracula, Ayu Dark,
   Ayu Mirage and Synthwave '84.
 

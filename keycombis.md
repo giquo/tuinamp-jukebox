@@ -34,9 +34,11 @@
 - `␣ s y` - sort albums by year
 
 #### settings (`S`)
-- `S` - open Settings; `Tab` / `h` `l` / `1` `2` switch tabs, `Esc` closes
+- `S` - open Settings; `Tab` / `h` `l` / `1` `2` `3` switch tabs, `Esc` closes
 - Library tab: `a` add a folder (`Tab` completes the path), `d` remove one (asks first)
 - Theme tab: `j` / `k` move, `Enter` applies the theme
+- Radio tab: `Enter` edits the recordings folder (`Tab` completes, empty = default), `d` back to
+  the default; `-` / `+` set how many minutes back `R` records from
 - `T` (anywhere) - next theme, staying with light or dark ones
 
 #### help

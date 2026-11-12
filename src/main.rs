@@ -223,7 +223,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("a", "artist / album artist"),
             ("u", "rescan library"),
             ("T", "next theme (light or dark)"),
-            ("S", "settings: folders, theme"),
+            ("S", "settings: folders, theme, radio"),
             ("?", "this cheatsheet (/ filters it)"),
             ("q", "quit"),
         ],
@@ -1793,7 +1793,7 @@ impl App {
 
     /// Keys while the Settings dialog is open.
     fn on_settings_key(&mut self, key: KeyEvent) {
-        use settings_dialog::{LIBRARY, TABS, THEME};
+        use settings_dialog::{BACK_MINUTES, LIBRARY, RADIO, RECORD_DIR, TABS, THEME};
         let Some(d) = &mut self.settings_dialog else { return };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         d.error = None;
@@ -1803,6 +1803,7 @@ impl App {
             let len = field.text.chars().count();
             match key.code {
                 KeyCode::Esc => d.adding = None,
+                KeyCode::Enter if d.tab == RADIO => self.set_record_dir(),
                 KeyCode::Enter => self.add_music_dir(),
                 KeyCode::Tab => {
                     if settings_dialog::complete(field) == 0 {
@@ -1843,7 +1844,25 @@ impl App {
             KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => {
                 d.tab = (d.tab + TABS.len() - 1) % TABS.len()
             }
-            KeyCode::Char(c @ '1'..='2') => d.tab = c as usize - '1' as usize,
+            KeyCode::Char(c @ '1'..='3') => d.tab = c as usize - '1' as usize,
+            _ if d.tab == RADIO => match key.code {
+                KeyCode::Char('j') | KeyCode::Down => d.radio_row = BACK_MINUTES,
+                KeyCode::Char('k') | KeyCode::Up => d.radio_row = RECORD_DIR,
+                KeyCode::Enter | KeyCode::Char('e') if d.radio_row == RECORD_DIR => {
+                    let dir = self.record_dir.clone().unwrap_or_else(radio::record::default_dir);
+                    d.adding = Some(Field::new(&settings_dialog::tilde(&dir)));
+                }
+                KeyCode::Char('d') | KeyCode::Delete if d.radio_row == RECORD_DIR => {
+                    self.record_dir = None;
+                    let dir = settings_dialog::tilde(&radio::record::default_dir());
+                    self.status = format!("Recordings go to {dir} (the default)");
+                }
+                KeyCode::Char('+' | '=') | KeyCode::Enter if d.radio_row == BACK_MINUTES => {
+                    self.change_back_minutes(1)
+                }
+                KeyCode::Char('-') if d.radio_row == BACK_MINUTES => self.change_back_minutes(-1),
+                _ => {}
+            },
             _ if d.tab == THEME => match key.code {
                 KeyCode::Char('j') | KeyCode::Down => d.move_theme(1),
                 KeyCode::Char('k') | KeyCode::Up => d.move_theme(-1),
@@ -1875,6 +1894,38 @@ impl App {
             },
             _ => {}
         }
+    }
+
+    /// Enter in the recordings folder's field. Empty, or the default
+    /// folder itself, means the default (so it follows ~/Music if that moves).
+    fn set_record_dir(&mut self) {
+        let Some(d) = &mut self.settings_dialog else { return };
+        let Some(field) = &d.adding else { return };
+        let tilde = settings_dialog::tilde;
+        if field.text.trim().is_empty() {
+            d.adding = None;
+            self.record_dir = None;
+            self.status = format!("Recordings go to {} (the default)", tilde(&radio::record::default_dir()));
+            return;
+        }
+        let path = settings_dialog::expand(&field.text);
+        if path.exists() && !path.is_dir() {
+            d.error = Some(format!("{} is a file, not a folder", tilde(&path)));
+            return;
+        }
+        d.adding = None;
+        let note = if path.is_dir() { "" } else { " (created on the first recording)" };
+        self.status = format!("Recordings go to {}{note}", tilde(&path));
+        self.record_dir = (path != radio::record::default_dir()).then_some(path);
+    }
+
+    /// `-` / `+` on "From back": minutes R reaches back, 1 to the most
+    /// the radio keeps.
+    fn change_back_minutes(&mut self, delta: i32) {
+        let max = radio::record::MAX_BACK_MINUTES as i32;
+        self.record_back_minutes = (self.record_back_minutes as i32 + delta).clamp(1, max) as u32;
+        let note = if self.live.is_some() { " · from the next station you tune in" } else { "" };
+        self.status = format!("R records from {} min back{note}", self.record_back_minutes);
     }
 
     fn apply_theme(&mut self, i: usize) {
@@ -1954,7 +2005,7 @@ impl App {
 
     /// A tap in the Settings dialog: select a row; tap it again to use it.
     fn on_settings_tap(&mut self, hit: Hit) {
-        use settings_dialog::THEME;
+        use settings_dialog::{RADIO, RECORD_DIR, THEME};
         let folders = self.music_dirs.len();
         let Some(d) = &mut self.settings_dialog else { return };
         if d.adding.is_some() || d.confirm_remove.is_some() {
@@ -1962,6 +2013,13 @@ impl App {
         }
         match hit {
             Hit::SettingsTab(i) => d.tab = i,
+            Hit::SettingsRow(i) if d.tab == RADIO => {
+                if d.radio_row == i && i == RECORD_DIR {
+                    let dir = self.record_dir.clone().unwrap_or_else(radio::record::default_dir);
+                    d.adding = Some(Field::new(&settings_dialog::tilde(&dir)));
+                }
+                d.radio_row = i;
+            }
             Hit::SettingsRow(i) if d.tab == THEME => {
                 if d.theme == i {
                     self.apply_theme(i);
@@ -2458,6 +2516,9 @@ impl App {
                 folders: self.folder_info(),
                 from_cli: self.roots_from_cli,
                 current_theme: self.theme,
+                record_dir: self.record_dir.clone().unwrap_or_else(radio::record::default_dir),
+                record_default: self.record_dir.is_none(),
+                back_minutes: self.record_back_minutes,
             };
             if let Some(d) = &mut self.settings_dialog {
                 settings_dialog::draw(t, frame, area, d, &view, &mut self.hits);
@@ -3485,8 +3546,19 @@ impl App {
         };
         let pending = self.pending.as_deref();
         let settings_keys: &[(&str, &str)] = match &self.settings_dialog {
+            Some(d) if d.adding.is_some() && d.tab == settings_dialog::RADIO => {
+                &[("Tab", "complete"), ("⏎", "save"), ("^u", "clear"), ("Esc", "cancel")]
+            }
             Some(d) if d.adding.is_some() => &[("Tab", "complete"), ("⏎", "add"), ("^u", "clear"), ("Esc", "cancel")],
             Some(d) if d.confirm_remove.is_some() => &[("y", "remove"), ("n", "keep")],
+            Some(d) if d.tab == settings_dialog::RADIO => &[
+                ("jk", "move"),
+                ("⏎", "edit"),
+                ("d", "default folder"),
+                ("-+", "minutes"),
+                ("Tab", "next tab"),
+                ("Esc", "close"),
+            ],
             Some(d) if d.tab == settings_dialog::THEME => {
                 &[("jk", "move"), ("⏎", "apply"), ("Tab", "next tab"), ("Esc", "close")]
             }
