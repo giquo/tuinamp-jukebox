@@ -275,6 +275,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("d d  Del", "cut the track (it keeps playing)"),
             ("p P", "paste after / before the cursor"),
             ("J K", "move the track down / up"),
+            ("v V", "select tracks · all"),
+            ("", "VISUAL: d cut, J K move them, e queue"),
         ],
     ),
     (
@@ -302,7 +304,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "Visual   v …",
+        "Visual   v … (Tracks)",
         &[
             ("j k", "move; with a range open, extend it"),
             ("Space", "pick / unpick a track · end the range"),
@@ -559,7 +561,10 @@ struct App {
     tag_edit: Option<TagEditor>,
     /// VISUAL mode in the Tracks pane (`v`).
     visual: Option<Visual>,
-    /// Tracks cut with `dd`, waiting for `p` / `P`.
+    /// VISUAL in the playlist: rows of `playlist.entries`. Its own, so
+    /// the Tracks pane's keeps working as it did.
+    pl_visual: Option<Visual>,
+    /// Tracks cut with `dd` (or `d` in VISUAL), waiting for `p` / `P`.
     cut: Vec<Entry>,
 
     // ── saved playlists ──
@@ -800,6 +805,7 @@ impl App {
             settings_dialog: None,
             tag_edit: None,
             visual: None,
+            pl_visual: None,
             cut: Vec::new(),
             playlists_dir: saved::default_dir(&db_path),
             saved: saved::list(&saved::default_dir(&db_path)),
@@ -1587,15 +1593,18 @@ impl App {
         }
     }
 
-    /// The playlist rows a command works on: the row under the cursor.
+    /// The playlist rows a command works on: the VISUAL selection, or
+    /// the row under the cursor.
     fn pl_rows(&self) -> BTreeSet<usize> {
-        match self.playlist_state.selected() {
-            Some(c) if c < self.playlist.len() => BTreeSet::from([c]),
+        let cursor = self.playlist_state.selected();
+        match (&self.pl_visual, cursor) {
+            (Some(v), Some(c)) => v.rows(c),
+            (None, Some(c)) if c < self.playlist.len() => BTreeSet::from([c]),
             _ => BTreeSet::new(),
         }
     }
 
-    /// `dd` / Delete: take the tracks out of the
+    /// `dd` / Delete, or `d` in VISUAL: take the tracks out of the
     /// playlist and keep them for `p` / `P`, so cut and paste moves them.
     /// The track playing keeps going on its own (as when clearing), and
     /// pasting it back puts it in charge again.
@@ -1606,6 +1615,7 @@ impl App {
             self.detach_playing();
         }
         self.cut = self.playlist.take(&rows);
+        self.pl_visual = None;
         // The cursor stays on the same row, so dd again cuts the next one.
         let len = self.playlist.len();
         self.playlist_state.select((len > 0).then(|| first.min(len - 1)));
@@ -1638,6 +1648,7 @@ impl App {
             self.playlist.current = Some(i);
             self.play_from = PlayFrom::Playlist;
         }
+        self.pl_visual = None;
         let n = landed.len();
         self.playlist_state.select((n > 0).then_some(landed.start).or(self.playlist_state.selected()));
         self.status = match (n, total - n) {
@@ -1648,7 +1659,8 @@ impl App {
         };
     }
 
-    /// `J` / `K` in the playlist: move the track a row down / up.
+    /// `J` / `K` in the playlist: move the track, or the VISUAL selection,
+    /// a row down / up.
     fn move_in_playlist(&mut self, up: bool) {
         let rows = self.pl_rows();
         if !self.playlist.shift(&rows, up) {
@@ -1657,6 +1669,11 @@ impl App {
         let step = |r: usize| if up { r - 1 } else { r + 1 };
         if let Some(c) = self.playlist_state.selected() {
             self.playlist_state.select(Some(step(c)));
+        }
+        // The selection moves along with its tracks.
+        if let Some(v) = &mut self.pl_visual {
+            v.anchor = v.anchor.map(step);
+            v.picked = v.picked.iter().copied().map(step).collect();
         }
     }
 
@@ -2576,13 +2593,8 @@ impl App {
             },
             Focus::Library(_) => from_lib(b.tracks.clone()),
             Focus::Playlist if self.playlist_tab == 0 => {
-                step_down = true;
-                self.playlist_state
-                    .selected()
-                    .and_then(|i| self.playlist.entries.get(i))
-                    .cloned()
-                    .into_iter()
-                    .collect()
+                step_down = self.pl_visual.is_none();
+                self.pl_rows().into_iter().filter_map(|i| self.playlist.entries.get(i)).cloned().collect()
             }
             Focus::Playlist if self.playlist_tab == 1 => {
                 let Some(path) = self.selected_saved().map(|s| s.path.clone()) else { return };
@@ -2618,6 +2630,7 @@ impl App {
             (_, n, _) => format!("Queued {n} tracks · {} in the queue", self.play_queue.len()),
         };
         self.visual = None;
+        self.pl_visual = None;
         if step_down {
             match self.focus {
                 Focus::Library(2) => self.browser.move_selection(&self.lib, 2, 1),
@@ -3002,11 +3015,10 @@ impl App {
             },
             Focus::Library(_) => b.tracks.iter().map(path).collect(),
             Focus::Playlist if self.playlist_tab == 0 => self
-                .playlist_state
-                .selected()
-                .and_then(|i| self.playlist.entries.get(i))
-                .map(|e| e.path.clone())
+                .pl_rows()
                 .into_iter()
+                .filter_map(|i| self.playlist.entries.get(i))
+                .map(|e| e.path.clone())
                 .collect(),
             Focus::Player if self.radio_resume.is_none() => {
                 self.queue().current_entry().map(|e| e.path.clone()).into_iter().collect()
@@ -3050,8 +3062,21 @@ impl App {
         }
     }
 
-    /// `v` (a range from here) or `V` (every track) in the Tracks pane.
+    /// `v` (a range from here) or `V` (every track) in the Tracks pane,
+    /// or the same in the playlist.
     fn start_visual(&mut self, all: bool) {
+        if self.focus == Focus::Playlist && self.playlist_tab == 0 {
+            let (Some(cursor), len) = (self.playlist_state.selected(), self.playlist.len()) else { return };
+            if len == 0 {
+                return;
+            }
+            self.pl_visual = Some(if all {
+                Visual { anchor: None, picked: (0..len).collect() }
+            } else {
+                Visual { anchor: Some(cursor), picked: BTreeSet::new() }
+            });
+            return;
+        }
         if self.main_tab != 0 || self.focus != Focus::Library(2) || self.browser.tracks.is_empty() {
             return;
         }
@@ -3066,6 +3091,39 @@ impl App {
                 picked: BTreeSet::new(),
             }
         });
+    }
+
+    /// Keys in the playlist's VISUAL mode, like the Tracks pane's (see
+    /// `on_visual_key`), plus cutting and moving the selection.
+    fn on_pl_visual_key(&mut self, code: KeyCode) -> bool {
+        let Some(cursor) = self.playlist_state.selected() else { return false };
+        let len = self.playlist.len();
+        let Some(v) = &mut self.pl_visual else { return false };
+        match code {
+            KeyCode::Esc => self.pl_visual = None,
+            KeyCode::Char('v') => match v.anchor {
+                Some(_) => v.commit(cursor),
+                None => v.anchor = Some(cursor),
+            },
+            KeyCode::Char(' ') if v.anchor.is_some() => v.commit(cursor),
+            KeyCode::Char(' ') => {
+                if !v.picked.remove(&cursor) {
+                    v.picked.insert(cursor);
+                }
+                move_table(&mut self.playlist_state, len, 1);
+            }
+            KeyCode::Char('V') => {
+                v.anchor = None;
+                v.picked = (0..len).collect();
+            }
+            KeyCode::Char('d') | KeyCode::Char('x') | KeyCode::Delete => self.cut_playlist(),
+            KeyCode::Char('J') => self.move_in_playlist(false),
+            KeyCode::Char('K') => self.move_in_playlist(true),
+            KeyCode::Char('i') => self.open_tags(),
+            KeyCode::Char('e') => self.enqueue(),
+            _ => return false,
+        }
+        true
     }
 
     /// Keys in VISUAL mode. Returns false for the ones it leaves to the
@@ -3587,6 +3645,9 @@ impl App {
         if self.visual.is_some() && self.on_visual_key(key.code) {
             return;
         }
+        if self.pl_visual.is_some() && self.on_pl_visual_key(key.code) {
+            return;
+        }
         // The Radio tab has keys of its own; elsewhere these do the usual.
         let in_radio = self.main_tab == 1 && matches!(self.focus, Focus::Library(_));
         let in_manage = self.focus == Focus::Playlist && self.playlist_tab == 1;
@@ -3725,6 +3786,14 @@ impl App {
         // VISUAL only lives in the Tracks pane, with the list as it was.
         if self.focus != Focus::Library(2) || self.main_tab != 0 || self.searching {
             self.visual = None;
+        }
+        // And the playlist's in the playlist, while its rows still exist.
+        let pl_cursor = self.playlist_state.selected().unwrap_or(0);
+        if self.focus != Focus::Playlist
+            || self.playlist_tab != 0
+            || self.pl_visual.as_ref().is_some_and(|v| v.rows(pl_cursor).last().is_some_and(|&r| r >= self.playlist.len()))
+        {
+            self.pl_visual = None;
         }
         self.frame_width = area.width;
         self.screen = if area.width >= WIDE_MIN_WIDTH {
@@ -4412,6 +4481,10 @@ impl App {
         let name = self.playlist_name.as_deref().unwrap_or("Untitled");
         let center = match (self.playlist_tab, dirty) {
             (1 | 2, _) => None,
+            _ if self.pl_visual.is_some() => {
+                let n = self.pl_rows().len();
+                Some(Line::from(format!("{n} selected").fg(t.search).bold()))
+            }
             (_, true) => Some(Line::from(format!("{name}*").fg(t.accent).bold())),
             (_, false) => Some(Line::from(name.to_string().fg(t.muted))),
         };
@@ -4434,6 +4507,7 @@ impl App {
                     self.playlist.len(),
                     inner.height as usize,
                 );
+                let picked = self.pl_visual.as_ref().map(|v| v.rows(sel.unwrap_or(0))).unwrap_or_default();
                 let entries = &self.playlist.entries[shown.clone()];
                 let rows = entries.iter().zip(shown.clone()).map(|(e, i)| {
                     let is_current = Some(i) == self.playlist.current
@@ -4447,7 +4521,9 @@ impl App {
                         Cell::from(mmss(e.secs())).fg(t.dim),
                     ])
                     .style(stripe(t, i));
-                    if is_current {
+                    if picked.contains(&i) {
+                        row.style(Style::new().bg(t.surface).fg(t.search).bold())
+                    } else if is_current {
                         row.fg(t.playing).bold()
                     } else {
                         row
@@ -4903,6 +4979,7 @@ impl App {
                     ("dd", "cut"),
                     ("pP", "paste"),
                     ("JK", "move"),
+                    ("v", "select"),
                     ("e", "queue"),
                     ("^s", "save"),
                 ]
@@ -5018,6 +5095,22 @@ impl App {
         } else if pending == Some("d") {
             let what = if self.playlist_tab == 2 { "take out of the queue" } else { "cut (p pastes)" };
             (" DELETE ", t.search, &[("d", what), ("Esc", "cancel")][..])
+        } else if self.pl_visual.is_some() {
+            (
+                " VISUAL ",
+                t.search,
+                &[
+                    ("jk", "move"),
+                    ("␣", "pick"),
+                    ("v", "range"),
+                    ("V", "all"),
+                    ("d", "cut"),
+                    ("JK", "move tracks"),
+                    ("e", "queue"),
+                    ("i", "tags"),
+                    ("Esc", "cancel"),
+                ],
+            )
         } else if self.visual.is_some() {
             (
                 " VISUAL ",
@@ -5082,6 +5175,7 @@ impl App {
             || self.name_dialog.is_some()
             || self.confirm.is_some()
             || self.visual.is_some()
+            || self.pl_visual.is_some()
             || self.settings_dialog.is_some()
             || self.pending.is_some()
             || self.station_edit.is_some()

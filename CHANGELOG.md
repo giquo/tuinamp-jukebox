@@ -12,8 +12,10 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 ### Added
 - Playlist editing, vim style: `dd` (or `Del`) cuts a track and `p` / `P`
   pastes it after / before the cursor, so cut and paste moves tracks; `J` /
-  `K` move one a row down / up. Cutting the track that's playing doesn't
-  stop it, and pasting it back puts it in charge again from its new place.
+  `K` move one a row down / up. `v` / `V` / `Space` select tracks like in
+  the Tracks pane, then `d` cuts them, `J` / `K` move them, `e` queues them
+  and `i` edits their tags. Cutting the track that's playing doesn't stop
+  it, and pasting it back puts it in charge again from its new place.
 - `Ctrl+d` / `Ctrl+u` move half a page.
 - `tuinamp --version` (`-V`) prints the version and platform, e.g.
   `tuinamp 0.1.0 (linux-x86_64)`.

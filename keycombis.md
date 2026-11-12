@@ -37,6 +37,8 @@
 - `p` / `P` - paste what was cut after / before the cursor (moves it; the playing track
   takes over again from its new place)
 - `J` / `K` - move the track down / up
+- `v` / `V` / `Space` - VISUAL, as in the Tracks pane; then `d` cuts, `J` / `K` move the
+  selection, `e` queues it, `i` edits its tags
 
 #### playlists (tabs `1` and `2`)
 - `Ctrl+s` / `␣ p s` - save the playlist over the one it came from (Untitled: asks for a name)
