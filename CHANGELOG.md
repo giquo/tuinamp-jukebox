@@ -18,6 +18,34 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   first recording) and how many minutes back `R` records from.
 - Dark themes: Green LCD (TUInamp's own), Gruvbox Dark, Dracula, Ayu Dark,
   Ayu Mirage and Synthwave '84.
+- Tag editor (`i`, or `␣ t i`): title, artist, album artist, album, year,
+  genre, track and disc numbers with totals, and the compilation flag, plus
+  the file's format, length, bitrate and play count. Works on a track in the
+  Tracks pane, the Playlist or the Player.
+- Bulk tag editing: `i` on an album or artist edits all its tracks; in the
+  Tracks pane, `v` / `Space` / `V` select tracks first (VISUAL mode, also
+  `␣ t b`). Fields that differ show `<multiple values>` and are only changed
+  if you type in them; "Number tracks" sets 1…N in list order. Asks before
+  writing, lists files it couldn't write, and keeps cover art and other tags.
+  The library, playlist and player update right away, without a rescan, and
+  a track that's playing keeps playing.
+- VISUAL selection can also be added to the playlist with `p`.
+- Play queue, like Rhythmbox's (tab 3): `e` queues a track, an album or
+  artist, a VISUAL selection, a playlist row or a saved playlist. Queued
+  tracks play before the playlist goes on and leave the queue once played or
+  skipped; then playback goes back to the playlist on the track after the
+  one it interrupted. On the Queue tab: Enter plays one now, `d` takes one
+  out (the playing one: skips it), `J` / `K` reorder, `␣ q c` or the Clear
+  button empties it.
+- Saved playlists, as `.m3u8` files in `~/.local/share/tuinamp/playlists/`
+  (other players can open them). Playlist tab: Save (`Ctrl+s`, `␣ p s`)
+  writes over the playlist it came from, Save as (`␣ p a`) asks for a name
+  and asks before replacing another one; the bottom row shows the name with
+  a `*` while there are unsaved changes. Manage tab: the real list with
+  track counts and lengths; Enter loads (asks first if that would lose
+  unsaved changes), `a` appends, `R` renames, `d` deletes (asks first). The
+  buttons on the bottom row do the same with a tap. Tracks that aren't in
+  the library keep the title and length the file gives.
 
 ### Changed
 - Enter on an album plays the whole album from its first track (on "All",
@@ -31,6 +59,8 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 - The `?` cheatsheet keeps the same size and position while you filter it.
 - Folders given on the command line are used for that session only; without
   any, the folders from Settings are scanned.
+- The Queue tab no longer previews the playlist's next tracks; it's the play
+  queue now.
 - Radio tab: on wide screens the stations list sits on the left with the
   radio beside it; on narrower ones the radio is on top with a 4-row stations
   list under it.
@@ -124,26 +154,25 @@ Planned milestones, ordered by what builds on what. Each one is a minor
 release; fixes in between bump the patch number (0.2.1, 0.2.2, ...).
 
 ### 0.2.0 - Playlist editing and motions
-- Reorder tracks, `v` visual selection, `dd`, and `p` to paste moved tracks.
+- Reorder tracks in the playlist, `v` visual selection there, `dd`, and `p`
+  to paste moved tracks.
 - `n`/`N` next/previous match, `Ctrl+d`/`Ctrl+u` half pages.
 - Library: sort by date added.
 
 ### 0.3.0 - Saved playlists
-- Save / save as (`.m3u8`), load or append, rename, delete, and a `*` mark
-  when the loaded playlist has changes. The Manage tab shows real data
-  instead of placeholders.
+- Save / save as, load, append, rename and delete are in (see Unreleased).
 - Restore the last session (playlist, track, position).
 
 ### 0.4.0 - Queue
-- A real FIFO that plays before the playlist, with a history of what it
-  played and "save as playlist". The Queue tab stops previewing the
-  playlist.
+- The play queue is in (see Unreleased). Maybe still: a history of what it
+  played, and "save as playlist".
 - Open questions in the feature list get an answer: Previous after ~3 s,
   Stop then Play, whether shuffle and repeat apply to the queue, and so on.
 
 ### 0.5.0 - Tag editor
-- A single-track form and bulk editing (from an artist, an album or a
-  visual selection), with a confirmation summary before writing.
+- The single-track form and bulk editing are in (see Unreleased). Still to
+  come: fill tags from the file name (`%track% - %title%`) and the other way
+  round.
 
 ### 0.6.0 - Config
 - A TOML config file (music folders, theme, glyph mode) that replaces

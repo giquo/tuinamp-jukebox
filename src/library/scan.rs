@@ -286,6 +286,24 @@ fn read_track(f: &FileOnDisk, now: i64) -> (Track, bool) {
     (track, true)
 }
 
+/// Read one file again, as a scan would (after its tags were edited).
+/// `None` if it's gone or its tags can't be read.
+pub fn read_path(path: &Path, now: i64) -> Option<Track> {
+    let meta = std::fs::metadata(path).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs() as i64);
+    let f = FileOnDisk {
+        path: path.to_path_buf(),
+        mtime,
+        size: meta.len() as i64,
+    };
+    let (track, ok) = read_track(&f, now);
+    ok.then_some(track)
+}
+
 /// Trim whitespace and stray NUL bytes; turn empty strings into `None`.
 fn clean(s: Option<std::borrow::Cow<'_, str>>) -> Option<String> {
     let s = s?;

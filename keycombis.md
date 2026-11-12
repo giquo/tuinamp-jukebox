@@ -28,10 +28,49 @@
 - `r` - record from now; again: stop
 - `R` - record from minutes back (`record_back_minutes` in settings.conf, default 5)
 
+#### playlists (tabs `1` and `2`)
+- `Ctrl+s` / `␣ p s` - save the playlist over the one it came from (Untitled: asks for a name)
+- `␣ p a` - save as a new playlist (asks before replacing one with that name)
+- The bottom row shows the playlist's name, with `*` while it has unsaved changes
+- Manage tab: `Enter` load (replaces the playlist; asks if that loses changes), `a` append,
+  `R` rename, `d` / `Del` delete (asks first). The bottom-row buttons do the same
+
+#### queue (tab `3`, like Rhythmbox's play queue)
+- `e` (anywhere) - queue the selection: a track, an album or artist, a VISUAL selection,
+  a playlist row, or a saved playlist on the Manage tab
+- Queued tracks play before the playlist goes on, and leave the queue once played or skipped;
+  then the playlist carries on after the track the queue interrupted
+- `Enter` play this one now, `d` / `Del` take it out (the playing one: skip), `J` / `K` move it
+- `␣ q c` / Clear button - empty the queue (a queued track that's playing finishes first)
+
 #### leader (`Space …`)
+- `␣ p s` - save playlist
+- `␣ p a` - save playlist as
 - `␣ p c` - clear playlist
+- `␣ q c` - clear the queue
+- `␣ t i` - edit tags (same as `i`)
+- `␣ t b` - bulk edit: in Tracks starts VISUAL to pick tracks; in Artist / Album, all their tracks
 - `␣ s t` - sort albums by title
 - `␣ s y` - sort albums by year
+
+#### tags (`i`)
+- `i` - tag editor for what's selected: a track (Tracks, Playlist, Player), every
+  track of an album or artist (Album / Artist pane), or the VISUAL selection
+- `Tab` / `↑` `↓` next / previous field, `Enter` next field (saves on the last one)
+- `Space` toggles Compilation and "Number tracks"
+- `Ctrl+s` save (several files: asks first, with a summary)
+- `Ctrl+u` clear the field (on a field that differs per track: clears it on all)
+- `Ctrl+r` undo the field, `Esc` close (asks if there are unsaved changes)
+- Bulk: fields that differ show `<multiple values>` and stay as they are unless you
+  type in them; Title and Track are locked, "Number tracks" sets 1…N in list order
+
+#### visual (`v`, Tracks pane)
+- `v` - start selecting from the current track; `j` / `k` extend the range
+- `v` again - end the range (keeps it); once more starts a new one
+- `Space` - pick / unpick one track and move down (with a range open: ends it)
+- `V` - select every track in the pane
+- `i` / `Enter` - edit the selection's tags, `p` - add it to the playlist
+- `Esc` - cancel. Leaving the pane or searching drops the selection
 
 #### settings (`S`)
 - `S` - open Settings; `Tab` / `h` `l` / `1` `2` `3` switch tabs, `Esc` closes

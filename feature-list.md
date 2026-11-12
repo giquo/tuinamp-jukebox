@@ -71,14 +71,20 @@ A list of saved playlists. When focusing a single element, show:
 - Delete (with confirmation).
 - Total time and track count of this playlist.
 
-❓ Storage format: `.m3u8` (interoperable with other players) vs JSON/TOML (easier to extend). Proposed: `.m3u8`.
+Storage: `.m3u8` files in `~/.local/share/tuinamp/playlists/`, so other players can open them. (done)
+Keys: `Ctrl+s` / `␣ p s` save, `␣ p a` save as; on Manage `Enter` load, `a` append, `R` rename, `d` delete.
 
 #### Queue
-A FIFO of songs. Each queued track is removed after being played or skipped. It displays:
-- The upcoming queued tracks.
-- A **history** of tracks already played from this queue session, dimmed/greyed. The history is kept until the queue becomes empty, then it's cleared.
-- **Save as playlist** button: saves history + upcoming tracks as a new playlist.
-- Total time of the *upcoming* songs, which updates as songs are played or removed.
+A list of its own, like Rhythmbox's Play Queue, separate from the playlist. (done)
+- `e` adds a track, an album or artist (all its tracks), a VISUAL selection, a playlist row or a
+  saved playlist to the end.
+- Queued tracks play before the playlist goes on; each one leaves the queue once played or
+  skipped. When the queue runs out, playback goes back to the playlist (or library) on the
+  track after the one the queue interrupted.
+- The Queue tab lists them, the playing one first with ▶. Enter plays one now, `d` takes one
+  out (the playing one: skips it), `J`/`K` reorder, `␣ q c` / Clear empties it.
+- Total time of the queued songs.
+- Later maybe: a history of what it played, and "save as playlist".
 
 ❓ Is the queue (and its history) persisted on app restart?
 
@@ -127,7 +133,9 @@ and fix them here.
 - Writing uses `lofty` (it writes ID3v2, Vorbis comments, MP4 atoms...). After a save, update
   the SQLite row straight away so the library refreshes without a rescan.
 - Files that can't be written (WMA, unreadable tags, read-only folders) are listed with the reason.
-- ❓ Keybinding: `e` = edit tags of the selection?
+- Keys: `i` (or `␣ t i`) opens the editor on the selection; `␣ t b` starts a VISUAL
+  selection in the Tracks pane; `Space` picks single tracks in VISUAL. `e` is kept
+  for enqueue, as in cmus. (done, except the file-name helpers)
 
 #### Radio Station
 - Play Icecast/Shoutcast HTTP streams (MP3, AAC-LC, Ogg Vorbis), also through `.m3u` / `.pls` links. (done)

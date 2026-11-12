@@ -13,14 +13,17 @@ mod mpris;
 mod player;
 mod playlist;
 mod radio;
+mod saved;
 mod remote;
 mod settings;
 mod settings_dialog;
 mod spectrum;
+mod tag_edit;
 mod theme;
 mod waveform;
 
 use std::{
+    collections::{BTreeSet, HashMap, HashSet},
     path::PathBuf,
     sync::mpsc::{Receiver, TryRecvError},
     time::{Duration, Instant},
@@ -54,6 +57,7 @@ use ratatui::{
     },
 };
 use spectrum::Analyzer;
+use tag_edit::TagEditor;
 use settings::Settings;
 use settings_dialog::{FolderInfo, SettingsDialog};
 use theme::{THEMES, Theme};
@@ -88,13 +92,6 @@ const ICON_MUTE: &str = "\u{f026}";
 const ICON_MUSIC: &str = "\u{f001}";
 const ICON_RADIO: &str = "\u{f0439}"; // md-radio
 
-/// Fake saved playlists for the Manage tab: (name, tracks, length).
-const SAVED: &[(&str, u32, &str)] = &[
-    ("Discovery", 14, "1:00:49"),
-    ("Chill evening", 32, "2:14:51"),
-    ("Running", 25, "1:32:10"),
-    ("90s trip-hop", 41, "3:05:44"),
-];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Repeat {
@@ -113,6 +110,10 @@ enum PlayFrom {
     /// takes over again). A snapshot, so browsing elsewhere doesn't change
     /// what's coming up.
     Library(Playlist),
+    /// The play queue (`e`), like Rhythmbox's: its first track is the one
+    /// playing. Each one leaves the queue once played or skipped; when it
+    /// runs out, playback goes back to `App::resume_from`.
+    Queue,
 }
 
 /// How the panels are arranged, picked from the terminal size each frame.
@@ -183,6 +184,21 @@ enum Hit {
     /// Library tab, a theme's index on the Theme tab).
     SettingsTab(usize),
     SettingsRow(usize),
+    /// Tag editor: a field's row.
+    TagRow(usize),
+    /// The buttons on the Playlist and Manage tabs' bottom row.
+    Button(PlButton),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum PlButton {
+    Save,
+    SaveAs,
+    Load,
+    Append,
+    Rename,
+    Delete,
+    ClearQueue,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -193,6 +209,7 @@ enum RowList {
     Albums,
     Tracks,
     Stations,
+    Queue,
 }
 
 /// The `?` cheatsheet: sections of (keys, what they do).
@@ -217,6 +234,9 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("s", "shuffle"),
             ("r", "repeat: all / one / off"),
             ("p", "add to playlist"),
+            ("e", "add to the queue (plays next)"),
+            ("i", "track info · edit tags"),
+            ("v V", "select tracks · all (Tracks)"),
             ("d Del", "remove from playlist"),
             ("/", "search"),
             ("Esc", "clear search"),
@@ -242,6 +262,57 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Playlists   1 2",
+        &[
+            ("Ctrl+s", "save over the one it came from"),
+            ("␣ p a", "save as a new one"),
+            ("name*", "* = unsaved changes"),
+            ("Enter", "Manage: load (replaces the playlist)"),
+            ("a", "Manage: append to the playlist"),
+            ("R", "Manage: rename"),
+            ("d Del", "Manage: delete (asks first)"),
+        ],
+    ),
+    (
+        "Queue   tab 3",
+        &[
+            ("e", "queue a track, album, artist or playlist"),
+            ("", "queued tracks play before the playlist"),
+            ("", "goes on, and leave once played"),
+            ("Enter", "play this one now"),
+            ("d Del", "take it out (the playing one: skip)"),
+            ("J K", "move it down / up"),
+            ("␣ q c", "clear the queue"),
+        ],
+    ),
+    (
+        "Visual   v …",
+        &[
+            ("j k", "move; with a range open, extend it"),
+            ("Space", "pick / unpick a track · end the range"),
+            ("v", "end the range · start a new one"),
+            ("V", "select all"),
+            ("i Enter", "edit their tags"),
+            ("p", "add them to the playlist"),
+            ("e", "add them to the queue"),
+            ("Esc", "cancel"),
+        ],
+    ),
+    (
+        "Tag editor   i",
+        &[
+            ("on a track", "its tags"),
+            ("on an album", "all its tracks (artist too)"),
+            ("Tab ↑ ↓", "next / previous field"),
+            ("Enter", "next field · save on the last"),
+            ("Space", "toggle a checkbox"),
+            ("Ctrl+s", "save (several: asks first)"),
+            ("Ctrl+u", "clear (differs: on all)"),
+            ("Ctrl+r", "undo the field"),
+            ("Esc", "close"),
+        ],
+    ),
+    (
         "Radio   tab 5",
         &[
             ("Enter", "play the station · again: stop"),
@@ -258,7 +329,12 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "Leader   Space …",
         &[
+            ("␣ p s", "save playlist (Ctrl+s)"),
+            ("␣ p a", "save playlist as…"),
             ("␣ p c", "clear playlist"),
+            ("␣ q c", "clear the queue"),
+            ("␣ t i", "edit tags"),
+            ("␣ t b", "bulk edit: select tracks"),
             ("␣ s t", "sort albums by title"),
             ("␣ s y", "sort albums by year"),
         ],
@@ -396,6 +472,52 @@ struct StationEdit {
     error: Option<String>,
 }
 
+/// Typing a playlist's name: Save as, or Rename on the Manage tab.
+struct NameDialog {
+    field: Field,
+    /// Renaming this saved playlist; `None` for Save as.
+    rename: Option<String>,
+    /// Save as a name that's taken: asking whether to replace it.
+    replace: Option<String>,
+    error: Option<String>,
+}
+
+/// A yes / no question about a saved playlist.
+enum Confirm {
+    Delete(String),
+    /// Loading over a playlist with unsaved changes.
+    Load(String),
+}
+
+/// VISUAL mode in the Tracks pane (`v`): tracks picked for a bulk edit
+/// or to add to the playlist. Rows are indexes into `browser.tracks`, so
+/// the selection goes away whenever that list changes.
+#[derive(Default)]
+struct Visual {
+    /// Where a range started (`v`); it runs to the cursor while the
+    /// cursor moves. `None`: moving doesn't select.
+    anchor: Option<usize>,
+    /// Rows picked one by one (Space), or ranges already closed.
+    picked: BTreeSet<usize>,
+}
+
+impl Visual {
+    /// Every selected row, in list order.
+    fn rows(&self, cursor: usize) -> BTreeSet<usize> {
+        let mut rows = self.picked.clone();
+        if let Some(a) = self.anchor {
+            rows.extend(a.min(cursor)..=a.max(cursor));
+        }
+        rows
+    }
+
+    /// Close the open range: its rows join the picked ones.
+    fn commit(&mut self, cursor: usize) {
+        self.picked = self.rows(cursor);
+        self.anchor = None;
+    }
+}
+
 /// What the desktop's media controls and Termux's notification show.
 struct NowPlaying {
     /// Changes when the track (or radio song) does.
@@ -414,6 +536,29 @@ struct App {
     help: Option<Help>,
     /// The Settings dialog (`S`), when open.
     settings_dialog: Option<SettingsDialog>,
+    /// The tag editor (`i`), when open.
+    tag_edit: Option<TagEditor>,
+    /// VISUAL mode in the Tracks pane (`v`).
+    visual: Option<Visual>,
+
+    // ── saved playlists ──
+    playlists_dir: PathBuf,
+    /// What the Manage tab lists.
+    saved: Vec<saved::SavedList>,
+    /// The saved playlist the playlist was loaded from or last saved as;
+    /// `None` while it's Untitled.
+    playlist_name: Option<String>,
+    /// Its tracks as saved, to tell whether it has changed since.
+    playlist_saved: Vec<PathBuf>,
+    name_dialog: Option<NameDialog>,
+    confirm: Option<Confirm>,
+
+    // ── play queue ──
+    /// Tracks queued with `e`; they play before the playlist goes on.
+    play_queue: Playlist,
+    queue_state: TableState,
+    /// While the queue plays: where playback was before it, to go back to.
+    resume_from: Option<PlayFrom>,
     playing: bool,
     show_remaining: bool,
     position: f64, // seconds into current track
@@ -627,6 +772,17 @@ impl App {
             hits: Vec::new(),
             help: None,
             settings_dialog: None,
+            tag_edit: None,
+            visual: None,
+            playlists_dir: saved::default_dir(&db_path),
+            saved: saved::list(&saved::default_dir(&db_path)),
+            playlist_name: None,
+            playlist_saved: Vec::new(),
+            name_dialog: None,
+            confirm: None,
+            play_queue: Playlist::default(),
+            queue_state: TableState::default(),
+            resume_from: None,
             remote: None,
             termux: remote::in_termux(),
             notified: None,
@@ -725,6 +881,7 @@ impl App {
             self.tick_radio();
             self.sync_cover();
             self.sync_waveform();
+            self.poll_tag_save();
             self.sync_notification();
             #[cfg(target_os = "linux")]
             self.sync_mpris();
@@ -943,6 +1100,7 @@ impl App {
         match &self.play_from {
             PlayFrom::Playlist => &self.playlist,
             PlayFrom::Library(q) => q,
+            PlayFrom::Queue => &self.play_queue,
         }
     }
 
@@ -950,6 +1108,7 @@ impl App {
         match &mut self.play_from {
             PlayFrom::Playlist => &mut self.playlist,
             PlayFrom::Library(q) => q,
+            PlayFrom::Queue => &mut self.play_queue,
         }
     }
 
@@ -960,7 +1119,7 @@ impl App {
             PlayFrom::Library(q) => {
                 q.current == Some(q.len().saturating_sub(1)) && !self.playlist.is_empty()
             }
-            PlayFrom::Playlist => false,
+            PlayFrom::Playlist | PlayFrom::Queue => false,
         }
     }
 
@@ -979,6 +1138,7 @@ impl App {
         let entry = match &self.play_from {
             PlayFrom::Playlist => self.playlist.current_entry(),
             PlayFrom::Library(q) => q.current_entry(),
+            PlayFrom::Queue => self.play_queue.current_entry(),
         };
         let Some(entry) = entry else {
             return false;
@@ -1011,6 +1171,23 @@ impl App {
             return self.step_station(forward);
         }
         let start = self.playing;
+        // Queued tracks go first. Back stays with the queued track
+        // (from its start): the queue has nothing behind it.
+        if matches!(self.play_from, PlayFrom::Queue) {
+            if !forward {
+                self.load_current(start);
+                return;
+            }
+            // Done with this one: it leaves the queue.
+            if !self.play_queue.is_empty() {
+                self.play_queue.entries.remove(0);
+            }
+            return self.play_queued_first(start);
+        }
+        if forward && !self.play_queue.is_empty() {
+            self.resume_from = Some(std::mem::replace(&mut self.play_from, PlayFrom::Queue));
+            return self.play_queued_first(start);
+        }
         if forward && self.library_done() {
             // Done with what was played from the library: back to the
             // playlist, at the track it was on.
@@ -1036,8 +1213,45 @@ impl App {
         }
     }
 
+    /// Play the queue's first track; files that can't be played are
+    /// dropped. With the queue empty, go back to where playback was.
+    fn play_queued_first(&mut self, start: bool) {
+        while !self.play_queue.is_empty() {
+            self.play_queue.current = Some(0);
+            if self.load_current(start) {
+                return;
+            }
+            self.play_queue.entries.remove(0);
+        }
+        self.play_queue.current = None;
+        self.leave_queue(start);
+    }
+
+    /// The queue ran out: back to the playlist (or the library), on the
+    /// track after the one the queue interrupted.
+    fn leave_queue(&mut self, start: bool) {
+        self.play_from = self.resume_from.take().unwrap_or(PlayFrom::Playlist);
+        let q = self.queue();
+        let last = q.current == Some(q.len().saturating_sub(1));
+        if q.is_empty() || (last && self.repeat == Repeat::Off && !self.library_done()) {
+            // Nothing after it: the end, like the end of the playlist.
+            self.stop();
+            return;
+        }
+        // `step` takes "keep playing" from `playing`.
+        self.playing = start;
+        self.step(true);
+    }
+
     /// The loaded track played to the end. What's next depends on repeat.
     fn track_ended(&mut self) {
+        // Something queued (or a queued track just ended): the queue
+        // decides, whatever repeat says about the playlist.
+        if self.repeat != Repeat::Single
+            && (matches!(self.play_from, PlayFrom::Queue) || !self.play_queue.is_empty())
+        {
+            return self.step(true);
+        }
         let q = self.queue();
         let last = q.current == Some(q.len().saturating_sub(1));
         match self.repeat {
@@ -1231,7 +1445,13 @@ impl App {
     /// the artist, or everything matching the search).
     fn add_to_playlist(&mut self, pane: usize) {
         let b = &self.browser;
-        let picked: &[usize] = if pane == 2 {
+        let from_visual: Vec<usize>;
+        let picked: &[usize] = if pane == 2
+            && let Some(v) = &self.visual
+        {
+            from_visual = v.rows(b.sel[2]).into_iter().filter_map(|r| b.tracks.get(r).copied()).collect();
+            &from_visual
+        } else if pane == 2 {
             match b.tracks.get(b.sel[2]) {
                 Some(i) => std::slice::from_ref(i),
                 None => &[],
@@ -1257,7 +1477,9 @@ impl App {
         };
         // Step to the next track, so pressing p repeatedly adds a run of
         // songs. Also when it was already there, so you never get stuck.
-        if pane == 2 {
+        // A VISUAL selection is done with once it's added.
+        if self.visual.take().is_some() {
+        } else if pane == 2 {
             self.browser.move_selection(&self.lib, 2, 1);
         }
     }
@@ -1499,6 +1721,17 @@ impl App {
             let field = if ed.on_url { &mut ed.url } else { &mut ed.name };
             field.insert(text.trim());
         }
+        if let Some(ed) = &mut self.tag_edit
+            && ed.ask.is_none()
+            && ed.saving.is_none()
+        {
+            ed.insert(text.trim());
+        }
+        if let Some(d) = &mut self.name_dialog
+            && d.replace.is_none()
+        {
+            d.field.insert(text.trim());
+        }
     }
 
     /// Enter on the URL: check it, then add or update the station.
@@ -1583,6 +1816,7 @@ impl App {
                 Ok(ScanEvent::Done { report, tracks }) => {
                     self.lib = Library::new(tracks);
                     self.browser.reload(&self.lib);
+                    self.visual = None;
                     self.status = report_line(&report, self.lib.len());
                     self.finish_scan();
                     return;
@@ -1699,8 +1933,8 @@ impl App {
             Focus::Library(pane) => self.browser.move_selection(&self.lib, pane, delta),
             Focus::Playlist => match self.playlist_tab {
                 0 => move_table(&mut self.playlist_state, self.playlist.len(), delta),
-                1 => move_table(&mut self.saved_state, SAVED.len(), delta),
-                _ => {} // queue: nothing selectable yet
+                1 => move_table(&mut self.saved_state, self.saved.len(), delta),
+                _ => move_table(&mut self.queue_state, self.play_queue.len(), delta),
             },
             Focus::Player => {}
         }
@@ -1722,8 +1956,13 @@ impl App {
         seq.push(c);
         match seq.as_str() {
             // Space leader: sort albums by title / year.
-            " s" | " p" => self.pending = Some(seq),
+            " s" | " p" | " t" | " q" => self.pending = Some(seq),
+            " qc" => self.clear_queue(),
+            " ti" => self.open_tags(),
+            " tb" => self.bulk_tags(),
             " pc" => self.clear_playlist(),
+            " ps" => self.save_playlist(),
+            " pa" => self.open_save_as(),
             " st" => self.browser.set_album_sort(&self.lib, AlbumSort::Title),
             " sy" => self.browser.set_album_sort(&self.lib, AlbumSort::Year),
             "gg" => self.scroll(isize::MIN / 2),
@@ -2055,6 +2294,12 @@ impl App {
                 Some(e) => e.path.clone(),
                 None => return,
             },
+            PlayFrom::Queue => {
+                self.focus = Focus::Playlist;
+                self.playlist_tab = 2;
+                self.queue_state.select(Some(0));
+                return;
+            }
         };
         let Some(item) = self.lib.items.iter().position(|it| it.track.path == path) else {
             self.status = "The current track isn't in the library any more".into();
@@ -2080,6 +2325,16 @@ impl App {
             self.status = "The playlist is already empty".into();
             return;
         }
+        self.detach_playing();
+        self.playlist = Playlist::default();
+        self.playlist_state.select(None);
+        *self.playlist_state.offset_mut() = 0;
+        self.status = format!("Cleared the playlist ({n} tracks)");
+    }
+
+    /// Before the playlist is replaced: a track playing from it keeps
+    /// going on its own, and playback stops when it ends.
+    fn detach_playing(&mut self) {
         if let PlayFrom::Playlist = self.play_from
             && let Some(e) = self.playlist.current_entry()
             && Some(&e.path) == self.loaded.as_ref()
@@ -2089,10 +2344,6 @@ impl App {
             q.current = Some(0);
             self.play_from = PlayFrom::Library(q);
         }
-        self.playlist = Playlist::default();
-        self.playlist_state.select(None);
-        *self.playlist_state.offset_mut() = 0;
-        self.status = format!("Cleared the playlist ({n} tracks)");
     }
 
     fn start_search(&mut self) {
@@ -2111,13 +2362,760 @@ impl App {
         }
     }
 
+    // ───────────────────────────── play queue ─────────────────────────────
+
+    /// Playing a queued track right now (it's the queue's first one).
+    fn queue_playing(&self) -> bool {
+        matches!(self.play_from, PlayFrom::Queue)
+    }
+
+    /// `e`: add what's selected to the end of the queue. Like `p`, but it
+    /// plays next, before the playlist goes on, and leaves once played.
+    fn enqueue(&mut self) {
+        let b = &self.browser;
+        let lib = &self.lib;
+        let from_lib = |rows: Vec<usize>| -> Vec<Entry> {
+            rows.into_iter().map(|i| Entry::from_item(&lib.items[i])).collect()
+        };
+        let mut step_down = false;
+        let entries = match self.focus {
+            Focus::Library(_) if self.main_tab != 0 => return,
+            Focus::Library(2) => match &self.visual {
+                Some(v) => from_lib(v.rows(b.sel[2]).into_iter().filter_map(|r| b.tracks.get(r).copied()).collect()),
+                None => {
+                    step_down = true;
+                    from_lib(b.tracks.get(b.sel[2]).copied().into_iter().collect())
+                }
+            },
+            Focus::Library(_) => from_lib(b.tracks.clone()),
+            Focus::Playlist if self.playlist_tab == 0 => {
+                step_down = true;
+                self.playlist_state
+                    .selected()
+                    .and_then(|i| self.playlist.entries.get(i))
+                    .cloned()
+                    .into_iter()
+                    .collect()
+            }
+            Focus::Playlist if self.playlist_tab == 1 => {
+                let Some(path) = self.selected_saved().map(|s| s.path.clone()) else { return };
+                match self.read_saved(&path) {
+                    Ok((entries, _)) => entries,
+                    Err(e) => {
+                        self.status = format!("Couldn't read the playlist: {e}");
+                        return;
+                    }
+                }
+            }
+            _ => {
+                self.status = "Nothing to queue here".into();
+                return;
+            }
+        };
+        let total = entries.len();
+        let first = entries.first().map(|e| e.title.clone());
+        // `add` makes the first track "current"; in the queue only the
+        // track playing from it is.
+        let current = self.play_queue.current;
+        let n = self.play_queue.add(entries);
+        self.play_queue.current = current;
+        if self.queue_state.selected().is_none() && !self.play_queue.is_empty() {
+            self.queue_state.select(Some(0));
+        }
+        self.status = match (total, n, first) {
+            (0, _, _) => "Nothing to queue".into(),
+            (1, 1, Some(t)) => format!("Queued “{t}” · {} in the queue", self.play_queue.len()),
+            (1, _, Some(t)) => format!("“{t}” is already in the queue"),
+            (_, 0, _) => "All of them are already in the queue".into(),
+            (t, n, _) if n < t => format!("Queued {n} tracks ({} already there)", t - n),
+            (_, n, _) => format!("Queued {n} tracks · {} in the queue", self.play_queue.len()),
+        };
+        self.visual = None;
+        if step_down {
+            match self.focus {
+                Focus::Library(2) => self.browser.move_selection(&self.lib, 2, 1),
+                _ => move_table(&mut self.playlist_state, self.playlist.len(), 1),
+            }
+        }
+    }
+
+    /// Enter on the Queue tab: play that one now. The queued track that
+    /// was playing counts as played (it leaves); the rest keep their order.
+    fn play_queued(&mut self, i: usize) {
+        if i >= self.play_queue.len() {
+            return;
+        }
+        if self.queue_playing() {
+            if i == 0 {
+                return self.toggle_play();
+            }
+            self.play_queue.entries.remove(0);
+            let e = self.play_queue.entries.remove(i - 1);
+            self.play_queue.entries.insert(0, e);
+        } else {
+            let e = self.play_queue.entries.remove(i);
+            self.play_queue.entries.insert(0, e);
+            self.resume_from = Some(std::mem::replace(&mut self.play_from, PlayFrom::Queue));
+        }
+        self.queue_state.select(Some(0));
+        self.play_queued_first(true);
+    }
+
+    /// `d` on the Queue tab. Taking out the track that's playing skips it.
+    fn remove_queued(&mut self, i: usize) {
+        let Some(title) = self.play_queue.entries.get(i).map(|e| e.title.clone()) else { return };
+        if i == 0 && self.queue_playing() {
+            self.step(true);
+        } else {
+            self.play_queue.entries.remove(i);
+        }
+        let n = self.play_queue.len();
+        self.queue_state.select((n > 0).then(|| i.min(n - 1)));
+        self.status = format!("Took “{title}” out of the queue");
+    }
+
+    /// `J` / `K` on the Queue tab. The track playing stays first.
+    fn move_queued(&mut self, delta: isize) {
+        let Some(i) = self.queue_state.selected() else { return };
+        let top = self.queue_playing() as usize;
+        let j = i as isize + delta;
+        if i < top || j < top as isize || j as usize >= self.play_queue.len() {
+            return;
+        }
+        self.play_queue.entries.swap(i, j as usize);
+        self.queue_state.select(Some(j as usize));
+    }
+
+    /// `␣ q c` / Clear: empty the queue. A queued track that's playing
+    /// finishes first.
+    fn clear_queue(&mut self) {
+        let keep = self.queue_playing() as usize;
+        let n = self.play_queue.len().saturating_sub(keep);
+        if n == 0 {
+            self.status = "The queue is already empty".into();
+            return;
+        }
+        self.play_queue.entries.truncate(keep);
+        self.queue_state.select((keep > 0).then_some(0));
+        self.status = format!("Cleared the queue ({n} track{})", if n == 1 { "" } else { "s" });
+    }
+
+    // ───────────────────────────── saved playlists ─────────────────────────────
+
+    /// Changed since it was loaded or saved. An Untitled playlist counts
+    /// as changed as soon as it has tracks.
+    fn playlist_dirty(&self) -> bool {
+        match self.playlist_name {
+            None => !self.playlist.is_empty(),
+            Some(_) => !self.playlist.entries.iter().map(|e| &e.path).eq(self.playlist_saved.iter()),
+        }
+    }
+
+    /// Read the playlists folder again, keeping the selection on `select`
+    /// (a name) if given, else near where it was.
+    fn refresh_saved(&mut self, select: Option<&str>) {
+        self.saved = saved::list(&self.playlists_dir);
+        let n = self.saved.len();
+        let at = select
+            .and_then(|name| self.saved.iter().position(|s| s.name == name))
+            .or(self.saved_state.selected().map(|i| i.min(n.saturating_sub(1))));
+        self.saved_state.select(if n == 0 { None } else { at.or(Some(0)) });
+    }
+
+    fn selected_saved(&self) -> Option<&saved::SavedList> {
+        self.saved_state.selected().and_then(|i| self.saved.get(i))
+    }
+
+    /// Ctrl+s / `␣ p s` / Save: write over the playlist it came from. An
+    /// Untitled one asks for a name instead.
+    fn save_playlist(&mut self) {
+        match self.playlist_name.clone() {
+            None => self.open_save_as(),
+            Some(_) if !self.playlist_dirty() => self.status = "No changes to save".into(),
+            Some(name) => {
+                self.write_playlist(&name);
+            }
+        }
+    }
+
+    /// `␣ p a` / Save as: ask for a name.
+    fn open_save_as(&mut self) {
+        if self.playlist.is_empty() {
+            self.status = "The playlist is empty: add some tracks first".into();
+            return;
+        }
+        self.name_dialog = Some(NameDialog {
+            field: Field::new(self.playlist_name.as_deref().unwrap_or("")),
+            rename: None,
+            replace: None,
+            error: None,
+        });
+    }
+
+    /// `R` / Rename on the Manage tab.
+    fn open_rename(&mut self) {
+        let Some(name) = self.selected_saved().map(|s| s.name.clone()) else { return };
+        self.name_dialog = Some(NameDialog {
+            field: Field::new(&name),
+            rename: Some(name),
+            replace: None,
+            error: None,
+        });
+    }
+
+    /// Save the playlist as `name`; it becomes the one it's "from".
+    fn write_playlist(&mut self, name: &str) -> bool {
+        match saved::write(&self.playlists_dir, name, &self.playlist.entries) {
+            Ok(_) => {
+                self.playlist_name = Some(name.to_string());
+                self.playlist_saved = self.playlist.entries.iter().map(|e| e.path.clone()).collect();
+                self.refresh_saved(Some(name));
+                let n = self.playlist.len();
+                self.status = format!("Saved “{name}” · {n} track{}", if n == 1 { "" } else { "s" });
+                true
+            }
+            Err(e) => {
+                self.status = format!("Couldn't save “{name}”: {e}");
+                false
+            }
+        }
+    }
+
+    /// Keys while the name dialog is open.
+    fn on_name_key(&mut self, key: KeyEvent) {
+        let Some(d) = &mut self.name_dialog else { return };
+        if d.replace.is_some() {
+            match key.code {
+                KeyCode::Char('y' | 'Y') | KeyCode::Enter => self.submit_name(true),
+                KeyCode::Char('n' | 'N') | KeyCode::Esc => d.replace = None,
+                _ => {}
+            }
+            return;
+        }
+        d.error = None;
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let field = &mut d.field;
+        let len = field.text.chars().count();
+        match key.code {
+            KeyCode::Esc => self.name_dialog = None,
+            KeyCode::Enter => self.submit_name(false),
+            KeyCode::Char('u') if ctrl => *field = Field::default(),
+            KeyCode::Char('a') if ctrl => field.cursor = 0,
+            KeyCode::Char('e') if ctrl => field.cursor = len,
+            KeyCode::Char(c) if !ctrl => field.insert(c.encode_utf8(&mut [0; 4])),
+            KeyCode::Backspace => field.backspace(),
+            KeyCode::Delete => field.delete(),
+            KeyCode::Left => field.cursor = field.cursor.saturating_sub(1),
+            KeyCode::Right => field.cursor = (field.cursor + 1).min(len),
+            KeyCode::Home => field.cursor = 0,
+            KeyCode::End => field.cursor = len,
+            _ => {}
+        }
+    }
+
+    /// Enter in the name dialog. `replace`: the user said yes to writing
+    /// over a playlist with that name.
+    fn submit_name(&mut self, replace: bool) {
+        let Some(d) = &mut self.name_dialog else { return };
+        let name = match saved::clean_name(&d.field.text) {
+            Ok(n) => n,
+            Err(e) => {
+                d.error = Some(e);
+                return;
+            }
+        };
+        // Names are compared ignoring case, so "Mix" and "mix" don't end
+        // up as two files that look the same.
+        let taken = self
+            .saved
+            .iter()
+            .find(|s| s.name.to_lowercase() == name.to_lowercase())
+            .map(|s| (s.name.clone(), s.path.clone()));
+        match d.rename.clone() {
+            Some(old) => {
+                if name == old {
+                    self.name_dialog = None;
+                    return;
+                }
+                if let Some((other, _)) = taken.as_ref().filter(|(n, _)| *n != old) {
+                    d.error = Some(format!("There's already a playlist called “{other}”"));
+                    return;
+                }
+                let from = saved::file_for(&self.playlists_dir, &old);
+                let to = saved::file_for(&self.playlists_dir, &name);
+                if let Err(e) = std::fs::rename(&from, &to) {
+                    d.error = Some(format!("Couldn't rename it: {e}"));
+                    return;
+                }
+                self.name_dialog = None;
+                if self.playlist_name.as_deref() == Some(old.as_str()) {
+                    self.playlist_name = Some(name.clone());
+                }
+                self.refresh_saved(Some(&name));
+                self.status = format!("Renamed “{old}” to “{name}”");
+            }
+            None => {
+                let same = self.playlist_name.as_deref() == taken.as_ref().map(|(n, _)| n.as_str());
+                if let Some((other, _)) = &taken
+                    && !replace
+                    && !same
+                {
+                    d.replace = Some(other.clone());
+                    return;
+                }
+                if self.write_playlist(&name) {
+                    // Replaced one spelled differently: drop the old file.
+                    if let Some((other, path)) = taken
+                        && other != name
+                    {
+                        let _ = std::fs::remove_file(path);
+                        self.refresh_saved(Some(&name));
+                    }
+                    self.name_dialog = None;
+                }
+            }
+        }
+    }
+
+    /// A saved playlist's tracks, and how many of their files are missing.
+    fn read_saved(&self, path: &std::path::Path) -> std::io::Result<(Vec<Entry>, usize)> {
+        let items = saved::read(path)?;
+        let missing = items.iter().filter(|i| !i.path.exists()).count();
+        let by_path: HashMap<&PathBuf, &library::Item> =
+            self.lib.items.iter().map(|it| (&it.track.path, it)).collect();
+        let entries = items
+            .into_iter()
+            .map(|item| match by_path.get(&item.path) {
+                Some(it) => Entry::from_item(it),
+                None => {
+                    // Not in the library: what the file says about it.
+                    let (artist, title) = match &item.label {
+                        Some(l) => saved::split_label(l),
+                        None => (String::new(), file_name(&item.path)),
+                    };
+                    Entry {
+                        title,
+                        artist,
+                        album: String::new(),
+                        duration_ms: item.secs.unwrap_or(0) as u32 * 1000,
+                        bitrate: None,
+                        sample_rate: None,
+                        path: item.path,
+                    }
+                }
+            })
+            .collect();
+        Ok((entries, missing))
+    }
+
+    /// Enter / Load (replace the playlist) or `a` / Append on the Manage tab.
+    fn load_saved(&mut self, append: bool, confirmed: bool) {
+        let Some(list) = self.selected_saved() else { return };
+        let (name, path) = (list.name.clone(), list.path.clone());
+        if !append && !confirmed && self.playlist_dirty() && !self.playlist.is_empty() {
+            self.confirm = Some(Confirm::Load(name));
+            return;
+        }
+        let (entries, missing) = match self.read_saved(&path) {
+            Ok(r) => r,
+            Err(e) => {
+                self.status = format!("Couldn't read “{name}”: {e}");
+                return;
+            }
+        };
+        let missing_note = match missing {
+            0 => String::new(),
+            n => format!(" · {n} missing"),
+        };
+        if append {
+            let n = self.playlist.add(entries);
+            self.status = format!("Added {n} tracks from “{name}”{missing_note}");
+            if self.playlist_state.selected().is_none() {
+                self.playlist_state.select(self.playlist.current);
+            }
+            return;
+        }
+        self.detach_playing();
+        self.playlist = Playlist::default();
+        self.playlist.add(entries);
+        self.playlist_name = Some(name.clone());
+        self.playlist_saved = self.playlist.entries.iter().map(|e| e.path.clone()).collect();
+        self.playlist_state.select((!self.playlist.is_empty()).then_some(0));
+        *self.playlist_state.offset_mut() = 0;
+        self.go_to_tab(0);
+        let n = self.playlist.len();
+        self.status = format!("Loaded “{name}” · {n} track{}{missing_note}", if n == 1 { "" } else { "s" });
+    }
+
+    /// `d` / Delete on the Manage tab: ask first.
+    fn ask_delete_saved(&mut self) {
+        if let Some(name) = self.selected_saved().map(|s| s.name.clone()) {
+            self.confirm = Some(Confirm::Delete(name));
+        }
+    }
+
+    fn on_confirm_key(&mut self, code: KeyCode) {
+        let Some(c) = self.confirm.take() else { return };
+        let yes = matches!(code, KeyCode::Char('y' | 'Y') | KeyCode::Enter);
+        let no = matches!(code, KeyCode::Char('n' | 'N' | 'q') | KeyCode::Esc);
+        if !yes {
+            if !no {
+                self.confirm = Some(c); // some other key: keep asking
+            }
+            return;
+        }
+        match c {
+            Confirm::Load(_) => self.load_saved(false, true),
+            Confirm::Delete(name) => {
+                match std::fs::remove_file(saved::file_for(&self.playlists_dir, &name)) {
+                    Ok(()) => {
+                        // The playlist itself stays; it's Untitled now.
+                        if self.playlist_name.as_deref() == Some(name.as_str()) {
+                            self.playlist_name = None;
+                        }
+                        self.status = format!("Deleted “{name}”");
+                    }
+                    Err(e) => self.status = format!("Couldn't delete “{name}”: {e}"),
+                }
+                self.refresh_saved(None);
+            }
+        }
+    }
+
+    fn press(&mut self, b: PlButton) {
+        match b {
+            PlButton::Save => self.save_playlist(),
+            PlButton::SaveAs => self.open_save_as(),
+            PlButton::Load => self.load_saved(false, false),
+            PlButton::Append => self.load_saved(true, false),
+            PlButton::Rename => self.open_rename(),
+            PlButton::Delete => self.ask_delete_saved(),
+            PlButton::ClearQueue => self.clear_queue(),
+        }
+    }
+
+    // ───────────────────────────── tag editor ─────────────────────────────
+
+    /// The files `i` edits, depending on where you are: the track, the
+    /// VISUAL selection, or everything an artist or album holds.
+    fn tag_targets(&self) -> Vec<PathBuf> {
+        let b = &self.browser;
+        let path = |i: &usize| self.lib.items[*i].track.path.clone();
+        match self.focus {
+            Focus::Library(_) if self.main_tab != 0 => Vec::new(),
+            Focus::Library(2) => match &self.visual {
+                Some(v) => v
+                    .rows(b.sel[2])
+                    .into_iter()
+                    .filter_map(|r| b.tracks.get(r))
+                    .map(path)
+                    .collect(),
+                None => b.tracks.get(b.sel[2]).map(path).into_iter().collect(),
+            },
+            Focus::Library(_) => b.tracks.iter().map(path).collect(),
+            Focus::Playlist if self.playlist_tab == 0 => self
+                .playlist_state
+                .selected()
+                .and_then(|i| self.playlist.entries.get(i))
+                .map(|e| e.path.clone())
+                .into_iter()
+                .collect(),
+            Focus::Player if self.radio_resume.is_none() => {
+                self.queue().current_entry().map(|e| e.path.clone()).into_iter().collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// `i`: open the tag editor on what's selected.
+    fn open_tags(&mut self) {
+        let paths = self.tag_targets();
+        if paths.is_empty() {
+            self.status = "Nothing to edit here".into();
+            return;
+        }
+        let mut ed = TagEditor::open(&paths);
+        if ed.files.is_empty() {
+            let (path, why) = &ed.unreadable[0];
+            self.status = format!("Can't read the tags of {}: {why}", file_name(path));
+            return;
+        }
+        if !ed.bulk() {
+            let path = &ed.files[0].path;
+            ed.plays = self
+                .lib
+                .items
+                .iter()
+                .find(|it| &it.track.path == path)
+                .map(|it| (it.track.play_count, it.track.last_played));
+        }
+        self.tag_edit = Some(ed);
+    }
+
+    /// `␣ t b`: edit the selection. In the Tracks pane without one, start
+    /// selecting first (VISUAL); in the Artist or Album pane, it's all of it.
+    fn bulk_tags(&mut self) {
+        if self.visual.is_none() && self.focus == Focus::Library(2) && self.main_tab == 0 {
+            self.start_visual(false);
+        } else {
+            self.open_tags();
+        }
+    }
+
+    /// `v` (a range from here) or `V` (every track) in the Tracks pane.
+    fn start_visual(&mut self, all: bool) {
+        if self.main_tab != 0 || self.focus != Focus::Library(2) || self.browser.tracks.is_empty() {
+            return;
+        }
+        self.visual = Some(if all {
+            Visual {
+                anchor: None,
+                picked: (0..self.browser.tracks.len()).collect(),
+            }
+        } else {
+            Visual {
+                anchor: Some(self.browser.sel[2]),
+                picked: BTreeSet::new(),
+            }
+        });
+    }
+
+    /// Keys in VISUAL mode. Returns false for the ones it leaves to the
+    /// normal handling (moving, playback...).
+    fn on_visual_key(&mut self, code: KeyCode) -> bool {
+        let cursor = self.browser.sel[2];
+        let Some(v) = &mut self.visual else { return false };
+        match code {
+            KeyCode::Esc => self.visual = None,
+            // End the range (keeping it), or start a new one here.
+            KeyCode::Char('v') => match v.anchor {
+                Some(_) => v.commit(cursor),
+                None => v.anchor = Some(cursor),
+            },
+            // With a range open, Space ends it; otherwise it picks or
+            // unpicks this track and moves on, so a run of Spaces picks
+            // a run of tracks.
+            KeyCode::Char(' ') if v.anchor.is_some() => v.commit(cursor),
+            KeyCode::Char(' ') => {
+                if !v.picked.remove(&cursor) {
+                    v.picked.insert(cursor);
+                }
+                self.browser.move_selection(&self.lib, 2, 1);
+            }
+            KeyCode::Char('V') => {
+                v.anchor = None;
+                v.picked = (0..self.browser.tracks.len()).collect();
+            }
+            KeyCode::Char('i') | KeyCode::Enter => self.open_tags(),
+            KeyCode::Char('p') => self.add_to_playlist(2),
+            KeyCode::Char('e') => self.enqueue(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Keys while the tag editor is open.
+    fn on_tag_edit_key(&mut self, key: KeyEvent) {
+        use tag_edit::{Ask, CursorMove};
+        let Some(ed) = &mut self.tag_edit else { return };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if ed.saving.is_some() {
+            return;
+        }
+        if !ed.failed.is_empty() {
+            if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+                self.tag_edit = None;
+            }
+            return;
+        }
+        ed.error = None;
+        if let Some(ask) = &ed.ask {
+            match key.code {
+                KeyCode::Char('y' | 'Y') | KeyCode::Enter => match ask {
+                    Ask::Save => {
+                        ed.ask = None;
+                        ed.start_save();
+                    }
+                    Ask::Discard => self.tag_edit = None,
+                },
+                KeyCode::Char('n' | 'N') | KeyCode::Esc => ed.ask = None,
+                _ => {}
+            }
+            return;
+        }
+        match key.code {
+            KeyCode::Esc if ed.dirty() => ed.ask = Some(Ask::Discard),
+            KeyCode::Esc => self.tag_edit = None,
+            KeyCode::Char('s') if ctrl => self.save_tags(),
+            KeyCode::Enter if ed.focus == ed.last_row() => self.save_tags(),
+            KeyCode::Enter | KeyCode::Tab | KeyCode::Down => ed.move_focus(1),
+            KeyCode::BackTab | KeyCode::Up => ed.move_focus(-1),
+            KeyCode::Char('u') if ctrl => ed.clear(),
+            KeyCode::Char('r') if ctrl => ed.revert(),
+            KeyCode::Char('a') if ctrl => ed.cursor(CursorMove::Home),
+            KeyCode::Char('e') if ctrl => ed.cursor(CursorMove::End),
+            KeyCode::Char(c) if !ctrl => ed.insert(c.encode_utf8(&mut [0; 4])),
+            KeyCode::Backspace => ed.backspace(),
+            KeyCode::Delete => ed.delete(),
+            KeyCode::Left => ed.cursor(CursorMove::Left),
+            KeyCode::Right => ed.cursor(CursorMove::Right),
+            KeyCode::Home => ed.cursor(CursorMove::Home),
+            KeyCode::End => ed.cursor(CursorMove::End),
+            _ => {}
+        }
+    }
+
+    /// Ctrl+s: one track is saved straight away; several are confirmed first.
+    fn save_tags(&mut self) {
+        let Some(ed) = &mut self.tag_edit else { return };
+        if !ed.dirty() {
+            ed.error = Some("Nothing changed yet".into());
+        } else if !ed.bulk() {
+            ed.start_save();
+        } else if ed.plan().is_empty() {
+            ed.error = Some("Nothing to change: the files already have these values".into());
+        } else {
+            ed.ask = Some(tag_edit::Ask::Save);
+        }
+    }
+
+    /// A save finished: refresh everything that shows those tags. Files
+    /// that failed stay listed in the dialog.
+    fn poll_tag_save(&mut self) {
+        let Some(results) = self.tag_edit.as_mut().and_then(TagEditor::poll) else {
+            return;
+        };
+        let mut ok = Vec::new();
+        let mut failed = Vec::new();
+        for (path, r) in results {
+            match r {
+                Ok(()) => ok.push(path),
+                Err(e) => failed.push((path, e)),
+            }
+        }
+        self.apply_saved_tags(&ok);
+        let n = ok.len();
+        let s = if n == 1 { "" } else { "s" };
+        if failed.is_empty() {
+            self.tag_edit = None;
+            self.status = format!("Saved the tags of {n} file{s}");
+        } else {
+            self.status = format!("Saved {n} file{s}, {} failed", failed.len());
+            if let Some(ed) = &mut self.tag_edit {
+                ed.failed = failed;
+            }
+        }
+    }
+
+    /// Re-read the files just written, and update the database, the
+    /// library, the playlist and the player with what they say now.
+    fn apply_saved_tags(&mut self, paths: &[PathBuf]) {
+        if paths.is_empty() {
+            return;
+        }
+        let changed: HashSet<&PathBuf> = paths.iter().collect();
+        let now = library::scan::unix_now();
+        let mut upserts = Vec::new();
+        let tracks: Vec<_> = self
+            .lib
+            .items
+            .iter()
+            .map(|it| {
+                let old = &it.track;
+                if !changed.contains(&old.path) {
+                    return old.clone();
+                }
+                match library::scan::read_path(&old.path, now) {
+                    Some(mut t) => {
+                        // Ours, not the file's.
+                        t.date_added = old.date_added;
+                        t.play_count = old.play_count;
+                        t.last_played = old.last_played;
+                        upserts.push(t.clone());
+                        t
+                    }
+                    None => old.clone(),
+                }
+            })
+            .collect();
+        // New mtime and size too, so the next scan doesn't read them again.
+        if let Some(db) = &mut self.db
+            && let Err(e) = library::db::apply_changes(db, &upserts, &[])
+        {
+            self.status = format!("Couldn't update the library database: {e}");
+        }
+
+        // Swap in the new library, keeping the cursor on the same track
+        // even if its album or artist changed.
+        let selected = self
+            .browser
+            .tracks
+            .get(self.browser.sel[2])
+            .map(|&i| self.lib.items[i].track.path.clone());
+        self.lib = Library::new(tracks);
+        self.browser.reload(&self.lib);
+        self.visual = None;
+        if let Some(path) = selected
+            && let Some(i) = self.lib.items.iter().position(|it| it.track.path == path)
+            && self.browser.tracks.get(self.browser.sel[2]) != Some(&i)
+        {
+            self.browser.reveal(&self.lib, i);
+        }
+
+        // The playlist keeps its own copy of titles and artists.
+        let by_path: HashMap<&PathBuf, &library::Item> = self
+            .lib
+            .items
+            .iter()
+            .filter(|it| changed.contains(&it.track.path))
+            .map(|it| (&it.track.path, it))
+            .collect();
+        let refresh = |e: &mut Entry| {
+            if let Some(it) = by_path.get(&e.path) {
+                *e = Entry::from_item(it);
+            }
+        };
+        self.playlist.entries.iter_mut().for_each(refresh);
+        if let PlayFrom::Library(q) = &mut self.play_from {
+            q.entries.iter_mut().for_each(refresh);
+        }
+        // Resend the title to the desktop and the notification.
+        self.notified = None;
+        #[cfg(target_os = "linux")]
+        {
+            self.mpris_told = None;
+        }
+
+        // The file playing was rewritten under the decoder: reopen it
+        // where it was.
+        if let Some(path) = self.loaded.clone()
+            && changed.contains(&path)
+            && let Some(audio) = &self.audio
+            && audio.load(&path).is_ok()
+        {
+            let _ = audio.seek(self.position);
+            if self.playing {
+                audio.play();
+            }
+        }
+        // A scan that started before the save may bring back old tags.
+        if self.scan_rx.is_some() {
+            self.rescan_queued = true;
+        }
+    }
+
     // ───────────────────────────── mouse / touch ─────────────────────────────
     //
     // Termux turns a tap into a left click and a swipe into wheel steps, so
     // this is the touch support too.
 
     fn on_mouse(&mut self, m: MouseEvent) {
-        if self.confirm_quit || self.station_edit.is_some() || self.confirm_delete.is_some() {
+        if self.confirm_quit
+            || self.station_edit.is_some()
+            || self.confirm_delete.is_some()
+            || self.name_dialog.is_some()
+            || self.confirm.is_some()
+        {
             return;
         }
         if let Some(h) = &mut self.help {
@@ -2153,6 +3151,24 @@ impl App {
             }
             return;
         }
+        if self.tag_edit.is_some() {
+            let hit = self.hits.iter().rev().find(|(r, _)| r.contains(pos)).map(|&(_, h)| h);
+            match (m.kind, hit) {
+                (MouseEventKind::ScrollDown, _) => self.on_tag_edit_key(KeyCode::Down.into()),
+                (MouseEventKind::ScrollUp, _) => self.on_tag_edit_key(KeyCode::Up.into()),
+                (MouseEventKind::Down(MouseButton::Left), Some(Hit::TagRow(i))) => {
+                    if let Some(ed) = &mut self.tag_edit
+                        && ed.ask.is_none()
+                        && ed.saving.is_none()
+                        && ed.failed.is_empty()
+                    {
+                        ed.tap(i);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         let Some(&(rect, hit)) = self.hits.iter().rev().find(|(r, _)| r.contains(pos)) else {
             return;
         };
@@ -2180,6 +3196,10 @@ impl App {
             Hit::Tab(n) => self.go_to_tab(n),
             Hit::Search => self.start_search(),
             Hit::Rows { list, first } => self.tap_row(list, first + (pos.y - rect.y) as usize),
+            Hit::Button(b) => {
+                self.focus = Focus::Playlist;
+                self.press(b);
+            }
             Hit::Prev => self.step(false),
             Hit::PlayPause => self.toggle_play(),
             Hit::Stop => self.stop(),
@@ -2202,7 +3222,7 @@ impl App {
                 self.apply_volume();
             }
             // Only while a dialog is open; see `on_settings_tap`.
-            Hit::Dialog | Hit::SettingsTab(_) | Hit::SettingsRow(_) => {}
+            Hit::Dialog | Hit::SettingsTab(_) | Hit::SettingsRow(_) | Hit::TagRow(_) => {}
         }
     }
 
@@ -2222,9 +3242,25 @@ impl App {
                     self.playlist_state.select(Some(i));
                 }
             }
+            RowList::Queue => {
+                self.focus = Focus::Playlist;
+                if i >= self.play_queue.len() {
+                    return;
+                }
+                if self.queue_state.selected() == Some(i) {
+                    self.play_queued(i);
+                } else {
+                    self.queue_state.select(Some(i));
+                }
+            }
             RowList::Saved => {
                 self.focus = Focus::Playlist;
-                if i < SAVED.len() {
+                if i >= self.saved.len() {
+                    return;
+                }
+                if self.saved_state.selected() == Some(i) {
+                    self.load_saved(false, false);
+                } else {
                     self.saved_state.select(Some(i));
                 }
             }
@@ -2275,7 +3311,7 @@ impl App {
             }
             Hit::Seek => return self.seek_by(delta as f64 / WHEEL_ROWS as f64 * 5.0),
             Hit::Rows { list, .. } => match list {
-                RowList::Playlist | RowList::Saved => Focus::Playlist,
+                RowList::Playlist | RowList::Saved | RowList::Queue => Focus::Playlist,
                 RowList::Artists => Focus::Library(0),
                 RowList::Albums => Focus::Library(1),
                 RowList::Tracks => Focus::Library(2),
@@ -2293,6 +3329,7 @@ impl App {
             Focus::Library(_) => self.track_state.offset_mut(),
             Focus::Playlist if self.playlist_tab == 0 => self.playlist_state.offset_mut(),
             Focus::Playlist if self.playlist_tab == 1 => self.saved_state.offset_mut(),
+            Focus::Playlist => self.queue_state.offset_mut(),
             _ => return,
         };
         *offset = offset.saturating_add_signed(delta);
@@ -2323,6 +3360,15 @@ impl App {
         if self.settings_dialog.is_some() {
             return self.on_settings_key(key);
         }
+        if self.tag_edit.is_some() {
+            return self.on_tag_edit_key(key);
+        }
+        if self.name_dialog.is_some() {
+            return self.on_name_key(key);
+        }
+        if self.confirm.is_some() {
+            return self.on_confirm_key(key.code);
+        }
         if self.station_edit.is_some() {
             return self.on_station_edit_key(key);
         }
@@ -2342,13 +3388,36 @@ impl App {
                 KeyCode::Down => self.move_focus('j'),
                 KeyCode::Up => self.move_focus('k'),
                 KeyCode::Right => self.move_focus('l'),
+                KeyCode::Char('s') => self.save_playlist(),
                 _ => {}
             }
             return;
         }
+        if self.visual.is_some() && self.on_visual_key(key.code) {
+            return;
+        }
         // The Radio tab has keys of its own; elsewhere these do the usual.
         let in_radio = self.main_tab == 1 && matches!(self.focus, Focus::Library(_));
+        let in_manage = self.focus == Focus::Playlist && self.playlist_tab == 1;
+        let in_queue = self.focus == Focus::Playlist && self.playlist_tab == 2;
+        let queue_sel = self.queue_state.selected();
         match key.code {
+            KeyCode::Enter if in_queue => {
+                if let Some(i) = queue_sel {
+                    self.play_queued(i)
+                }
+            }
+            KeyCode::Char('d') | KeyCode::Delete if in_queue => {
+                if let Some(i) = queue_sel {
+                    self.remove_queued(i)
+                }
+            }
+            KeyCode::Char('J') if in_queue => self.move_queued(1),
+            KeyCode::Char('K') if in_queue => self.move_queued(-1),
+            KeyCode::Enter if in_manage => self.load_saved(false, false),
+            KeyCode::Char('a') if in_manage => self.load_saved(true, false),
+            KeyCode::Char('R') if in_manage => self.open_rename(),
+            KeyCode::Char('d') | KeyCode::Delete if in_manage => self.ask_delete_saved(),
             KeyCode::Enter if in_radio => self.enter_in_radio(),
             KeyCode::Char('a') if in_radio => self.open_station_edit(None),
             KeyCode::Char('e') if in_radio => {
@@ -2385,6 +3454,10 @@ impl App {
                     self.add_to_playlist(pane)
                 }
             }
+            KeyCode::Char('i') if !in_radio => self.open_tags(),
+            KeyCode::Char('e') => self.enqueue(),
+            KeyCode::Char('v') => self.start_visual(false),
+            KeyCode::Char('V') => self.start_visual(true),
             KeyCode::Char('g') => self.pending = Some("g".into()),
             KeyCode::Char(' ') => self.pending = Some(" ".into()),
             KeyCode::Char('d') | KeyCode::Delete
@@ -2455,6 +3528,10 @@ impl App {
             Focus::Playlist => self.last_was_playlist = true,
             Focus::Player => {}
         }
+        // VISUAL only lives in the Tracks pane, with the list as it was.
+        if self.focus != Focus::Library(2) || self.main_tab != 0 || self.searching {
+            self.visual = None;
+        }
         self.frame_width = area.width;
         self.screen = if area.width >= WIDE_MIN_WIDTH {
             Screen::Wide
@@ -2502,6 +3579,9 @@ impl App {
         let dialog_open = self.confirm_quit
             || self.help.is_some()
             || self.settings_dialog.is_some()
+            || self.tag_edit.is_some()
+            || self.name_dialog.is_some()
+            || self.confirm.is_some()
             || self.station_edit.is_some()
             || self.confirm_delete.is_some();
         if dialog_open {
@@ -2523,6 +3603,12 @@ impl App {
             if let Some(d) = &mut self.settings_dialog {
                 settings_dialog::draw(t, frame, area, d, &view, &mut self.hits);
             }
+        } else if let Some(ed) = &mut self.tag_edit {
+            tag_edit::draw(t, frame, area, ed, &mut self.hits);
+        } else if let Some(d) = &self.name_dialog {
+            draw_name_dialog(t, frame, area, d, self.playlist.len());
+        } else if let Some(c) = &self.confirm {
+            draw_confirm(t, frame, area, c, self.playlist_name.as_deref());
         } else if let Some(ed) = &self.station_edit {
             draw_station_edit(t, frame, area, ed);
         } else if let Some(st) = self.confirm_delete.and_then(|i| self.stations.list.get(i)) {
@@ -3067,13 +4153,10 @@ impl App {
                 let total = (self.playlist.total_ms() / 1000) as u32;
                 format!("{} trk · {} ", self.playlist.len(), hmmss(total))
             }
-            1 => format!("{} playlists ", SAVED.len()),
+            1 => format!("{} playlists ", self.saved.len()),
             _ => {
-                // Everything after the current track is still to come.
-                let start = self.playlist.current.map_or(0, |c| c + 1);
-                let next = self.playlist.entries.get(start..).unwrap_or_default();
-                let ms: u64 = next.iter().map(|e| e.duration_ms as u64).sum();
-                format!("{} up next · {} ", next.len(), hmmss((ms / 1000) as u32))
+                let total = (self.play_queue.total_ms() / 1000) as u32;
+                format!("{} queued · {} ", self.play_queue.len(), hmmss(total))
             }
         }
     }
@@ -3099,18 +4182,43 @@ impl App {
             (0..3).map(|n| Some(Hit::Tab(n))),
         );
         bar(frame, tab_bar, tab_line, None, Line::default());
-        bar(
-            frame,
-            status_bar,
-            Line::from(vec![
-                Span::raw(" "),
-                Span::from(" Save ").bg(t.surface).fg(t.fg),
-                Span::raw(" "),
-                Span::from(" Save as ").bg(t.surface).fg(t.fg),
-            ]),
-            Some(Line::from("Untitled*".fg(t.accent).bold())),
-            Line::from(self.playlist_count().fg(t.dim)),
-        );
+
+        // Bottom row: the tab's buttons, the playlist's name, a count.
+        let dirty = self.playlist_dirty();
+        let has_saved = self.selected_saved().is_some();
+        let chip = |label: &str, on: bool| {
+            let s = Span::from(format!(" {label} "));
+            if on { s.bg(t.surface).fg(t.fg) } else { s.fg(t.dim) }
+        };
+        let buttons: Vec<(PlButton, Span)> = match self.playlist_tab {
+            0 => vec![
+                (PlButton::Save, chip("Save", dirty)),
+                (PlButton::SaveAs, chip("Save as", !self.playlist.is_empty())),
+            ],
+            1 => vec![
+                (PlButton::Load, chip("Load", has_saved)),
+                (PlButton::Append, chip("Append", has_saved)),
+                (PlButton::Rename, chip("Rename", has_saved)),
+                (PlButton::Delete, chip("Delete", has_saved)),
+            ],
+            _ => vec![(PlButton::ClearQueue, chip("Clear", self.play_queue.len() > self.queue_playing() as usize))],
+        };
+        let mut spans = vec![Span::raw(" ")];
+        let mut button_hits = vec![None];
+        for (b, chip) in buttons {
+            spans.push(chip);
+            spans.push(Span::raw(" "));
+            button_hits.extend([Some(Hit::Button(b)), None]);
+        }
+        let left = Line::from(spans);
+        line_hits(&mut self.hits, status_bar, &left, button_hits);
+        let name = self.playlist_name.as_deref().unwrap_or("Untitled");
+        let center = match (self.playlist_tab, dirty) {
+            (1 | 2, _) => None,
+            (_, true) => Some(Line::from(format!("{name}*").fg(t.accent).bold())),
+            (_, false) => Some(Line::from(name.to_string().fg(t.muted))),
+        };
+        bar(frame, status_bar, left, center, Line::from(self.playlist_count().fg(t.dim)));
 
         match self.playlist_tab {
             0 if self.playlist.is_empty() => centered_message(
@@ -3169,24 +4277,36 @@ impl App {
                     },
                 ));
             }
+            1 if self.saved.is_empty() => centered_message(
+                t,
+                frame,
+                inner,
+                "No saved playlists yet. Ctrl+s on the playlist saves it.",
+            ),
             1 => {
-                let rows = SAVED.iter().enumerate().map(|(i, (n, c, d))| {
-                    Row::new(vec![
-                        Cell::from(*n),
-                        Cell::from(format!("{c} trk")),
-                        Cell::from(*d),
+                let current = self.playlist_name.as_deref();
+                let rows = self.saved.iter().enumerate().map(|(i, s)| {
+                    // The one the playlist came from.
+                    let here = Some(s.name.as_str()) == current;
+                    let row = Row::new(vec![
+                        Cell::from(if here { ICON_PLAY } else { " " }),
+                        Cell::from(s.name.clone()),
+                        Cell::from(format!("{} trk", s.tracks)).fg(t.muted),
+                        Cell::from(hmmss(s.secs as u32)).fg(t.dim),
                     ])
-                    .style(stripe(t, i))
+                    .style(stripe(t, i));
+                    if here { row.fg(t.playing).bold() } else { row }
                 });
                 let table = Table::new(
                     rows,
                     [
+                        Constraint::Length(1),
                         Constraint::Fill(1),
-                        Constraint::Length(8),
+                        Constraint::Length(9),
                         Constraint::Length(8),
                     ],
                 )
-                .header(Row::new(["Name", "Tracks", "Time"]).fg(t.dim))
+                .header(Row::new(["", "Name", "Tracks", "Time"]).fg(t.dim))
                 .row_highlight_style(selection(t, focused));
                 frame.render_stateful_widget(table, inner, &mut self.saved_state);
                 // Under the header row.
@@ -3202,26 +4322,52 @@ impl App {
                     },
                 ));
             }
+            _ if self.play_queue.is_empty() => centered_message(
+                t,
+                frame,
+                inner,
+                "Empty. Press e on a track, album or playlist to queue it.",
+            ),
             _ => {
-                // Queue: the last two played, then the next four up.
-                let entries = &self.playlist.entries;
-                let cur = self.playlist.current.unwrap_or(0);
-                let mut lines: Vec<Line> = entries[..cur]
-                    .iter()
-                    .rev()
-                    .take(2)
-                    .rev()
-                    .map(|e| Line::from(format!("  ✓ {}", e.title)).fg(t.dim))
-                    .collect();
-                lines.extend(
-                    entries
-                        .iter()
-                        .skip(cur + 1)
-                        .take(4)
-                        .enumerate()
-                        .map(|(i, e)| Line::from(format!("  {}. {}", i + 1, e.title))),
-                );
-                frame.render_widget(Paragraph::new(lines), inner);
+                // The first row is the track playing, while the queue plays.
+                let playing = self.queue_playing();
+                let n = self.play_queue.len();
+                let num_width = n.to_string().len();
+                let sel = self.queue_state.selected().map(|i| i.min(n - 1)).or(Some(0));
+                self.queue_state.select(sel);
+                let shown = visible_rows(self.queue_state.offset_mut(), sel, n, inner.height as usize);
+                let rows = self.play_queue.entries[shown.clone()].iter().zip(shown.clone()).map(|(e, i)| {
+                    let here = playing && i == 0;
+                    let row = Row::new(vec![
+                        Cell::from(if here { ICON_PLAY } else { " " }),
+                        Cell::from(format!("{:>num_width$}", i + 1)).fg(t.dim),
+                        Cell::from(e.title.as_str()),
+                        Cell::from(e.artist.as_str()).fg(t.muted),
+                        Cell::from(mmss(e.secs())).fg(t.dim),
+                    ])
+                    .style(stripe(t, i));
+                    if here { row.fg(t.playing).bold() } else { row }
+                });
+                let table = Table::new(
+                    rows,
+                    [
+                        Constraint::Length(1),
+                        Constraint::Length(num_width as u16),
+                        Constraint::Fill(2),
+                        Constraint::Fill(1),
+                        Constraint::Length(5),
+                    ],
+                )
+                .row_highlight_style(selection(t, focused));
+                let mut state = TableState::default().with_selected(slice_state(sel, &shown));
+                frame.render_stateful_widget(table, inner, &mut state);
+                self.hits.push((
+                    inner,
+                    Hit::Rows {
+                        list: RowList::Queue,
+                        first: shown.start,
+                    },
+                ));
             }
         }
     }
@@ -3442,13 +4588,18 @@ impl App {
             &position((b.sel[2] + 1).min(b.tracks.len()), b.tracks.len()),
         );
         self.hits.push((track_area, Hit::Panel(Focus::Library(2))));
-        // Track count and total time on the last row inside the box.
+        // Track count and total time on the last row inside the box; in
+        // VISUAL, how many are selected on the left.
+        let picked = self.visual.as_ref().map(|v| v.rows(b.sel[2])).unwrap_or_default();
         let [track_body, footer] =
             Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(track_body);
         bar(
             frame,
             footer,
-            Line::default(),
+            match &self.visual {
+                Some(_) => Line::from(format!(" {} selected", picked.len()).fg(t.search).bold()),
+                None => Line::default(),
+            },
             None,
             Line::from(
                 format!(
@@ -3497,7 +4648,14 @@ impl App {
             .zip(shown.clone())
             .map(|(&i, n)| {
                 let it = &self.lib.items[i];
-                let row = Row::new(view.cols.iter().map(|c| c.cell(it, t))).style(stripe(t, n));
+                // Selected in VISUAL: a highlight, and the title in the
+                // VISUAL color (cells with a color of their own keep it).
+                let style = if picked.contains(&n) {
+                    Style::new().bg(t.surface).fg(t.search).bold()
+                } else {
+                    stripe(t, n)
+                };
+                let row = Row::new(view.cols.iter().map(|c| c.cell(it, t))).style(style);
                 // Mark the loaded track. Cells with their own color (artist,
                 // album...) keep it, so mostly the title changes.
                 if Some(&it.track.path) == loaded {
@@ -3537,10 +4695,20 @@ impl App {
                 ("r", "record"),
                 ("R", "record from back"),
             ],
-            Focus::Library(2) => &[("p", "add to playlist"), ("⏎", "play from here")],
-            Focus::Library(1) => &[("p", "add to playlist"), ("⏎", "play album")],
-            Focus::Library(_) => &[("p", "add to playlist")],
-            Focus::Playlist if self.playlist_tab == 0 => &[("⏎", "play"), ("d", "remove")],
+            Focus::Library(2) => {
+                &[("p", "add to playlist"), ("e", "queue"), ("⏎", "play from here"), ("i", "tags"), ("v", "select")]
+            }
+            Focus::Library(1) => &[("p", "add to playlist"), ("e", "queue"), ("⏎", "play album"), ("i", "album tags")],
+            Focus::Library(_) => &[("p", "add to playlist"), ("e", "queue"), ("i", "artist tags")],
+            Focus::Playlist if self.playlist_tab == 0 => {
+                &[("⏎", "play"), ("d", "remove"), ("e", "queue"), ("i", "tags"), ("^s", "save"), ("␣pa", "save as")]
+            }
+            Focus::Playlist if self.playlist_tab == 1 => {
+                &[("⏎", "load"), ("a", "append"), ("e", "queue"), ("R", "rename"), ("d", "delete")]
+            }
+            Focus::Playlist if self.playlist_tab == 2 => {
+                &[("⏎", "play now"), ("d", "remove"), ("JK", "move"), ("␣qc", "clear")]
+            }
             Focus::Player => &[("hl", "seek")],
             _ => &[],
         };
@@ -3566,6 +4734,28 @@ impl App {
         };
         let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if self.settings_dialog.is_some() {
             (" SETTINGS ", t.search, settings_keys)
+        } else if self.tag_edit.is_some() {
+            (
+                " TAGS ",
+                t.search,
+                &[
+                    ("Tab", "next field"),
+                    ("⏎", "next · save"),
+                    ("␣", "toggle"),
+                    ("^s", "save"),
+                    ("^u", "clear"),
+                    ("^r", "undo field"),
+                    ("Esc", "close"),
+                ],
+            )
+        } else if let Some(d) = &self.name_dialog {
+            if d.replace.is_some() {
+                (" PLAYLIST ", t.search, &[("y", "replace"), ("n", "back")])
+            } else {
+                (" PLAYLIST ", t.search, &[("⏎", "ok"), ("^u", "clear"), ("Esc", "cancel")])
+            }
+        } else if self.confirm.is_some() {
+            (" PLAYLIST ", t.search, &[("y", "yes"), ("n", "no")])
         } else if self.station_edit.is_some() {
             (
                 " STATION ",
@@ -3583,13 +4773,21 @@ impl App {
             (
                 " LEADER ",
                 t.search,
-                &[("p", "playlist…"), ("s", "sort albums…"), ("Esc", "cancel")],
+                &[("p", "playlist…"), ("q", "queue…"), ("s", "sort albums…"), ("t", "tags…"), ("Esc", "cancel")],
+            )
+        } else if pending == Some(" q") {
+            (" QUEUE ", t.search, &[("c", "clear"), ("Esc", "cancel")])
+        } else if pending == Some(" t") {
+            (
+                " TAGS ",
+                t.search,
+                &[("i", "edit tags"), ("b", "bulk: select tracks"), ("Esc", "cancel")],
             )
         } else if pending == Some(" p") {
             (
                 " PLAYLIST ",
                 t.search,
-                &[("c", "clear"), ("Esc", "cancel")],
+                &[("s", "save"), ("a", "save as"), ("c", "clear"), ("Esc", "cancel")],
             )
         } else if pending == Some(" s") {
             (
@@ -3610,6 +4808,21 @@ impl App {
                     ("l", "album"),
                     ("t", "tracks"),
                     ("g", "top"),
+                    ("Esc", "cancel"),
+                ],
+            )
+        } else if self.visual.is_some() {
+            (
+                " VISUAL ",
+                t.search,
+                &[
+                    ("jk", "move"),
+                    ("␣", "pick"),
+                    ("v", "range"),
+                    ("V", "all"),
+                    ("i", "edit tags"),
+                    ("p", "add to playlist"),
+                    ("e", "queue"),
                     ("Esc", "cancel"),
                 ],
             )
@@ -3658,6 +4871,10 @@ impl App {
             Span::raw(" "),
         ];
         let keys = if self.searching
+            || self.tag_edit.is_some()
+            || self.name_dialog.is_some()
+            || self.confirm.is_some()
+            || self.visual.is_some()
             || self.settings_dialog.is_some()
             || self.pending.is_some()
             || self.station_edit.is_some()
@@ -4225,6 +5442,86 @@ fn draw_station_edit(t: &Theme, frame: &mut Frame, area: Rect, ed: &StationEdit)
         None => Line::from("  Paste works too".fg(t.dim)),
     };
     frame.render_widget(hint, err);
+}
+
+/// Save as / Rename: the playlist's name.
+fn draw_name_dialog(t: &Theme, frame: &mut Frame, area: Rect, d: &NameDialog, tracks: usize) {
+    let width = area.width.min(64);
+    let [row] = Layout::vertical([Constraint::Length(7)]).flex(Flex::Center).areas(area);
+    let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
+    frame.render_widget(Clear, dialog);
+    let (title, hint) = match (&d.rename, &d.replace) {
+        (_, Some(_)) => (" Save playlist as ", " y replace · n back "),
+        (Some(_), _) => (" Rename playlist ", " Enter rename · Esc cancel "),
+        (None, _) => (" Save playlist as ", " Enter save · Esc cancel "),
+    };
+    let block = panel(t, title, true)
+        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
+        .style(Style::new().bg(t.bg).fg(t.fg));
+    let inner = block.inner(dialog);
+    frame.render_widget(block, dialog);
+    let [_, field, _, msg, msg2] = Layout::vertical([Constraint::Length(1); 5]).areas(inner);
+    let w = inner.width.saturating_sub(10) as usize;
+    frame.render_widget(field_line(t, "Name", 6, &d.field, d.replace.is_none(), w), field);
+    let (line, line2) = match (&d.replace, &d.error, &d.rename) {
+        (Some(other), _, _) => (
+            Line::from(format!("  “{other}” already exists. Replace it?").fg(t.fg).bold()),
+            Line::from(vec![
+                Span::from("  y").fg(t.accent).bold(),
+                Span::from(" replace    ").fg(t.dim),
+                Span::from("n").fg(t.accent).bold(),
+                Span::from(" pick another name").fg(t.dim),
+            ]),
+        ),
+        (None, Some(e), _) => (Line::from(format!("  {e}").fg(radio::art::REC_RED)), Line::default()),
+        (None, None, Some(_)) => (Line::from("  Renames the file; the tracks stay the same".fg(t.dim)), Line::default()),
+        (None, None, None) => (
+            Line::from(format!("  {tracks} track{} as a .m3u8 file", if tracks == 1 { "" } else { "s" }).fg(t.dim)),
+            Line::default(),
+        ),
+    };
+    frame.render_widget(line, msg);
+    frame.render_widget(line2, msg2);
+}
+
+/// "Delete this playlist?" / "Load over unsaved changes?"
+fn draw_confirm(t: &Theme, frame: &mut Frame, area: Rect, c: &Confirm, current: Option<&str>) {
+    let (title, question, detail, yes) = match c {
+        Confirm::Delete(name) => (
+            " Delete playlist ",
+            format!("Delete “{name}”?"),
+            "Its file goes; the tracks themselves stay.".to_string(),
+            " delete    ",
+        ),
+        Confirm::Load(name) => (
+            " Load playlist ",
+            format!("Load “{name}” over the playlist?"),
+            format!("Unsaved changes to “{}” are lost.", current.unwrap_or("Untitled")),
+            " load    ",
+        ),
+    };
+    let text_w = Span::from(question.as_str()).width().max(Span::from(detail.as_str()).width());
+    let width = (text_w as u16 + 6).clamp(34, area.width);
+    let [row] = Layout::vertical([Constraint::Length(6)]).flex(Flex::Center).areas(area);
+    let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
+    frame.render_widget(Clear, dialog);
+    let block = panel(t, title, true).style(Style::new().bg(t.bg).fg(t.fg));
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(question.fg(t.fg).bold()),
+            Line::from(detail.fg(t.muted)),
+            Line::from(""),
+            Line::from(vec![
+                Span::from("y").fg(t.accent).bold(),
+                Span::from(yes).fg(t.dim),
+                Span::from("n").fg(t.accent).bold(),
+                Span::from(" keep it").fg(t.dim),
+            ]),
+        ])
+        .centered()
+        .block(block),
+        dialog,
+    );
 }
 
 /// "Delete this station?"
