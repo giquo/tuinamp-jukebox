@@ -10,6 +10,10 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 ## [Unreleased]
 
 ### Added
+- Playlist editing, vim style: `dd` (or `Del`) cuts a track and `p` / `P`
+  pastes it after / before the cursor, so cut and paste moves tracks; `J` /
+  `K` move one a row down / up. Cutting the track that's playing doesn't
+  stop it, and pasting it back puts it in charge again from its new place.
 - `Ctrl+d` / `Ctrl+u` move half a page.
 - `tuinamp --version` (`-V`) prints the version and platform, e.g.
   `tuinamp 0.1.0 (linux-x86_64)`.
@@ -62,6 +66,9 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   the library keep the title and length the file gives.
 
 ### Changed
+- In the playlist and the queue, removing a track is `dd` (like vim) or
+  `Del`; a single `d` waits for the second one. In the playlist, removing
+  the track that's playing no longer stops it.
 - The seek bar's waveform is drawn in braille, like btop's graphs: two bars
   per cell, so twice the detail across (8 dots tall instead of 16 steps).
 - Enter on an album plays the whole album from its first track (on "All",

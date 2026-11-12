@@ -4,7 +4,11 @@
 //! No drawing or key handling here, just the list logic, so it can be
 //! tested on its own (`cargo test`).
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::{BTreeSet, HashSet},
+    ops::Range,
+    path::PathBuf,
+};
 
 use crate::library::Item;
 
@@ -88,27 +92,68 @@ impl Playlist {
         self.entries.len() - before
     }
 
-    /// Remove the entry at `i`. Returns `true` if it was the loaded track,
-    /// so the caller can stop playback. The track that slides into its
-    /// place becomes the loaded one (or the new last one, at the end).
-    pub fn remove(&mut self, i: usize) -> bool {
-        if i >= self.entries.len() {
+    /// Take out `rows` (indexes; ones past the end are ignored), returning
+    /// their entries in list order, for `dd` and VISUAL `d`. If the
+    /// loaded track goes, the first one left after it
+    /// takes over (or the new last one, at the end).
+    pub fn take(&mut self, rows: &BTreeSet<usize>) -> Vec<Entry> {
+        let (mut taken, mut kept) = (Vec::new(), Vec::new());
+        for (i, e) in std::mem::take(&mut self.entries).into_iter().enumerate() {
+            if rows.contains(&i) { taken.push(e) } else { kept.push(e) }
+        }
+        self.entries = kept;
+        // Every row taken from above the loaded one moves it up by one.
+        // If it was taken itself, the same count lands on the next one
+        // that's left.
+        self.current = self.current.and_then(|c| {
+            let above = rows.range(..c).count();
+            self.entries.len().checked_sub(1).map(|last| (c - above).min(last))
+        });
+        taken
+    }
+
+    /// Put `new` in at row `at` (clamped to the end), skipping tracks that
+    /// are already here, for `p` / `P`. The loaded track stays loaded; in
+    /// an empty playlist the first new one is loaded, like `add`. Returns
+    /// the rows the new ones landed on.
+    pub fn insert(&mut self, at: usize, new: Vec<Entry>) -> Range<usize> {
+        let at = at.min(self.entries.len());
+        let mut seen: HashSet<PathBuf> = self.entries.iter().map(|e| e.path.clone()).collect();
+        let new: Vec<Entry> = new.into_iter().filter(|e| seen.insert(e.path.clone())).collect();
+        let n = new.len();
+        // `splice` swaps the (empty) range at..at for the new entries.
+        self.entries.splice(at..at, new);
+        self.current = match self.current {
+            Some(c) if c >= at => Some(c + n),
+            None if n > 0 => Some(at),
+            c => c,
+        };
+        at..at + n
+    }
+
+    /// Move each of `rows` one row up (`up`) or down, for `K` / `J`. Not
+    /// at all if one is already at that end, so a selection keeps its
+    /// shape. The loaded track moves with its row. Returns whether it
+    /// moved.
+    pub fn shift(&mut self, rows: &BTreeSet<usize>, up: bool) -> bool {
+        let (Some(&first), Some(&last)) = (rows.first(), rows.last()) else { return false };
+        if (up && first == 0) || (!up && last + 1 >= self.entries.len()) {
             return false;
         }
-        self.entries.remove(i);
-        match self.current {
-            // A track above the playing one went away: it moved up a row.
-            Some(c) if c > i => self.current = Some(c - 1),
-            Some(c) if c == i => {
-                self.current = match self.entries.len() {
-                    0 => None,
-                    n => Some(i.min(n - 1)),
-                };
-                return true;
-            }
-            _ => {}
+        // Up: top row first, so each one swaps with a row that has
+        // already moved out of the way (or isn't selected). Down: the
+        // other way round.
+        let order: Vec<usize> = if up { rows.iter().copied().collect() } else { rows.iter().rev().copied().collect() };
+        for i in order {
+            let j = if up { i - 1 } else { i + 1 };
+            self.entries.swap(i, j);
+            self.current = match self.current {
+                Some(c) if c == i => Some(j),
+                Some(c) if c == j => Some(i),
+                c => c,
+            };
         }
-        false
+        true
     }
 
     /// Load the next track, wrapping around at the end.
@@ -176,44 +221,72 @@ mod tests {
         assert_eq!(p.add([entry("b"), entry("c"), entry("a"), entry("c")]), 1);
         assert_eq!(titles(&p), ["a", "b", "c"]);
         // Once removed, it can be added again.
-        p.remove(0);
+        p.take(&rows(&[0]));
         assert_eq!(p.add([entry("a")]), 1);
         assert_eq!(titles(&p), ["b", "c", "a"]);
     }
 
-    #[test]
-    fn removing_above_current_keeps_the_same_track_loaded() {
-        let mut p = playlist(&["a", "b", "c"]);
-        p.current = Some(2); // "c"
-        assert!(!p.remove(0));
-        assert_eq!(p.current_entry().unwrap().title, "c");
+    fn rows(r: &[usize]) -> BTreeSet<usize> {
+        r.iter().copied().collect()
     }
 
     #[test]
-    fn removing_below_current_changes_nothing() {
-        let mut p = playlist(&["a", "b", "c"]);
-        assert!(!p.remove(2));
-        assert_eq!(p.current, Some(0));
+    fn take_keeps_the_loaded_track() {
+        let mut p = playlist(&["a", "b", "c", "d", "e"]);
+        p.current = Some(3); // "d"
+        let taken = p.take(&rows(&[0, 2, 9]));
+        assert_eq!(taken.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+        assert_eq!(titles(&p), ["b", "d", "e"]);
+        assert_eq!(p.current_entry().unwrap().title, "d");
     }
 
     #[test]
-    fn removing_current_loads_the_next_one() {
-        let mut p = playlist(&["a", "b", "c"]);
-        p.current = Some(1);
-        assert!(p.remove(1));
-        assert_eq!(p.current_entry().unwrap().title, "c");
-        // At the end there's no next, so the new last track is loaded.
-        assert!(p.remove(1));
+    fn take_the_loaded_track_loads_the_next_one_left() {
+        let mut p = playlist(&["a", "b", "c", "d"]);
+        p.current = Some(1); // "b"
+        p.take(&rows(&[1, 2]));
+        assert_eq!(p.current_entry().unwrap().title, "d");
+        // At the end: the new last one.
+        p.take(&rows(&[1]));
         assert_eq!(p.current_entry().unwrap().title, "a");
-        assert!(p.remove(0));
+        p.take(&rows(&[0]));
         assert_eq!(p.current, None);
     }
 
     #[test]
-    fn remove_out_of_range_is_ignored() {
-        let mut p = playlist(&["a"]);
-        assert!(!p.remove(5));
-        assert_eq!(p.len(), 1);
+    fn insert_moves_the_loaded_index_along() {
+        let mut p = playlist(&["a", "b", "c"]);
+        p.current = Some(1); // "b"
+        assert_eq!(p.insert(1, vec![entry("x"), entry("c"), entry("y")]), 1..3);
+        assert_eq!(titles(&p), ["a", "x", "y", "b", "c"]);
+        assert_eq!(p.current_entry().unwrap().title, "b");
+        // After the loaded one: it stays put. Past the end: appended.
+        p.insert(99, vec![entry("z")]);
+        assert_eq!(titles(&p), ["a", "x", "y", "b", "c", "z"]);
+        assert_eq!(p.current_entry().unwrap().title, "b");
+    }
+
+    #[test]
+    fn insert_into_empty_loads_the_first() {
+        let mut p = Playlist::default();
+        p.insert(0, vec![entry("a"), entry("b")]);
+        assert_eq!(p.current, Some(0));
+    }
+
+    #[test]
+    fn shift_moves_a_selection_and_the_loaded_track() {
+        let mut p = playlist(&["a", "b", "c", "d", "e"]);
+        p.current = Some(1); // "b"
+        assert!(p.shift(&rows(&[1, 3]), false));
+        assert_eq!(titles(&p), ["a", "c", "b", "e", "d"]);
+        assert_eq!(p.current_entry().unwrap().title, "b");
+        // Neighbours in the selection move together.
+        assert!(p.shift(&rows(&[1, 2]), true));
+        assert_eq!(titles(&p), ["c", "b", "a", "e", "d"]);
+        // Already at the top: nothing moves.
+        assert!(!p.shift(&rows(&[0, 3]), true));
+        assert_eq!(titles(&p), ["c", "b", "a", "e", "d"]);
+        assert!(!p.shift(&rows(&[4]), false));
     }
 
     #[test]

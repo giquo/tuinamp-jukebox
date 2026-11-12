@@ -32,6 +32,12 @@
 - `r` - record from now; again: stop
 - `R` - record from minutes back (`record_back_minutes` in settings.conf, default 5)
 
+#### playlist (tab `1`)
+- `dd` / `Del` - cut the track; the playing one keeps playing on its own
+- `p` / `P` - paste what was cut after / before the cursor (moves it; the playing track
+  takes over again from its new place)
+- `J` / `K` - move the track down / up
+
 #### playlists (tabs `1` and `2`)
 - `Ctrl+s` / `␣ p s` - save the playlist over the one it came from (Untitled: asks for a name)
 - `␣ p a` - save as a new playlist (asks before replacing one with that name)
@@ -44,7 +50,7 @@
   a playlist row, or a saved playlist on the Manage tab
 - Queued tracks play before the playlist goes on, and leave the queue once played or skipped;
   then the playlist carries on after the track the queue interrupted
-- `Enter` play this one now, `d` / `Del` take it out (the playing one: skip), `J` / `K` move it
+- `Enter` play this one now, `dd` / `Del` take it out (the playing one: skip), `J` / `K` move it
 - `␣ q c` / Clear button - empty the queue (a queued track that's playing finishes first)
 
 #### leader (`Space …`)

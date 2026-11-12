@@ -246,7 +246,6 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("e", "add to the queue (plays next)"),
             ("i", "track info · edit tags"),
             ("v V", "select tracks · all (Tracks)"),
-            ("d Del", "remove from playlist"),
             ("/", "search"),
             ("Esc", "clear search"),
             ("a", "artist / album artist"),
@@ -271,6 +270,14 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
+        "Playlist   tab 1",
+        &[
+            ("d d  Del", "cut the track (it keeps playing)"),
+            ("p P", "paste after / before the cursor"),
+            ("J K", "move the track down / up"),
+        ],
+    ),
+    (
         "Playlists   1 2",
         &[
             ("Ctrl+s", "save over the one it came from"),
@@ -289,7 +296,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("", "queued tracks play before the playlist"),
             ("", "goes on, and leave once played"),
             ("Enter", "play this one now"),
-            ("d Del", "take it out (the playing one: skip)"),
+            ("d d  Del", "take it out (the playing one: skip)"),
             ("J K", "move it down / up"),
             ("␣ q c", "clear the queue"),
         ],
@@ -552,6 +559,8 @@ struct App {
     tag_edit: Option<TagEditor>,
     /// VISUAL mode in the Tracks pane (`v`).
     visual: Option<Visual>,
+    /// Tracks cut with `dd`, waiting for `p` / `P`.
+    cut: Vec<Entry>,
 
     // ── saved playlists ──
     playlists_dir: PathBuf,
@@ -791,6 +800,7 @@ impl App {
             settings_dialog: None,
             tag_edit: None,
             visual: None,
+            cut: Vec::new(),
             playlists_dir: saved::default_dir(&db_path),
             saved: saved::list(&saved::default_dir(&db_path)),
             playlist_name: None,
@@ -1577,33 +1587,77 @@ impl App {
         }
     }
 
-    /// d / Delete in the playlist: remove the selected row.
-    fn remove_from_playlist(&mut self) {
-        let Some(i) = self.playlist_state.selected() else {
-            return;
-        };
-        let Some(title) = self.playlist.entries.get(i).map(|e| e.title.clone()) else {
-            return;
-        };
-        // Only matters if the playlist is what's playing.
-        let was_loaded = self.playlist.remove(i)
-            && matches!(self.play_from, PlayFrom::Playlist)
-            && self.radio_resume.is_none();
-        if was_loaded {
-            // It was the loaded track. Stop it, and if it was playing, go
-            // on with the one that slid into its place.
-            let was_playing = self.playing;
-            self.stop();
-            if was_playing {
-                self.load_current(true);
-            }
+    /// The playlist rows a command works on: the row under the cursor.
+    fn pl_rows(&self) -> BTreeSet<usize> {
+        match self.playlist_state.selected() {
+            Some(c) if c < self.playlist.len() => BTreeSet::from([c]),
+            _ => BTreeSet::new(),
         }
-        // Keep the cursor on the same row, so pressing d again removes the
-        // next one; at the end, step back onto the new last row.
+    }
+
+    /// `dd` / Delete: take the tracks out of the
+    /// playlist and keep them for `p` / `P`, so cut and paste moves them.
+    /// The track playing keeps going on its own (as when clearing), and
+    /// pasting it back puts it in charge again.
+    fn cut_playlist(&mut self) {
+        let rows = self.pl_rows();
+        let Some(&first) = rows.first() else { return };
+        if self.playlist.current.is_some_and(|c| rows.contains(&c)) && self.radio_resume.is_none() {
+            self.detach_playing();
+        }
+        self.cut = self.playlist.take(&rows);
+        // The cursor stays on the same row, so dd again cuts the next one.
         let len = self.playlist.len();
-        self.playlist_state
-            .select((len > 0).then(|| i.min(len - 1)));
-        self.status = format!("Removed “{title}”");
+        self.playlist_state.select((len > 0).then(|| first.min(len - 1)));
+        self.status = match self.cut.as_slice() {
+            [e] => format!("Cut “{}” · p pastes it", e.title),
+            c => format!("Cut {} tracks · p pastes them", c.len()),
+        };
+    }
+
+    /// `p` (after the cursor) / `P` (before it) in the playlist: put the
+    /// cut tracks back in.
+    fn paste_playlist(&mut self, after: bool) {
+        if self.cut.is_empty() {
+            self.status = "Nothing to paste: dd cuts a track".into();
+            return;
+        }
+        let at = match self.playlist_state.selected() {
+            Some(i) if !self.playlist.is_empty() => i + after as usize,
+            _ => self.playlist.len(),
+        };
+        let cut = std::mem::take(&mut self.cut);
+        let total = cut.len();
+        let landed = self.playlist.insert(at, cut);
+        // The cut track that kept playing on its own: in charge again,
+        // so the playlist goes on from its new place.
+        if let PlayFrom::Library(q) = &self.play_from
+            && q.len() == 1
+            && let Some(i) = landed.clone().find(|&i| Some(&self.playlist.entries[i].path) == self.loaded.as_ref())
+        {
+            self.playlist.current = Some(i);
+            self.play_from = PlayFrom::Playlist;
+        }
+        let n = landed.len();
+        self.playlist_state.select((n > 0).then_some(landed.start).or(self.playlist_state.selected()));
+        self.status = match (n, total - n) {
+            (0, _) => "They're all in the playlist again already".into(),
+            (1, 0) => format!("Pasted “{}”", self.playlist.entries[landed.start].title),
+            (n, 0) => format!("Pasted {n} tracks"),
+            (n, skipped) => format!("Pasted {n} tracks ({skipped} were already back in)"),
+        };
+    }
+
+    /// `J` / `K` in the playlist: move the track a row down / up.
+    fn move_in_playlist(&mut self, up: bool) {
+        let rows = self.pl_rows();
+        if !self.playlist.shift(&rows, up) {
+            return;
+        }
+        let step = |r: usize| if up { r - 1 } else { r + 1 };
+        if let Some(c) = self.playlist_state.selected() {
+            self.playlist_state.select(Some(step(c)));
+        }
     }
 
     /// Ctrl+d / Ctrl+u: half the focused panel's height, in rows.
@@ -2064,6 +2118,12 @@ impl App {
             " qc" => self.clear_queue(),
             " ti" => self.open_tags(),
             " tb" => self.bulk_tags(),
+            "dd" if self.focus == Focus::Playlist && self.playlist_tab == 2 => {
+                if let Some(i) = self.queue_state.selected() {
+                    self.remove_queued(i)
+                }
+            }
+            "dd" => self.cut_playlist(),
             " pc" => self.clear_playlist(),
             " px" => self.close_playlist(false),
             " ps" => self.save_playlist(),
@@ -3532,13 +3592,21 @@ impl App {
         let in_manage = self.focus == Focus::Playlist && self.playlist_tab == 1;
         let in_queue = self.focus == Focus::Playlist && self.playlist_tab == 2;
         let queue_sel = self.queue_state.selected();
+        let in_playlist = self.focus == Focus::Playlist && self.playlist_tab == 0;
         match key.code {
+            // `dd`, like vim: the first `d` waits for the second.
+            KeyCode::Char('d') if in_playlist || in_queue => self.pending = Some("d".into()),
+            KeyCode::Delete if in_playlist => self.cut_playlist(),
+            KeyCode::Char('p') if in_playlist => self.paste_playlist(true),
+            KeyCode::Char('P') if in_playlist => self.paste_playlist(false),
+            KeyCode::Char('J') if in_playlist => self.move_in_playlist(false),
+            KeyCode::Char('K') if in_playlist => self.move_in_playlist(true),
             KeyCode::Enter if in_queue => {
                 if let Some(i) = queue_sel {
                     self.play_queued(i)
                 }
             }
-            KeyCode::Char('d') | KeyCode::Delete if in_queue => {
+            KeyCode::Delete if in_queue => {
                 if let Some(i) = queue_sel {
                     self.remove_queued(i)
                 }
@@ -3591,11 +3659,6 @@ impl App {
             KeyCode::Char('V') => self.start_visual(true),
             KeyCode::Char('g') => self.pending = Some("g".into()),
             KeyCode::Char(' ') => self.pending = Some(" ".into()),
-            KeyCode::Char('d') | KeyCode::Delete
-                if self.focus == Focus::Playlist && self.playlist_tab == 0 =>
-            {
-                self.remove_from_playlist()
-            }
             KeyCode::Char('<') => self.step(false),
             KeyCode::Char('>') => self.step(true),
             KeyCode::Char('t') => self.show_remaining = !self.show_remaining,
@@ -4835,13 +4898,20 @@ impl App {
             Focus::Library(1) => &[("p", "add to playlist"), ("e", "queue"), ("⏎", "play album"), ("i", "album tags")],
             Focus::Library(_) => &[("p", "add to playlist"), ("e", "queue"), ("i", "artist tags")],
             Focus::Playlist if self.playlist_tab == 0 => {
-                &[("⏎", "play"), ("d", "remove"), ("e", "queue"), ("i", "tags"), ("^s", "save"), ("␣pa", "save as")]
+                &[
+                    ("⏎", "play"),
+                    ("dd", "cut"),
+                    ("pP", "paste"),
+                    ("JK", "move"),
+                    ("e", "queue"),
+                    ("^s", "save"),
+                ]
             }
             Focus::Playlist if self.playlist_tab == 1 => {
                 &[("⏎", "load"), ("a", "append"), ("e", "queue"), ("R", "rename"), ("d", "delete")]
             }
             Focus::Playlist if self.playlist_tab == 2 => {
-                &[("⏎", "play now"), ("d", "remove"), ("JK", "move"), ("␣qc", "clear")]
+                &[("⏎", "play now"), ("dd", "remove"), ("JK", "move"), ("␣qc", "clear")]
             }
             Focus::Player => &[("hl", "seek")],
             _ => &[],
@@ -4945,6 +5015,9 @@ impl App {
                     ("Esc", "cancel"),
                 ],
             )
+        } else if pending == Some("d") {
+            let what = if self.playlist_tab == 2 { "take out of the queue" } else { "cut (p pastes)" };
+            (" DELETE ", t.search, &[("d", what), ("Esc", "cancel")][..])
         } else if self.visual.is_some() {
             (
                 " VISUAL ",
