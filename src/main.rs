@@ -227,6 +227,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("j k  ↑ ↓", "move"),
             ("PgUp PgDn", "move a page"),
+            ("Ctrl+d Ctrl+u", "move half a page"),
             ("Home End G", "top / bottom"),
             ("Ctrl+h j k l", "move between panels"),
             ("1 2 3", "Playlist · Manage · Queue"),
@@ -1603,6 +1604,17 @@ impl App {
         self.playlist_state
             .select((len > 0).then(|| i.min(len - 1)));
         self.status = format!("Removed “{title}”");
+    }
+
+    /// Ctrl+d / Ctrl+u: half the focused panel's height, in rows.
+    fn half_page(&self) -> isize {
+        let height = self
+            .hits
+            .iter()
+            .find(|(_, h)| matches!(h, Hit::Panel(f) if *f == self.focus))
+            .map_or(20, |(r, _)| r.height);
+        // Minus the borders, title and bottom rows.
+        (height.saturating_sub(4) / 2).max(1) as isize
     }
 
     // ───────────────────────────── radio ─────────────────────────────
@@ -3505,6 +3517,9 @@ impl App {
                 KeyCode::Up => self.move_focus('k'),
                 KeyCode::Right => self.move_focus('l'),
                 KeyCode::Char('s') => self.save_playlist(),
+                // Half a page, like vim.
+                KeyCode::Char('d') => self.scroll(self.half_page()),
+                KeyCode::Char('u') => self.scroll(-self.half_page()),
                 _ => {}
             }
             return;

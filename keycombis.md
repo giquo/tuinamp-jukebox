@@ -1,3 +1,7 @@
+#### moving
+- `j` / `k` - move, `PgUp` / `PgDn` a page, `Ctrl+d` / `Ctrl+u` half a page
+- `gg` / `G` - top / bottom
+
 
 #### go to (`g …`)
 - `g c` - go to the current track (playlist row, or Tracks pane when played from the library)

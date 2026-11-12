@@ -10,6 +10,7 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 ## [Unreleased]
 
 ### Added
+- `Ctrl+d` / `Ctrl+u` move half a page.
 - `tuinamp --version` (`-V`) prints the version and platform, e.g.
   `tuinamp 0.1.0 (linux-x86_64)`.
 - `build.sh`: release builds named after the version and platform in
