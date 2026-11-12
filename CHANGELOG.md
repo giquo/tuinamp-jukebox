@@ -176,7 +176,7 @@ release; fixes in between bump the patch number (0.2.1, 0.2.2, ...).
 
 ### 0.3.0 - Saved playlists
 - Save / save as, load, append, rename and delete are in (see Unreleased).
-- Restore the last session (playlist, track, position).
+- Restoring the last session (playlist, track, position) is in too.
 
 ### 0.4.0 - Queue
 - The play queue is in (see Unreleased). Maybe still: a history of what it
@@ -198,6 +198,12 @@ release; fixes in between bump the patch number (0.2.1, 0.2.2, ...).
   of any theme), then edit or delete it. Built-in themes can't be edited.
   Saved as files in `~/.config/tuinamp/themes/`. The editor shows the
   file's path in a read-only field, where `v` selects and `y` copies it.
+- Languages: English, Español, Deutsch, Français, Italiano and Português,
+  each listed under its own name. On the first start the system language is
+  picked if it's one of these (`LANG` / `LC_ALL` on Linux, macOS and Termux;
+  the user locale on Windows), else English. Changeable in a Language tab
+  in Settings, saved in the config file. Every UI string goes through one
+  lookup, so adding a language later is one more file.
 
 ### 0.7.0 - Speed, A-B repeat and equalizer
 - Playback speed in steps: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×,
@@ -213,6 +219,7 @@ release; fixes in between bump the patch number (0.2.1, 0.2.2, ...).
 
 ### 0.9.0 - Release candidate
 - Polish, documentation and fixes from everyday use, then 1.0.0.
+- A TUInamp mascot: a sheep drawn in block characters (art by giquo).
 
 ### 1.0.0 - Distribution
 Built by GitHub Actions on every release tag and attached to the GitHub
