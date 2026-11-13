@@ -1,5 +1,5 @@
-//! The Settings dialog (`S`): library folders, the color theme, and where
-//! radio recordings go.
+//! The Settings dialog (`Space ,` or `S`): library folders, the color
+//! theme, where radio recordings go, and fades.
 //!
 //! This file holds the dialog's own state and drawing. What its keys *do*
 //! to the app (rescanning, switching themes) lives in `App` in main.rs,
@@ -23,10 +23,14 @@ use crate::{
     theme::{self, THEMES, Theme},
 };
 
-pub const TABS: [&str; 3] = ["Library", "Theme", "Radio"];
+pub const TABS: [&str; 4] = ["Library", "Theme", "Radio", "Playback"];
 pub const LIBRARY: usize = 0;
 pub const THEME: usize = 1;
 pub const RADIO: usize = 2;
+pub const PLAYBACK: usize = 3;
+/// Playback tab rows.
+pub const FADE_OUT: usize = 0;
+pub const CROSSFADE: usize = 1;
 /// Radio tab rows.
 pub const RECORD_DIR: usize = 0;
 pub const BACK_MINUTES: usize = 1;
@@ -48,6 +52,8 @@ pub struct SettingsDialog {
     pub theme_top: usize,
     /// Radio tab: selected row (RECORD_DIR or BACK_MINUTES).
     pub radio_row: usize,
+    /// Playback tab: selected row (FADE_OUT or CROSSFADE).
+    pub playback_row: usize,
     /// Typing a folder's path: a new music folder (Library tab), or the
     /// recordings folder (Radio tab).
     pub adding: Option<Field>,
@@ -65,6 +71,7 @@ impl SettingsDialog {
             theme,
             theme_top: 0,
             radio_row: RECORD_DIR,
+            playback_row: FADE_OUT,
             adding: None,
             confirm_remove: None,
             error: None,
@@ -194,6 +201,9 @@ pub struct View {
     pub record_dir: PathBuf,
     pub record_default: bool,
     pub back_minutes: u32,
+    /// Tenths of a second.
+    pub fade_out: u16,
+    pub crossfade: u16,
 }
 
 pub fn draw(
@@ -219,6 +229,8 @@ pub fn draw(
         " a add · d remove · Tab next · Esc close "
     } else if d.tab == RADIO {
         " Enter edit · d default · - + minutes · Esc close "
+    } else if d.tab == PLAYBACK {
+        " j k move · - + 0.1 s · d off · Esc close "
     } else {
         " Enter apply · Tab next · Esc close "
     };
@@ -248,6 +260,7 @@ pub fn draw(
     match d.tab {
         LIBRARY => draw_library(t, frame, body, d, &view.folders, view.from_cli, hits),
         RADIO => draw_radio(t, frame, body, d, view, hits),
+        PLAYBACK => draw_playback(t, frame, body, d, view, hits),
         _ => draw_themes(t, frame, body, d, view.current_theme, hits),
     }
 }
@@ -389,6 +402,58 @@ fn draw_radio(
         lines.push(Line::default());
         lines.push(Line::from(format!("  {e}").fg(crate::radio::art::REC_RED)));
     }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn draw_playback(
+    t: &Theme,
+    frame: &mut Frame,
+    area: Rect,
+    d: &SettingsDialog,
+    view: &View,
+    hits: &mut Vec<(Rect, Hit)>,
+) {
+    let w = area.width as usize;
+    let secs = |tenths: u16| {
+        if tenths == 0 { "off".to_string() } else { format!("{} s", crate::settings::tenths(tenths)) }
+    };
+    let row = |i: usize, label: &str, value: String| {
+        let selected = d.playback_row == i;
+        let pad = w.saturating_sub(18 + value.chars().count() + 5);
+        let line = Line::from(vec![
+            Span::from(format!("  {label:<16}")).fg(if selected { t.accent } else { t.muted }).bold(),
+            Span::from(value).fg(t.fg),
+            Span::raw(" ".repeat(pad)),
+            Span::from("- +").fg(t.dim),
+            Span::raw("  "),
+        ]);
+        if selected { line.bg(t.surface) } else { line }
+    };
+    let mut lines = vec![
+        Line::from(" Fades".fg(t.accent).bold()),
+        row(FADE_OUT, "Fade out", secs(view.fade_out)),
+        row(CROSSFADE, "Crossfade", secs(view.crossfade)),
+    ];
+    for i in [FADE_OUT, CROSSFADE] {
+        let y = area.y + 1 + i as u16;
+        if y < area.bottom() {
+            hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(i)));
+        }
+    }
+    lines.push(Line::default());
+    let help: &[&str] = if d.playback_row == FADE_OUT {
+        &[
+            "  How long pause and stop take to fade to silence,",
+            "  0 to 5 s. Play always starts right away, at full volume.",
+        ]
+    } else {
+        &[
+            "  How long one track fades into the next, 0 to 5 s.",
+            "  Only when a track plays to its end, not on next / prev,",
+            "  and not after the last track (it plays out as it is).",
+        ]
+    };
+    lines.extend(help.iter().map(|&l| Line::from(l.fg(t.dim))));
     frame.render_widget(Paragraph::new(lines), area);
 }
 

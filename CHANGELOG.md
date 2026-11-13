@@ -9,6 +9,17 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 
 ## [Unreleased]
 
+### Added
+- Fade out on pause and stop, 0.5 s by default; set it (0 to 5 s, in
+  steps of 0.1) in Settings → Playback, or `fade_out` in settings.conf.
+  Play and resume still start right away at full volume, and pressing
+  play during a fade out cancels it.
+- Crossfade between tracks, 0 to 5 s in steps of 0.1 (off by default),
+  in Settings → Playback or `crossfade` in settings.conf. It applies when
+  a track plays to its end and another follows; the last track of the
+  playlist (with repeat off) plays out as it is.
+- `␣ ,` opens Settings (`S` still works too).
+
 ### Changed
 - The Youtube tab is hidden (and `6` does nothing) until YouTube Music
   actually works.
@@ -261,7 +272,7 @@ release:
   also does Windows' and macOS' media controls.
 
 Marked as *later* in the feature list, not needed for 1.0.0: gapless
-playback, ReplayGain, crossfade, a history of what the queue played,
+playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 

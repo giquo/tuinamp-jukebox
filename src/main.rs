@@ -257,7 +257,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("a", "artist / album artist"),
             ("u", "rescan library"),
             ("T", "next theme (light or dark)"),
-            ("S", "settings: folders, theme, radio"),
+            ("␣ ,  S", "settings: folders, theme, radio, fades"),
             ("?", "this cheatsheet (/ filters it)"),
             ("q", "quit"),
         ],
@@ -365,6 +365,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("␣ t b", "bulk edit: select tracks"),
             ("␣ s t", "sort albums by title"),
             ("␣ s y", "sort albums by year"),
+            ("␣ ,", "settings"),
         ],
     ),
     (
@@ -729,6 +730,12 @@ struct App {
     needle: f32,
     record_back_minutes: u32,
     record_dir: Option<PathBuf>,
+    /// Fade out on pause / stop, and crossfade between tracks, in tenths
+    /// of a second (Settings → Playback).
+    fade_out: u16,
+    crossfade: u16,
+    /// The crossfade into the next track has started for the loaded one.
+    crossfading: bool,
 
     // ── seek-bar waveform ──
     /// The waveform shown, and the track it belongs to.
@@ -780,6 +787,9 @@ impl App {
         Self {
             record_back_minutes: settings.record_back_minutes,
             record_dir: settings.record_dir.clone(),
+            fade_out: settings.fade_out,
+            crossfade: settings.crossfade,
+            crossfading: false,
             stations,
             station_state,
             station_edit: None,
@@ -889,6 +899,8 @@ impl App {
             show_remaining: self.show_remaining,
             record_back_minutes: self.record_back_minutes,
             record_dir: self.record_dir.clone(),
+            fade_out: self.fade_out,
+            crossfade: self.crossfade,
         }
     }
 
@@ -1240,6 +1252,7 @@ impl App {
     /// plays, and move on when a track ends.
     fn tick_playback(&mut self) {
         let Some(audio) = &self.audio else { return };
+        audio.tick();
         if self.loaded.is_none() {
             return;
         }
@@ -1248,7 +1261,66 @@ impl App {
         self.maybe_count_play();
         if self.playing && finished {
             self.track_ended();
+        } else if self.playing && self.crossfade_due() {
+            // The next track starts now, fading in, while this one fades
+            // out over what's left of it.
+            self.crossfading = true;
+            let len = self.queue().current_entry().map_or(0.0, Entry::secs);
+            let left = (len - self.position).max(0.1) as f32;
+            if let Some(a) = &self.audio {
+                a.crossfade(left, self.crossfade as f32 / 10.0);
+            }
+            self.track_ended();
         }
+    }
+
+    /// Time to start crossfading into the next track: crossfade is on,
+    /// the track is within that much of its end, and something follows it.
+    fn crossfade_due(&self) -> bool {
+        if self.crossfade == 0 || self.crossfading || self.live.is_some() {
+            return false;
+        }
+        let secs = self.crossfade as f64 / 10.0;
+        let len = self.queue().current_entry().map_or(0.0, Entry::secs);
+        // Too short to fade over (or the length isn't known).
+        if len <= secs * 2.0 {
+            return false;
+        }
+        len - self.position <= secs && !self.stops_after_this()
+    }
+
+    /// Whether playback stops when the loaded track ends (rather than
+    /// going on to another one), following `track_ended`.
+    fn stops_after_this(&self) -> bool {
+        if self.repeat == Repeat::Single {
+            return false;
+        }
+        let from = match &self.play_from {
+            // More queued after this one.
+            PlayFrom::Queue if self.play_queue.len() > 1 => return false,
+            // The queue runs out: what it interrupted decides (`leave_queue`).
+            PlayFrom::Queue => self.resume_from.as_ref().unwrap_or(&PlayFrom::Playlist),
+            _ if !self.play_queue.is_empty() => return false,
+            from => from,
+        };
+        let list = match from {
+            PlayFrom::Playlist | PlayFrom::Queue => &self.playlist,
+            PlayFrom::Library(q) => q,
+        };
+        let at_end = if self.shuffle && matches!(from, PlayFrom::Playlist) {
+            self.shuffled.done(&self.playlist.entries)
+        } else {
+            list.current == Some(list.len().saturating_sub(1))
+        };
+        let library_done = matches!(from, PlayFrom::Library(_))
+            && at_end
+            && !self.playlist.is_empty();
+        list.is_empty() || (self.repeat == Repeat::Off && at_end && !library_done)
+    }
+
+    /// Fade out on pause and stop, in seconds.
+    fn fade_secs(&self) -> f32 {
+        self.fade_out as f32 / 10.0
     }
 
     /// The list playback is going through: the playlist, or what was
@@ -1287,6 +1359,7 @@ impl App {
         self.end_radio();
         self.position = 0.0;
         self.counted = false;
+        self.crossfading = false;
         self.loaded = None;
         self.playing = false;
         if let PlayFrom::Playlist = self.play_from {
@@ -1477,7 +1550,7 @@ impl App {
             return;
         }
         if let Some(a) = &self.audio {
-            a.stop();
+            a.stop(self.fade_secs());
         }
         self.loaded = None;
         self.playing = false;
@@ -1495,7 +1568,7 @@ impl App {
         }
         if self.playing {
             if let Some(a) = &self.audio {
-                a.pause();
+                a.pause(self.fade_secs());
             }
             self.playing = false;
             return;
@@ -1815,7 +1888,7 @@ impl App {
     fn stop_radio(&mut self) -> Option<String> {
         let live = self.live.take()?;
         if let Some(a) = &self.audio {
-            a.stop();
+            a.stop(self.fade_secs());
         }
         self.playing = false;
         let saved = live.stream.stop_recording().map(|p| format!("Saved “{}”", file_name(&p)));
@@ -2232,6 +2305,7 @@ impl App {
             // Space leader: sort albums by title / year.
             " s" | " p" | " t" | " q" => self.pending = Some(seq),
             " qc" => self.clear_queue(),
+            " ," => self.open_settings(),
             " ti" => self.open_tags(),
             " tb" => self.bulk_tags(),
             "dd" if self.focus == Focus::Playlist && self.playlist_tab == 2 => {
@@ -2313,7 +2387,7 @@ impl App {
 
     /// Keys while the Settings dialog is open.
     fn on_settings_key(&mut self, key: KeyEvent) {
-        use settings_dialog::{BACK_MINUTES, LIBRARY, RADIO, RECORD_DIR, TABS, THEME};
+        use settings_dialog::{BACK_MINUTES, CROSSFADE, LIBRARY, PLAYBACK, RADIO, RECORD_DIR, TABS, THEME};
         let Some(d) = &mut self.settings_dialog else { return };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         d.error = None;
@@ -2364,7 +2438,15 @@ impl App {
             KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => {
                 d.tab = (d.tab + TABS.len() - 1) % TABS.len()
             }
-            KeyCode::Char(c @ '1'..='3') => d.tab = c as usize - '1' as usize,
+            KeyCode::Char(c @ '1'..='4') => d.tab = c as usize - '1' as usize,
+            _ if d.tab == PLAYBACK => match key.code {
+                KeyCode::Char('j') | KeyCode::Down => d.playback_row = CROSSFADE,
+                KeyCode::Char('k') | KeyCode::Up => d.playback_row = settings_dialog::FADE_OUT,
+                KeyCode::Char('+' | '=') => self.change_fade(1),
+                KeyCode::Char('-') => self.change_fade(-1),
+                KeyCode::Char('d') | KeyCode::Delete => self.change_fade(i32::MIN / 2),
+                _ => {}
+            },
             _ if d.tab == RADIO => match key.code {
                 KeyCode::Char('j') | KeyCode::Down => d.radio_row = BACK_MINUTES,
                 KeyCode::Char('k') | KeyCode::Up => d.radio_row = RECORD_DIR,
@@ -2448,6 +2530,21 @@ impl App {
         self.status = format!("R records from {} min back{note}", self.record_back_minutes);
     }
 
+    /// `-` / `+` on a Playback row: `delta` tenths of a second, 0 to 5 s.
+    fn change_fade(&mut self, delta: i32) {
+        let Some(d) = &self.settings_dialog else { return };
+        let crossfade = d.playback_row == settings_dialog::CROSSFADE;
+        let v = if crossfade { &mut self.crossfade } else { &mut self.fade_out };
+        *v = (*v as i32).saturating_add(delta).clamp(0, settings::MAX_FADE as i32) as u16;
+        let secs = settings::tenths(*v);
+        self.status = match (crossfade, *v) {
+            (true, 0) => "Crossfade off".into(),
+            (true, _) => format!("Crossfade {secs} s"),
+            (false, 0) => "Pause and stop at once (no fade out)".into(),
+            (false, _) => format!("Fade out {secs} s on pause and stop"),
+        };
+    }
+
     fn apply_theme(&mut self, i: usize) {
         self.theme = i;
         self.status = format!("Theme: {}", self.t().name);
@@ -2525,7 +2622,7 @@ impl App {
 
     /// A tap in the Settings dialog: select a row; tap it again to use it.
     fn on_settings_tap(&mut self, hit: Hit) {
-        use settings_dialog::{RADIO, RECORD_DIR, THEME};
+        use settings_dialog::{PLAYBACK, RADIO, RECORD_DIR, THEME};
         let folders = self.music_dirs.len();
         let Some(d) = &mut self.settings_dialog else { return };
         if d.adding.is_some() || d.confirm_remove.is_some() {
@@ -2533,6 +2630,7 @@ impl App {
         }
         match hit {
             Hit::SettingsTab(i) => d.tab = i,
+            Hit::SettingsRow(i) if d.tab == PLAYBACK => d.playback_row = i,
             Hit::SettingsRow(i) if d.tab == RADIO => {
                 if d.radio_row == i && i == RECORD_DIR {
                     let dir = self.record_dir.clone().unwrap_or_else(radio::record::default_dir);
@@ -4059,6 +4157,8 @@ impl App {
                 record_dir: self.record_dir.clone().unwrap_or_else(radio::record::default_dir),
                 record_default: self.record_dir.is_none(),
                 back_minutes: self.record_back_minutes,
+                fade_out: self.fade_out,
+                crossfade: self.crossfade,
             };
             if let Some(d) = &mut self.settings_dialog {
                 settings_dialog::draw(t, frame, area, d, &view, &mut self.hits);
@@ -5216,6 +5316,13 @@ impl App {
                 ("Tab", "next tab"),
                 ("Esc", "close"),
             ],
+            Some(d) if d.tab == settings_dialog::PLAYBACK => &[
+                ("jk", "move"),
+                ("-+", "0.1 s"),
+                ("d", "off"),
+                ("Tab", "next tab"),
+                ("Esc", "close"),
+            ],
             Some(d) if d.tab == settings_dialog::THEME => {
                 &[("jk", "move"), ("⏎", "apply"), ("Tab", "next tab"), ("Esc", "close")]
             }
@@ -5374,7 +5481,7 @@ impl App {
                     ("a", "artist mode"),
                     ("u", "rescan"),
                     ("T", "theme"),
-                    ("S", "settings"),
+                    ("␣,", "settings"),
                     ("?", "help"),
                     ("q", "quit"),
                 ],

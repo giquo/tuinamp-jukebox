@@ -11,34 +11,95 @@
 //! `radio::stream`) at a time. Which file comes next
 //! (the playlist, repeat, play counts) is decided in `main.rs`.
 //!
+//! Fades happen here too: every source passes through a gain that ramps
+//! sample by sample on the audio thread (see `Gain`), so a fade is smooth
+//! however seldom the UI looks. A player that's fading out (stop, or the
+//! old track of a crossfade) is set aside in `outgoing` while a fresh one
+//! takes over, and dropped once its fade is done.
+//!
 //! It also *taps* the audio for the spectrum analyzer: each file's samples
 //! pass through `Tap` on their way to the speakers, which keeps a copy of
 //! the newest ones for the UI thread to read.
 
 use std::{
+    cell::RefCell,
     collections::VecDeque,
     fs::File,
     io::BufReader,
     path::Path,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[cfg(not(target_os = "android"))]
-use rodio::{DeviceSinkBuilder, MixerDeviceSink, mixer::Mixer};
-use rodio::{ChannelCount, Decoder, Player, Sample, SampleRate, Source, source::SeekError};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink};
+use rodio::{
+    ChannelCount, Decoder, Player, Sample, SampleRate, Source, mixer::Mixer, source::SeekError,
+};
 
 use crate::spectrum::FFT_SIZE;
 
 pub struct Audio {
-    // Rust drops fields top to bottom, so the player goes before the
-    // device it's connected to.
-    player: Player,
+    // Rust drops fields top to bottom, so the players go before the
+    // device they're connected to.
+    // A RefCell, so all of this works through `&self`.
+    state: RefCell<State>,
+    mixer: Mixer,
     _device: Output,
     tapped: Arc<Tapped>,
+}
+
+struct State {
+    /// What's playing (or paused, or loaded).
+    player: Player,
+    /// The fade of `player`'s source.
+    gain: Arc<Gain>,
+    /// Players fading out, each dropped at its time.
+    outgoing: Vec<(Player, Instant)>,
+    /// A fading pause: really pause at this time.
+    pause_at: Option<Instant>,
+    /// Seconds the next loaded file fades in over (a crossfade).
+    fade_in: Option<f32>,
+    /// Player volume (already squared), for new players too.
+    volume: f32,
+}
+
+impl State {
+    /// Set the playing player aside to fade out over `secs`, and put a
+    /// fresh (paused) one in its place.
+    fn retire(&mut self, mixer: &Mixer, secs: f32) {
+        let fresh = Player::connect_new(mixer);
+        fresh.pause();
+        fresh.set_volume(self.volume);
+        let old = std::mem::replace(&mut self.player, fresh);
+        self.gain.fade_to(0.0, secs);
+        // Only the new one feeds the spectrum.
+        self.gain.tap.store(false, Ordering::Relaxed);
+        self.gain = Arc::new(Gain::new(1.0));
+        self.pause_at = None;
+        self.outgoing.push((old, Instant::now() + Duration::from_secs_f32(secs)));
+    }
+
+    /// Wrap `source` in a tap and make it the only thing queued, paused.
+    fn replace<S: Source + Send + 'static>(&mut self, source: S, tapped: &Arc<Tapped>, fade_in: Option<f32>) {
+        // Empty the queue (this also pauses and resets the position to 0).
+        self.player.clear();
+        tapped.clear();
+        self.pause_at = None;
+        self.gain = Arc::new(Gain::new(1.0));
+        // Fading in: from silence, at the speed that takes `secs`.
+        let start = match fade_in {
+            Some(secs) => {
+                self.gain.fade_to(1.0, secs);
+                0.0
+            }
+            None => 1.0,
+        };
+        self.player.append(Tap::new(source, tapped.clone(), self.gain.clone(), start));
+    }
 }
 
 #[cfg(not(target_os = "android"))]
@@ -73,10 +134,30 @@ impl Audio {
         let player = Player::connect_new(&mixer);
         player.pause();
         Ok(Self {
-            player,
+            state: RefCell::new(State {
+                player,
+                gain: Arc::new(Gain::new(1.0)),
+                outgoing: Vec::new(),
+                pause_at: None,
+                fade_in: None,
+                volume: 1.0,
+            }),
+            mixer,
             _device: device,
             tapped: Arc::default(),
         })
+    }
+
+    /// Call often (every frame): finishes fading pauses, and drops
+    /// players that are done fading out.
+    pub fn tick(&self) {
+        let mut st = self.state.borrow_mut();
+        let now = Instant::now();
+        if st.pause_at.is_some_and(|t| now >= t) {
+            st.pause_at = None;
+            st.player.pause();
+        }
+        st.outgoing.retain(|(p, at)| now < *at && !p.empty());
     }
 
     /// Replace whatever is loaded with `path`, paused at the start.
@@ -96,33 +177,68 @@ impl Audio {
             builder = builder.with_hint(ext);
         }
         let decoder = builder.build().map_err(|e| e.to_string())?;
-        // Empty the queue (this also pauses and resets the position to 0),
-        // then queue the new file, wrapped in the tap.
-        self.player.clear();
-        self.tapped.clear();
-        self.player.append(Tap::new(decoder, self.tapped.clone()));
+        let mut st = self.state.borrow_mut();
+        let fade_in = st.fade_in.take();
+        st.replace(decoder, &self.tapped, fade_in);
         Ok(())
     }
 
     /// Replace whatever is loaded with a live stream (radio), paused.
     pub fn load_live<S: Source + Send + 'static>(&self, source: S) {
-        self.player.clear();
-        self.tapped.clear();
-        self.player.append(Tap::new(source, self.tapped.clone()));
+        let mut st = self.state.borrow_mut();
+        st.fade_in = None;
+        st.replace(source, &self.tapped, None);
     }
 
+    /// Play (or resume) right away at full volume: no fade in, and a
+    /// fading pause that's still going is called off.
     pub fn play(&self) {
-        self.player.play();
+        let mut st = self.state.borrow_mut();
+        st.pause_at = None;
+        st.gain.fade_to(1.0, 0.0);
+        st.player.play();
     }
 
-    pub fn pause(&self) {
-        self.player.pause();
+    /// Pause, fading out over `fade` seconds first (0: at once).
+    pub fn pause(&self, fade: f32) {
+        let mut st = self.state.borrow_mut();
+        if fade <= 0.0 || st.player.is_paused() || st.player.empty() {
+            st.pause_at = None;
+            st.player.pause();
+            return;
+        }
+        if st.pause_at.is_none() {
+            st.gain.fade_to(0.0, fade);
+            st.pause_at = Some(Instant::now() + Duration::from_secs_f32(fade));
+        }
     }
 
-    /// Unload the file.
-    pub fn stop(&self) {
-        self.player.clear();
+    /// Unload the file, fading it out over `fade` seconds (0: at once).
+    /// Something else can be loaded and play meanwhile.
+    pub fn stop(&self, fade: f32) {
+        let mut st = self.state.borrow_mut();
+        st.fade_in = None;
+        let audible = !st.player.is_paused() && !st.player.empty();
+        if fade > 0.0 && audible {
+            // A fading pause that's under way: finish over what's left of it.
+            let fade = st
+                .pause_at
+                .map_or(fade, |t| t.saturating_duration_since(Instant::now()).as_secs_f32());
+            st.retire(&self.mixer, fade);
+        } else {
+            st.pause_at = None;
+            st.player.clear();
+        }
         self.tapped.clear();
+    }
+
+    /// Start a crossfade: what's playing fades out over `out` seconds
+    /// (keeping on playing meanwhile), and the next file `load`ed fades in
+    /// over `fade_in` seconds.
+    pub fn crossfade(&self, out: f32, fade_in: f32) {
+        let mut st = self.state.borrow_mut();
+        st.retire(&self.mixer, out);
+        st.fade_in = Some(fade_in);
     }
 
     /// Copy the newest mono samples into `out` (replacing what's there)
@@ -135,7 +251,9 @@ impl Audio {
 
     /// Jump to `secs` into the track.
     pub fn seek(&self, secs: f64) -> Result<(), String> {
-        self.player
+        self.state
+            .borrow()
+            .player
             .try_seek(Duration::from_secs_f64(secs.max(0.0)))
             .map_err(|e| e.to_string())
     }
@@ -145,18 +263,53 @@ impl Audio {
     /// almost all of the useful range.
     pub fn set_volume(&self, percent: u16) {
         let v = percent.min(100) as f32 / 100.0;
-        self.player.set_volume(v * v);
+        let mut st = self.state.borrow_mut();
+        st.volume = v * v;
+        st.player.set_volume(v * v);
+        for (p, _) in &st.outgoing {
+            p.set_volume(v * v);
+        }
     }
 
     /// Seconds into the loaded track.
     pub fn position(&self) -> f64 {
-        self.player.get_pos().as_secs_f64()
+        self.state.borrow().player.get_pos().as_secs_f64()
     }
 
     /// True once the loaded track has played to the end (or nothing is
     /// loaded).
     pub fn finished(&self) -> bool {
-        self.player.empty()
+        self.state.borrow().player.empty()
+    }
+}
+
+// ─────────────────────────────── fades ───────────────────────────────
+
+/// A source's gain, set from the UI thread and ramped on the audio
+/// thread. f32s are stored as their bits, since there's no atomic f32.
+struct Gain {
+    /// Where the gain is heading, 0 to 1.
+    target: AtomicU32,
+    /// How fast it gets there: gain per second (infinite: at once).
+    speed: AtomicU32,
+    /// Whether this source feeds the spectrum analyzer.
+    tap: AtomicBool,
+}
+
+impl Gain {
+    fn new(target: f32) -> Self {
+        Self {
+            target: AtomicU32::new(target.to_bits()),
+            speed: AtomicU32::new(f32::INFINITY.to_bits()),
+            tap: AtomicBool::new(true),
+        }
+    }
+
+    /// Go to `target` within `secs` (a full 0 to 1 sweep takes `secs`).
+    fn fade_to(&self, target: f32, secs: f32) {
+        let speed = if secs > 0.0 { 1.0 / secs } else { f32::INFINITY };
+        self.speed.store(speed.to_bits(), Ordering::Relaxed);
+        self.target.store(target.to_bits(), Ordering::Relaxed);
     }
 }
 
@@ -179,8 +332,8 @@ impl Tapped {
     }
 }
 
-/// Wraps a `Source` (here, the decoder) and passes every sample through
-/// unchanged, keeping a mono copy in `Tapped`.
+/// Wraps a `Source` (here, the decoder) and passes every sample through,
+/// times its fade's gain, keeping a mono copy in `Tapped`.
 ///
 /// rodio's audio thread calls `next()` about 88,000 times a second (44.1 kHz
 /// stereo) and must never wait, or you'd hear clicks. So samples are
@@ -196,23 +349,54 @@ struct Tap<S> {
     frame_sum: f32,
     frame_pos: u16,
     channels: u16,
+    fade: Arc<Gain>,
+    /// The gain now, and how much it moves per frame towards its target.
+    gain: f32,
+    target: f32,
+    per_frame: f32,
+    tapping: bool,
+    frames: u32,
 }
 
 /// Samples per hand-over: ~6 ms at 44.1 kHz, small next to a 50 ms frame.
 const BATCH: usize = 256;
 
 impl<S: Source> Tap<S> {
-    fn new(inner: S, tapped: Arc<Tapped>) -> Self {
+    fn new(inner: S, tapped: Arc<Tapped>, fade: Arc<Gain>, gain: f32) -> Self {
         tapped
             .sample_rate
             .store(inner.sample_rate().get(), Ordering::Relaxed);
         Self {
+            fade,
+            gain,
+            target: gain,
+            per_frame: f32::INFINITY,
+            tapping: true,
+            frames: 0,
             channels: inner.channels().get(),
             inner,
             tapped,
             pending: Vec::with_capacity(BATCH),
             frame_sum: 0.0,
             frame_pos: 0,
+        }
+    }
+
+    /// Move the gain one frame's worth towards its target. The atomics are
+    /// re-read every 64 frames: often enough (~1.5 ms), and cheap.
+    fn next_frame_gain(&mut self) {
+        self.frames = self.frames.wrapping_add(1);
+        if self.frames % 64 == 1 {
+            let target = f32::from_bits(self.fade.target.load(Ordering::Relaxed));
+            let speed = f32::from_bits(self.fade.speed.load(Ordering::Relaxed));
+            self.target = target;
+            self.per_frame = speed / self.inner.sample_rate().get() as f32;
+            self.tapping = self.fade.tap.load(Ordering::Relaxed);
+        }
+        if self.gain < self.target {
+            self.gain = (self.gain + self.per_frame).min(self.target);
+        } else if self.gain > self.target {
+            self.gain = (self.gain - self.per_frame).max(self.target);
         }
     }
 
@@ -236,11 +420,17 @@ impl<S: Source> Iterator for Tap<S> {
         if self.frame_pos == 0 {
             // Re-read at every frame start, in case it changes mid-file.
             self.channels = self.inner.channels().get();
+            self.next_frame_gain();
         }
-        let s = self.inner.next()?;
+        let s = self.inner.next()? * self.gain;
         self.frame_sum += s;
         self.frame_pos += 1;
         if self.frame_pos >= self.channels {
+            if !self.tapping {
+                self.frame_sum = 0.0;
+                self.frame_pos = 0;
+                return Some(s);
+            }
             self.pending.push(self.frame_sum / self.channels as f32);
             self.frame_sum = 0.0;
             self.frame_pos = 0;
@@ -363,5 +553,45 @@ mod android {
             .open_stream()
             .map_err(|e| e.to_string())?;
         Ok((stream, mixer))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rodio::buffer::SamplesBuffer;
+
+    /// One second of full-scale mono at 100 Hz, through a tap.
+    fn tap(fade: &Arc<Gain>, start: f32) -> Tap<SamplesBuffer> {
+        let src = SamplesBuffer::new(
+            ChannelCount::new(1).unwrap(),
+            SampleRate::new(100).unwrap(),
+            vec![1.0; 100],
+        );
+        Tap::new(src, Arc::default(), fade.clone(), start)
+    }
+
+    #[test]
+    fn fade_out_ramps_to_silence() {
+        let fade = Arc::new(Gain::new(1.0));
+        fade.fade_to(0.0, 0.5);
+        let out: Vec<f32> = tap(&fade, 1.0).collect();
+        // 0.5 s at 100 Hz: 50 frames down, a step of 0.02 each.
+        assert!((out[0] - 0.98).abs() < 1e-4);
+        assert!(out[25] > 0.4 && out[25] < 0.5);
+        assert!(out[49..].iter().all(|&s| s.abs() < 1e-4));
+    }
+
+    #[test]
+    fn fade_in_and_snap() {
+        let fade = Arc::new(Gain::new(1.0));
+        fade.fade_to(1.0, 0.25);
+        let out: Vec<f32> = tap(&fade, 0.0).collect();
+        assert!(out[0] < 0.05 && out[12] > 0.4 && out[12] < 0.6);
+        assert!(out[25..].iter().all(|&s| (s - 1.0).abs() < 1e-4));
+        // Secs 0: at once, as on play.
+        let fade = Arc::new(Gain::new(1.0));
+        fade.fade_to(1.0, 0.0);
+        assert!(tap(&fade, 0.0).all(|s| (s - 1.0).abs() < 1e-4));
     }
 }

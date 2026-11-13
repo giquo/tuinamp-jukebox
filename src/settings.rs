@@ -34,6 +34,24 @@ pub struct Settings {
     pub record_back_minutes: u32,
     /// Where radio recordings go; None for the default (see `radio::record`).
     pub record_dir: Option<PathBuf>,
+    /// Fade out on pause and stop, in tenths of a second (0 to `MAX_FADE`).
+    pub fade_out: u16,
+    /// Crossfade between tracks, in tenths of a second (0: off).
+    pub crossfade: u16,
+}
+
+/// Longest fade out and crossfade, in tenths of a second: 5 s.
+pub const MAX_FADE: u16 = 50;
+
+/// "0.5" → 5 tenths, rounded and kept within 0..=MAX_FADE.
+fn parse_tenths(value: &str) -> Option<u16> {
+    let secs: f64 = value.trim_end_matches('s').trim().parse().ok()?;
+    secs.is_finite().then(|| (secs * 10.0).round().clamp(0.0, MAX_FADE as f64) as u16)
+}
+
+/// 5 tenths → "0.5".
+pub fn tenths(t: u16) -> String {
+    format!("{}.{}", t / 10, t % 10)
 }
 
 impl Default for Settings {
@@ -49,6 +67,8 @@ impl Default for Settings {
             show_remaining: false,
             record_back_minutes: 5,
             record_dir: None,
+            fade_out: 5,
+            crossfade: 0,
         }
     }
 }
@@ -114,6 +134,8 @@ impl Settings {
                         .parse::<u32>()
                         .map_or(s.record_back_minutes, |m| m.clamp(1, MAX_BACK_MINUTES))
                 }
+                "fade_out" => s.fade_out = parse_tenths(value).unwrap_or(s.fade_out),
+                "crossfade" => s.crossfade = parse_tenths(value).unwrap_or(s.crossfade),
                 "record_dir" if !value.is_empty() => s.record_dir = Some(PathBuf::from(value)),
                 "music_dir" if !value.is_empty() => {
                     let dir = PathBuf::from(value);
@@ -151,7 +173,7 @@ impl Settings {
             .collect();
         format!(
             "# TUInamp settings. Saved by the app whenever one changes.\n\
-             # Library folders, one line each (S in the app to change them).\n\
+             # Library folders, one line each (Space , in the app to change them).\n\
              {music_dirs}\
              theme = {}\n\
              album_sort = {album_sort}\n\
@@ -160,6 +182,10 @@ impl Settings {
              shuffle = {}\n\
              repeat = {repeat}\n\
              show_remaining = {}\n\
+             # Seconds (0-5, in steps of 0.1): fade out on pause and stop,\n\
+             # and crossfade between tracks (0 = off).\n\
+             fade_out = {}\n\
+             crossfade = {}\n\
              # Radio: R records from this many minutes back (1-{MAX_BACK_MINUTES}),\n\
              # kept in memory while a station plays.\n\
              record_back_minutes = {}\n\
@@ -169,6 +195,8 @@ impl Settings {
             self.volume,
             self.shuffle,
             self.show_remaining,
+            tenths(self.fade_out),
+            tenths(self.crossfade),
             self.record_back_minutes,
             radio::record::default_dir().display(),
             self.record_dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default(),
@@ -204,6 +232,8 @@ mod tests {
             show_remaining: true,
             record_back_minutes: 12,
             record_dir: Some(PathBuf::from("/tmp/rec")),
+            fade_out: 0,
+            crossfade: 37,
         };
         assert!(Settings::parse(&s.to_text()) == s);
     }
@@ -214,6 +244,16 @@ mod tests {
         assert!(s.theme == 0 && s.volume == 70);
         assert!(s.repeat == Repeat::Single);
         assert!(s.music_dirs == vec![library::default_music_dir()]);
+    }
+
+    #[test]
+    fn fades_in_tenths() {
+        let s = Settings::parse("fade_out = 1.25\ncrossfade = 9\n");
+        assert!(s.fade_out == 13 && s.crossfade == MAX_FADE);
+        let s = Settings::parse("fade_out = -1\ncrossfade = nope\n");
+        assert!(s.fade_out == 0 && s.crossfade == 0);
+        assert_eq!(tenths(5), "0.5");
+        assert_eq!(tenths(50), "5.0");
     }
 
     #[test]

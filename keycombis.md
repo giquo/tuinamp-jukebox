@@ -67,6 +67,7 @@
 - `␣ t b` - bulk edit: in Tracks starts VISUAL to pick tracks; in Artist / Album, all their tracks
 - `␣ s t` - sort albums by title
 - `␣ s y` - sort albums by year
+- `␣ ,` - settings
 
 #### tags (`i`)
 - `i` - tag editor for what's selected: a track (Tracks, Playlist, Player), every
@@ -87,12 +88,15 @@
 - `i` / `Enter` - edit the selection's tags, `p` - add it to the playlist
 - `Esc` - cancel. Leaving the pane or searching drops the selection
 
-#### settings (`S`)
-- `S` - open Settings; `Tab` / `h` `l` / `1` `2` `3` switch tabs, `Esc` closes
+#### settings (`␣ ,`)
+- `␣ ,` (or `S`) - open Settings; `Tab` / `h` `l` / `1` `2` `3` `4` switch tabs, `Esc` closes
 - Library tab: `a` add a folder (`Tab` completes the path), `d` remove one (asks first)
 - Theme tab: `j` / `k` move, `Enter` applies the theme
 - Radio tab: `Enter` edits the recordings folder (`Tab` completes, empty = default), `d` back to
   the default; `-` / `+` set how many minutes back `R` records from
+- Playback tab: `j` / `k` move, `-` / `+` change by 0.1 s (0 to 5 s), `d` off
+  - Fade out: how long pause and stop fade to silence (play always starts at full volume)
+  - Crossfade: how long a track that plays to its end fades into the next one
 - `T` (anywhere) - next theme, staying with light or dark ones
 
 #### help

@@ -44,7 +44,7 @@ Displays the track currently playing.
 #### Playback engine (later)
 - Gapless playback.
 - ReplayGain (track/album).
-- Crossfade.
+- Crossfade (done: Settings → Playback, 0-5 s).
 - **Equalizer** (10-band, Winamp style) with presets.
 
 ---
