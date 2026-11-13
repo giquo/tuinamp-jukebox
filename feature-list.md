@@ -58,8 +58,10 @@ A panel with 3 tabs: **Playlist | Saved Playlists | Queue**.
 **Queue vs Playlist priority:** queued tracks play first; when the queue is empty, playback
 resumes the playlist where it left off (Winamp/foobar style).
 
-**Shuffle and repeat** (decided 2026-11-12): shuffle only applies to the playlist, as a
-shuffled order where every track plays once before any repeats. Of the repeat modes only
+**Shuffle and repeat** (decided 2026-11-12, library added 2026-11-13): on the playlist,
+shuffle is a shuffled order where every track plays once before any repeats. Playing from
+the library's Tracks pane, it shuffles the tracks after the one started (a whole album when
+the album is played). The queue never shuffles. Of the repeat modes only
 repeat-one works on the queue (it repeats the queued track); the queue is never looped.
 
 #### Playlist

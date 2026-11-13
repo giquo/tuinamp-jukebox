@@ -1,4 +1,4 @@
-//! The Settings dialog (`Space ,` or `S`): library folders, the color
+//! The Settings dialog (`Space ,`): library folders, the color
 //! theme, where radio recordings go, and fades.
 //!
 //! This file holds the dialog's own state and drawing. What its keys *do*

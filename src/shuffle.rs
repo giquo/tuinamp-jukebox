@@ -111,6 +111,15 @@ impl Shuffle {
         (0..entries.len()).filter(|&i| !played.contains(&entries[i].path)).collect()
     }
 
+    /// Put `items` in a random order (Fisher–Yates), for shuffling what's
+    /// played from the library, where the snapshot itself is reordered.
+    pub fn mix<T>(&mut self, items: &mut [T]) {
+        for i in (1..items.len()).rev() {
+            let j = self.random() as usize % (i + 1);
+            items.swap(i, j);
+        }
+    }
+
     /// Xorshift64: three shifts and XORs make the next number.
     fn random(&mut self) -> u64 {
         let mut x = self.rng;
@@ -210,6 +219,16 @@ mod tests {
         let next = s.next(&e).unwrap();
         assert_ne!(next, last);
         assert!(!s.done(&e));
+    }
+
+    #[test]
+    fn mix_keeps_every_item() {
+        let mut s = Shuffle::with_seed(9);
+        let mut v: Vec<usize> = (0..50).collect();
+        s.mix(&mut v);
+        assert_ne!(v, (0..50).collect::<Vec<_>>());
+        v.sort();
+        assert_eq!(v, (0..50).collect::<Vec<_>>());
     }
 
     #[test]

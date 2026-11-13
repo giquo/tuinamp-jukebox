@@ -18,9 +18,14 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   in Settings → Playback or `crossfade` in settings.conf. It applies when
   a track plays to its end and another follows; the last track of the
   playlist (with repeat off) plays out as it is.
-- `␣ ,` opens Settings (`S` still works too).
+- `␣ ,` opens Settings.
+- Shuffle also applies to tracks played from the library: Enter on a track
+  in the Tracks pane shuffles the ones after it, and Enter on an album
+  plays the whole album shuffled. Turning shuffle off mid-way puts the
+  upcoming tracks back in order; Previous goes back through what played.
 
 ### Changed
+- `S` no longer opens Settings; it's `␣ ,` now.
 - The Youtube tab is hidden (and `6` does nothing) until YouTube Music
   actually works.
 

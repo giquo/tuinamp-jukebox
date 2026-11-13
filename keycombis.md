@@ -89,7 +89,7 @@
 - `Esc` - cancel. Leaving the pane or searching drops the selection
 
 #### settings (`␣ ,`)
-- `␣ ,` (or `S`) - open Settings; `Tab` / `h` `l` / `1` `2` `3` `4` switch tabs, `Esc` closes
+- `␣ ,` - open Settings; `Tab` / `h` `l` / `1` `2` `3` `4` switch tabs, `Esc` closes
 - Library tab: `a` add a folder (`Tab` completes the path), `d` remove one (asks first)
 - Theme tab: `j` / `k` move, `Enter` applies the theme
 - Radio tab: `Enter` edits the recordings folder (`Tab` completes, empty = default), `d` back to

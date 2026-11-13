@@ -565,7 +565,7 @@ struct App {
     confirm_quit: bool,
     /// The `?` cheatsheet, when open.
     help: Option<Help>,
-    /// The Settings dialog (`S`), when open.
+    /// The Settings dialog (`␣ ,`), when open.
     settings_dialog: Option<SettingsDialog>,
     /// The tag editor (`i`), when open.
     tag_edit: Option<TagEditor>,
@@ -614,6 +614,9 @@ struct App {
     shuffle: bool,
     /// What shuffle has played, for Previous (see `shuffle`).
     shuffled: shuffle::Shuffle,
+    /// The order tracks played from the library came in, so turning
+    /// shuffle off can put the upcoming ones back in it.
+    library_order: Vec<PathBuf>,
     repeat: Repeat,
     playlist_tab: usize, // 0 Playlist, 1 Manage, 2 Queue
     main_tab: usize,     // 0 Library, 1 Radio (2 Youtube, hidden)
@@ -811,6 +814,7 @@ impl App {
             muted: false,
             shuffle: settings.shuffle,
             shuffled: shuffle::Shuffle::new(),
+            library_order: Vec::new(),
             repeat: settings.repeat,
             playlist_tab: 0,
             main_tab: 0,
@@ -1469,8 +1473,9 @@ impl App {
         true
     }
 
-    /// Shuffle is on and the playlist is what's playing: it only applies
-    /// there, not to the queue or what's played from the library.
+    /// Shuffle is on and the playlist is what's playing. (What's played
+    /// from the library shuffles by reordering its snapshot instead, see
+    /// `mix_library`; the queue never shuffles.)
     fn shuffling(&self) -> bool {
         self.shuffle && matches!(self.play_from, PlayFrom::Playlist)
     }
@@ -1494,6 +1499,27 @@ impl App {
             && let Some(e) = self.playlist.current_entry()
         {
             self.shuffled.record(&e.path);
+        }
+        self.mix_library();
+    }
+
+    /// Playing from the library (or about to go back to it after the
+    /// queue): the tracks after the current one are put in a random order
+    /// with shuffle on, or back in the order they came in with it off.
+    /// What already played stays where it is, so Previous still walks back
+    /// through it.
+    fn mix_library(&mut self) {
+        let q = match (&mut self.play_from, &mut self.resume_from) {
+            (PlayFrom::Library(q), _) | (PlayFrom::Queue, Some(PlayFrom::Library(q))) => q,
+            _ => return,
+        };
+        let from = q.current.map_or(0, |c| c + 1).min(q.entries.len());
+        let upcoming = &mut q.entries[from..];
+        if self.shuffle {
+            self.shuffled.mix(upcoming);
+        } else {
+            let order = &self.library_order;
+            upcoming.sort_by_key(|e| order.iter().position(|p| p == &e.path).unwrap_or(usize::MAX));
         }
     }
 
@@ -1630,7 +1656,9 @@ impl App {
         if q.is_empty() {
             return;
         }
+        self.library_order = q.entries.iter().map(|e| e.path.clone()).collect();
         self.play_from = PlayFrom::Library(q);
+        self.mix_library();
         self.load_current(true);
     }
 
@@ -1646,6 +1674,11 @@ impl App {
         if q.is_empty() {
             self.status = "Nothing to play".into();
             return;
+        }
+        self.library_order = q.entries.iter().map(|e| e.path.clone()).collect();
+        // Shuffling: the whole album, so it doesn't always start on track 1.
+        if self.shuffle {
+            self.shuffled.mix(&mut q.entries);
         }
         q.current = Some(0);
         self.status = if self.browser.sel[1] == 0 {
@@ -2211,7 +2244,7 @@ impl App {
     }
 
     /// `T`: the next theme, staying with light or dark ones. To switch
-    /// between them, pick one in Settings (`S`).
+    /// between them, pick one in Settings (`␣ ,`).
     fn cycle_theme(&mut self) {
         self.theme = theme::next_alike(self.theme);
         let kind = if self.t().light { "light" } else { "dark" };
@@ -2433,7 +2466,7 @@ impl App {
 
         let folders = self.music_dirs.len();
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q' | 'S') => self.settings_dialog = None,
+            KeyCode::Esc | KeyCode::Char('q') => self.settings_dialog = None,
             KeyCode::Tab | KeyCode::Char('l') | KeyCode::Right => d.tab = (d.tab + 1) % TABS.len(),
             KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => {
                 d.tab = (d.tab + TABS.len() - 1) % TABS.len()
@@ -3993,7 +4026,6 @@ impl App {
             KeyCode::Char('?') => self.help = Some(Help::default()),
             KeyCode::Char('u') => self.rescan(),
             KeyCode::Char('T') => self.cycle_theme(),
-            KeyCode::Char('S') => self.open_settings(),
             KeyCode::Enter => match self.focus {
                 Focus::Library(1) => self.play_album(),
                 Focus::Library(2) => self.enter_in_tracks(),
