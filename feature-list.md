@@ -36,10 +36,10 @@ Displays the track currently playing.
 - **Volume bar**, with a clickable speaker button to mute/unmute.
 - **Shuffle** button.
 - **Repeat** button, cycles through: `repeat playlist` → `repeat single track` → `off`.
-- **Playback speed**: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×, shown next to the seek bar. (planned, 0.7.0)
+- **Playback speed**: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×, shown next to the seek bar. (planned, 0.6.0)
   - Keeps the pitch (time-stretching), so voices don't sound higher or lower.
 - **A-B repeat**: loop part of a track between a start time and an end time, typed in two
-  fields (`mm:ss`). (planned, 0.7.0)
+  fields (`mm:ss`). (planned, 0.6.0)
 
 #### Playback engine (later)
 - Gapless playback.
@@ -165,7 +165,7 @@ and fix them here.
 ### UI / UX
 - Album art display (`ratatui-image`: Kitty / Sixel / halfblocks fallback). (later)
 - Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). Persisting the choice comes with the config file.
-- **User themes** (planned, 0.6.0): create a theme in Settings → Theme (from scratch or
+- **User themes** (planned, 0.5.0): create a theme in Settings → Theme (from scratch or
   starting from a copy of any theme), and edit or delete it later. Only user themes can be
   edited; built-in ones stay as they are. Each is a file in `~/.config/tuinamp/themes/`.
   - The editor shows the theme file's path in a read-only field. In it, vim `v` selects

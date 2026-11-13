@@ -9,6 +9,8 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-12
+
 ### Added
 - Shuffle works (the button and `s` only toggled it before): the playlist
   plays in a shuffled order where every track plays once before any
@@ -195,21 +197,17 @@ and internet radio, usable on desktop Linux and on Android (Termux).
 Planned milestones, ordered by what builds on what. Each one is a minor
 release; fixes in between bump the patch number (0.3.1, 0.3.2, ...).
 
-### 0.3.0 - Saved playlists
-- Save / save as, load, append, rename and delete are in (in 0.2.0).
-- Restoring the last session (playlist, track, position) is in too.
+Saved playlists, restoring the session (0.2.0) and the play queue with
+shuffle (0.2.0, 0.3.0) were milestones of their own and are done, so the
+ones after them each moved one number earlier (the tag editor from 0.5.0
+to 0.4.0, and so on).
 
-### 0.4.0 - Queue
-- The play queue is in (in 0.2.0), the open questions are answered (see
-  the feature list), and shuffle and keeping the queue are in (see
-  Unreleased). Maybe still: a history of what it played.
-
-### 0.5.0 - Tag editor
+### 0.4.0 - Tag editor
 - The single-track form and bulk editing are in (in 0.2.0). Still to
   come: fill tags from the file name (`%track% - %title%`) and the other way
   round.
 
-### 0.6.0 - Config
+### 0.5.0 - Config
 - A TOML config file (music folders, theme, glyph mode) that replaces
   `settings.conf`, migrating existing settings.
 - Remappable keys, done once the key map has settled.
@@ -225,7 +223,7 @@ release; fixes in between bump the patch number (0.3.1, 0.3.2, ...).
   in Settings, saved in the config file. Every UI string goes through one
   lookup, so adding a language later is one more file.
 
-### 0.7.0 - Speed, A-B repeat and equalizer
+### 0.6.0 - Speed, A-B repeat and equalizer
 - Playback speed in steps: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×,
   keeping the pitch (time-stretching). The head unit already shows the
   speed (always 1× for now).
@@ -233,11 +231,11 @@ release; fixes in between bump the patch number (0.3.1, 0.3.2, ...).
   in two fields.
 - Equalizer: 10 bands, with presets.
 
-### 0.8.0 - More radio formats
+### 0.7.0 - More radio formats
 - HLS (`.m3u8`) streams, HE-AAC and Opus. Likely needs decoders outside
   Symphonia, so it may slip without holding up the rest.
 
-### 0.9.0 - Release candidate
+### 0.8.0 - Release candidate
 - Polish, documentation and fixes from everyday use, then 1.0.0.
 - A TUInamp mascot: a sheep drawn in block characters (art by giquo).
 
@@ -259,9 +257,11 @@ release:
   also does Windows' and macOS' media controls.
 
 Marked as *later* in the feature list, not needed for 1.0.0: gapless
-playback, ReplayGain, crossfade, file watching, station discovery,
+playback, ReplayGain, crossfade, a history of what the queue played,
+file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/giquo/tuinamp-jukebox/releases/tag/v0.1.0
