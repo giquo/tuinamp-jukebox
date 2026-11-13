@@ -112,10 +112,11 @@ Displays the user's local music in 3 sub-panes (Musicmatch style):
 Each sub-pane lists its category, including an **All** entry.
 
 - Tracks with no Album Artist tag fall back to Artist. Compilations are grouped under "Various Artists".
-- ❓ Playing order for "All": proposed album artist → year → album → disc → track number.
-- ❓ Enter/double-click on a track: replace playlist, append to playlist, or queue? Proposed: Enter = play (replace playlist with the current selection), `a` = append, `q` = queue.
+- Playing order for "All": album artist → year → album → disc → track number. (done)
+- Enter / double tap on a track plays it and the rest of the Tracks pane after it, without
+  touching the playlist (on an album: the whole album); `p` appends to the playlist, `e` queues. (done)
 - **Search / filter** (`/`, vim style) across artist/album/title.
-- Sorting options (name, year, date added).
+- Sorting options: name and year (done); date added (later).
 - Library management:
   - Configurable music folders.
   - Initial scan plus rescan (later: file watching for changes).
