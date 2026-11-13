@@ -72,6 +72,7 @@ const TITLE_MANAGE: &str = "\u{f0900} Manage"; // md-playlist_edit
 const TITLE_QUEUE: &str = "\u{f0411} Queue"; // md-playlist_play
 const TITLE_LIBRARY: &str = "\u{f0ba9} Library"; // md-library_shelves
 const TITLE_RADIO: &str = "\u{f0439} Radio"; // md-radio
+#[allow(dead_code)] // Youtube tab hidden until it does something
 const TITLE_YOUTUBE: &str = "\u{f05c3} Youtube"; // md-youtube
 const TITLE_ALBUM_ARTIST: &str = "\u{f0849} Album Artist"; // md-account_group
 const TITLE_ARTIST: &str = "\u{f0803} Artist"; // md-account_music
@@ -236,7 +237,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Home End G", "top / bottom"),
             ("Ctrl+h j k l", "move between panels"),
             ("1 2 3", "Playlist · Manage · Queue"),
-            ("4 5 6", "Library · Radio · Youtube"),
+            ("4 5", "Library · Radio"),
             ("Enter", "play selected track or album (else play/pause)"),
             ("c", "play / pause"),
             ("x", "stop"),
@@ -614,7 +615,7 @@ struct App {
     shuffled: shuffle::Shuffle,
     repeat: Repeat,
     playlist_tab: usize, // 0 Playlist, 1 Manage, 2 Queue
-    main_tab: usize,     // 0 Library, 1 Radio, 2 Youtube
+    main_tab: usize,     // 0 Library, 1 Radio (2 Youtube, hidden)
     focus: Focus,
     playlist_state: TableState,
     saved_state: TableState,
@@ -3771,7 +3772,7 @@ impl App {
         self.scroll(delta);
     }
 
-    /// Show tab `n` (0-2 the playlist panel's, 3-5 the library panel's)
+    /// Show tab `n` (0-2 the playlist panel's, 3-4 the library panel's)
     /// and focus its panel.
     fn go_to_tab(&mut self, n: usize) {
         if n < 3 {
@@ -3936,7 +3937,7 @@ impl App {
             KeyCode::Char('a') => self.browser.toggle_mode(&self.lib),
             // Tabs by number, like cmus views: 1-3 Playlist / Manage /
             // Queue, 4-6 Library / Radio / Youtube. Focus goes there too.
-            KeyCode::Char(c @ '1'..='6') => self.go_to_tab(c as usize - '1' as usize),
+            KeyCode::Char(c @ '1'..='5') => self.go_to_tab(c as usize - '1' as usize),
             KeyCode::Char('j') | KeyCode::Down => self.scroll(1),
             KeyCode::Char('k') | KeyCode::Up => self.scroll(-1),
             KeyCode::PageDown => self.scroll(20),
@@ -4894,12 +4895,12 @@ impl App {
             .push((area, Hit::Panel(Focus::Library(self.last_lib_pane))));
         let [tab_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
-        let tab_line = tabs(t, &[TITLE_LIBRARY, TITLE_RADIO, TITLE_YOUTUBE], self.main_tab);
+        let tab_line = tabs(t, &[TITLE_LIBRARY, TITLE_RADIO], self.main_tab);
         line_hits(
             &mut self.hits,
             tab_bar,
             &tab_line,
-            (3..6).map(|n| Some(Hit::Tab(n))),
+            (3..5).map(|n| Some(Hit::Tab(n))),
         );
         // The search box hugs the right edge.
         let search_width = (search.width() as u16).min(tab_bar.width);

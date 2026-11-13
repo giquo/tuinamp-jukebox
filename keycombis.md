@@ -19,7 +19,6 @@
 - `3` - queue
 - `4` - library
 - `5` - radio
-- `6` - youtube
 
 #### radio (tab `5`)
 - `Enter` - play the selected station (on the one playing: stop)

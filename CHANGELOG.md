@@ -9,6 +9,10 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 
 ## [Unreleased]
 
+### Changed
+- The Youtube tab is hidden (and `6` does nothing) until YouTube Music
+  actually works.
+
 ## [0.3.0] - 2026-11-12
 
 ### Added
