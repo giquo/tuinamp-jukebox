@@ -23,11 +23,19 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   in the Tracks pane shuffles the ones after it, and Enter on an album
   plays the whole album shuffled. Turning shuffle off mid-way puts the
   upcoming tracks back in order; Previous goes back through what played.
+- YouTube, a first draft (tab `6`): `/` searches YouTube's public
+  catalogue (no account), Enter plays a song, `p` adds it to the
+  playlist, `e` queues it. Needs `yt-dlp` on the PATH. A song plays
+  while it downloads (it starts after a few seconds) and is saved to
+  `~/.cache/tuinamp/youtube/`; adding one starts its download too. Seeking
+  works once the download is done; from then on it plays like any file.
+  Playlists, saved playlists and the session keep YouTube songs; if the
+  cache is cleared they're fetched again.
+- The Playlist and Queue show where each track comes from: a note for
+  your own files, the YouTube logo for YouTube songs.
 
 ### Changed
 - `S` no longer opens Settings; it's `␣ ,` now.
-- The Youtube tab is hidden (and `6` does nothing) until YouTube Music
-  actually works.
 
 ## [0.3.0] - 2026-11-12
 

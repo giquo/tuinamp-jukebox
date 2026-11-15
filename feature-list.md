@@ -161,6 +161,14 @@ and fix them here.
 #### YouTube Music (later, optional)
 - No official API: would rely on yt-dlp or an unofficial client (like a port of `ytmusicapi`).
 - These break often and are in a terms-of-service gray area, so keep this as the last, optional feature.
+- Draft (done): search YouTube's public catalogue through `yt-dlp` (`ytsearch`), play a
+  song, add it to the playlist or queue. A song plays while it downloads to
+  `~/.cache/tuinamp/youtube/<id>.m4a` (seeking once it's all there), then
+  plays like a file.
+  The Playlist and Queue mark YouTube songs with the YouTube logo.
+- Later: sign in, for your own YouTube Music library and playlists (the profile).
+- Later: YouTube Music's own song search (real artist / album, not the channel),
+  seeking before the download is done, clearing the cache.
 
 ---
 

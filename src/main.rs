@@ -23,6 +23,7 @@ mod spectrum;
 mod tag_edit;
 mod theme;
 mod waveform;
+mod youtube;
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -72,7 +73,6 @@ const TITLE_MANAGE: &str = "\u{f0900} Manage"; // md-playlist_edit
 const TITLE_QUEUE: &str = "\u{f0411} Queue"; // md-playlist_play
 const TITLE_LIBRARY: &str = "\u{f0ba9} Library"; // md-library_shelves
 const TITLE_RADIO: &str = "\u{f0439} Radio"; // md-radio
-#[allow(dead_code)] // Youtube tab hidden until it does something
 const TITLE_YOUTUBE: &str = "\u{f05c3} Youtube"; // md-youtube
 const TITLE_ALBUM_ARTIST: &str = "\u{f0849} Album Artist"; // md-account_group
 const TITLE_ARTIST: &str = "\u{f0803} Artist"; // md-account_music
@@ -94,6 +94,7 @@ const ICON_VOL: &str = "\u{f028}";
 const ICON_MUTE: &str = "\u{f026}";
 const ICON_MUSIC: &str = "\u{f001}";
 const ICON_RADIO: &str = "\u{f0439}"; // md-radio
+const ICON_YOUTUBE: &str = "\u{f05c3}"; // md-youtube
 
 
 #[derive(Clone, Copy, PartialEq)]
@@ -224,6 +225,17 @@ enum RowList {
     Tracks,
     Stations,
     Queue,
+    Youtube,
+}
+
+/// A YouTube song playing while it downloads (see `youtube`).
+struct YtStream {
+    path: PathBuf,
+    stream: radio::stream::Stream,
+    /// Start playing once it's handed to the player (else: paused).
+    start: bool,
+    /// Handed to the player already.
+    attached: bool,
 }
 
 /// The `?` cheatsheet: sections of (keys, what they do).
@@ -237,7 +249,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Home End G", "top / bottom"),
             ("Ctrl+h j k l", "move between panels"),
             ("1 2 3", "Playlist · Manage · Queue"),
-            ("4 5", "Library · Radio"),
+            ("4 5 6", "Library · Radio · Youtube"),
             ("Enter", "play selected track or album (else play/pause)"),
             ("c", "play / pause"),
             ("x", "stop"),
@@ -337,6 +349,17 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl+u", "clear (differs: on all)"),
             ("Ctrl+r", "undo the field"),
             ("Esc", "close"),
+        ],
+    ),
+    (
+        "Youtube   tab 6",
+        &[
+            ("/", "search YouTube (Enter runs it)"),
+            ("Enter", "play the song now"),
+            ("p", "add it to the playlist"),
+            ("e", "add it to the queue"),
+            ("", "plays while it downloads (yt-dlp);"),
+            ("", "seeking works once it's downloaded"),
         ],
     ),
     (
@@ -619,7 +642,7 @@ struct App {
     library_order: Vec<PathBuf>,
     repeat: Repeat,
     playlist_tab: usize, // 0 Playlist, 1 Manage, 2 Queue
-    main_tab: usize,     // 0 Library, 1 Radio (2 Youtube, hidden)
+    main_tab: usize,     // 0 Library, 1 Radio, 2 Youtube
     focus: Focus,
     playlist_state: TableState,
     saved_state: TableState,
@@ -726,6 +749,25 @@ struct App {
     confirm_delete: Option<usize>,
     /// The station on air, or tuning in.
     live: Option<Live>,
+
+    // ── youtube ──
+    yt: youtube::Youtube,
+    /// The last search's results, and what was searched for.
+    yt_results: Vec<youtube::Song>,
+    yt_state: TableState,
+    yt_query: String,
+    /// Typing a search in the Youtube tab, and what's typed so far.
+    yt_typing: bool,
+    yt_input: String,
+    /// A search is on its way.
+    yt_searching: bool,
+    /// The YouTube song loaded while it downloads: `load_current` found it
+    /// wasn't on disk yet. Once it's downloaded it keeps streaming to the
+    /// end; a seek reopens it as a file.
+    yt_stream: Option<YtStream>,
+    /// The stream played before it, kept until the next one starts, so a
+    /// fade out (crossfade, stop) can finish: dropping a stream silences it.
+    yt_prev: Option<radio::stream::Stream>,
     /// While the radio is what the player shows: its station, kept after
     /// stopping so `c` can tune in again. Cleared when a track plays.
     radio_resume: Option<radio::Station>,
@@ -798,6 +840,15 @@ impl App {
             station_edit: None,
             confirm_delete: None,
             live: None,
+            yt: youtube::Youtube::new(),
+            yt_results: Vec::new(),
+            yt_state: TableState::default(),
+            yt_query: String::new(),
+            yt_typing: false,
+            yt_input: String::new(),
+            yt_searching: false,
+            yt_stream: None,
+            yt_prev: None,
             radio_resume: None,
             needle: 0.0,
             viz_bars: Vec::new(),
@@ -1046,6 +1097,7 @@ impl App {
             self.poll_scan();
             self.tick_playback();
             self.tick_radio();
+            self.poll_youtube();
             self.sync_cover();
             self.sync_waveform();
             self.poll_tag_save();
@@ -1377,6 +1429,28 @@ impl App {
         let Some(entry) = entry else {
             return false;
         };
+        if let Some(old) = self.yt_stream.take() {
+            self.yt_prev = Some(old.stream);
+        }
+        // A YouTube song that isn't downloaded yet: play it as it
+        // downloads. `poll_youtube` hands it to the player once a bit of
+        // it is in.
+        if let Some(id) = youtube::id_of(&entry.path)
+            && !entry.path.exists()
+        {
+            let (path, title) = (entry.path.clone(), entry.title.clone());
+            let id = id.to_string();
+            if let Some(reader) = self.yt.stream(&id) {
+                self.yt_stream = Some(YtStream {
+                    path,
+                    stream: radio::stream::Stream::from_reader(reader, "audio/mp4"),
+                    start,
+                    attached: false,
+                });
+                self.status = format!("Loading “{title}” from YouTube…");
+                return true;
+            }
+        }
         // Shuffle remembers what played, for Previous.
         if self.shuffle && matches!(self.play_from, PlayFrom::Playlist) {
             self.shuffled.record(&entry.path);
@@ -1408,7 +1482,7 @@ impl App {
         if self.radio_resume.is_some() {
             return self.step_station(forward);
         }
-        let start = self.playing;
+        let start = self.playing || self.yt_stream.as_ref().is_some_and(|y| !y.attached && y.start);
         // Queued tracks go first. Back stays with the queued track
         // (from its start): the queue has nothing behind it.
         if matches!(self.play_from, PlayFrom::Queue) {
@@ -1578,6 +1652,10 @@ impl App {
         if let Some(a) = &self.audio {
             a.stop(self.fade_secs());
         }
+        // The download goes on, into the cache.
+        if let Some(old) = self.yt_stream.take() {
+            self.yt_prev = Some(old.stream);
+        }
         self.loaded = None;
         self.playing = false;
         self.position = 0.0;
@@ -1591,6 +1669,14 @@ impl App {
         }
         if let Some(st) = self.radio_resume.clone() {
             return self.play_station(st);
+        }
+        // Still loading: whether it starts once enough is in.
+        if let Some(y) = &mut self.yt_stream
+            && !y.attached
+        {
+            y.start = !y.start;
+            self.status = if y.start { "Plays once it's loaded" } else { "Paused (still loading)" }.into();
+            return;
         }
         if self.playing {
             if let Some(a) = &self.audio {
@@ -1692,7 +1778,9 @@ impl App {
 
     /// h/l with the player focused: jump `delta` seconds.
     fn seek_by(&mut self, delta: f64) {
-        let Some(audio) = &self.audio else { return };
+        if self.audio.is_none() {
+            return;
+        }
         if self.radio_resume.is_some() {
             return; // live: nothing to seek in
         }
@@ -1701,7 +1789,7 @@ impl App {
         }
         let len = self.queue().current_entry().map_or(0.0, Entry::secs);
         let target = (self.position + delta).clamp(0.0, len);
-        match audio.seek(target) {
+        match self.seek_to(target) {
             Ok(()) => self.position = target,
             Err(e) => self.status = format!("Can't seek: {e}"),
         }
@@ -1931,6 +2019,182 @@ impl App {
         saved
     }
 
+    // ───────────────────────────── youtube ─────────────────────────────
+
+    /// Every frame: take in search results, and play a song that was
+    /// waiting to be fetched.
+    fn poll_youtube(&mut self) {
+        for event in self.yt.poll() {
+            match event {
+                youtube::Event::Found { query, result } => {
+                    // An older search finishing after a newer one started.
+                    if query != self.yt_query {
+                        continue;
+                    }
+                    self.yt_searching = false;
+                    match result {
+                        Ok(songs) => {
+                            self.status = match songs.len() {
+                                0 => format!("Nothing found for “{query}”"),
+                                n => format!("{n} results for “{query}”"),
+                            };
+                            self.yt_state.select((!songs.is_empty()).then_some(0));
+                            *self.yt_state.offset_mut() = 0;
+                            self.yt_results = songs;
+                        }
+                        Err(e) => self.status = format!("YouTube search failed: {e}"),
+                    }
+                }
+                youtube::Event::Fetched { id, result } => match result {
+                    // The waveform couldn't be read while the file wasn't
+                    // there: try again now that it is.
+                    Ok(()) => {
+                        let path = youtube::path_for(&id);
+                        if self.wave_failed.as_ref() == Some(&path) {
+                            self.wave_failed = None;
+                        }
+                    }
+                    Err(e) => self.status = format!("Couldn't fetch a YouTube song: {e}"),
+                },
+            }
+        }
+        self.tick_yt_stream();
+    }
+
+    /// Every frame, for the song streaming as it downloads: hand it to the
+    /// player once enough is decoded to play without stuttering, and say
+    /// if it fails.
+    fn tick_yt_stream(&mut self) {
+        let Some(y) = &mut self.yt_stream else { return };
+        if let Some(e) = y.stream.error() {
+            // Once: the stream goes. If it was playing, the song ends there
+            // and the next track plays.
+            self.status = format!("YouTube: {e}");
+            self.yt_stream = None;
+            return;
+        }
+        if y.attached || !y.stream.ready() {
+            return;
+        }
+        let (Some(audio), Some(src)) = (&self.audio, y.stream.source()) else { return };
+        audio.load_live(src);
+        if y.start {
+            audio.play();
+        }
+        y.attached = true;
+        self.playing = y.start;
+        self.loaded = Some(y.path.clone());
+        self.status.clear();
+    }
+
+    /// Jump to `target` seconds. A song still streaming can't seek; once
+    /// its download is done, it's reopened as a file, which can.
+    fn seek_to(&mut self, target: f64) -> Result<(), String> {
+        let Some(audio) = &self.audio else { return Ok(()) };
+        if let Some(y) = &self.yt_stream {
+            if !y.path.exists() {
+                return Err("still downloading, try again in a moment".into());
+            }
+            audio.load(&y.path)?;
+            if self.playing {
+                audio.play();
+            }
+            if let Some(old) = self.yt_stream.take() {
+                self.yt_prev = Some(old.stream);
+            }
+        }
+        audio.seek(target)
+    }
+
+    /// Start downloading the YouTube songs among `entries`, so they're
+    /// ready by the time they play.
+    fn prefetch(&mut self, entries: &[Entry]) {
+        for e in entries {
+            if let Some(id) = youtube::id_of(&e.path) {
+                self.yt.fetch(id);
+            }
+        }
+    }
+
+    /// The result selected in the Youtube tab, as a playlist entry.
+    fn selected_song_entry(&self) -> Option<Entry> {
+        let song = self.yt_results.get(self.yt_state.selected()?)?;
+        Some(Entry {
+            path: youtube::path_for(&song.id),
+            title: song.title.clone(),
+            artist: song.channel.clone(),
+            album: String::new(),
+            duration_ms: song.secs * 1000,
+            bitrate: None,
+            sample_rate: None,
+        })
+    }
+
+    /// `/` in the Youtube tab: type a search.
+    fn start_yt_search(&mut self) {
+        self.main_tab = 2;
+        self.focus = Focus::Library(self.last_lib_pane);
+        self.yt_typing = true;
+        // A new search, like vim's `/`; Esc keeps the old one.
+        self.yt_input.clear();
+    }
+
+    fn on_yt_search_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Enter => {
+                self.yt_typing = false;
+                let q = self.yt_input.trim().to_string();
+                if q.is_empty() {
+                    return;
+                }
+                self.yt_query = q;
+                self.yt_searching = true;
+                self.status = format!("Searching YouTube for “{}”…", self.yt_query);
+                self.yt.search(&self.yt_query);
+            }
+            KeyCode::Esc => self.yt_typing = false,
+            KeyCode::Backspace => {
+                self.yt_input.pop();
+            }
+            KeyCode::Char(c) => self.yt_input.push(c),
+            _ => {}
+        }
+    }
+
+    /// Enter on a result: play it now, like a track from the library
+    /// (the playlist takes over again after it).
+    fn play_song(&mut self) {
+        let Some(entry) = self.selected_song_entry() else { return };
+        if self.loaded.as_ref() == Some(&entry.path) {
+            return self.toggle_play();
+        }
+        let mut q = Playlist::default();
+        self.library_order = vec![entry.path.clone()];
+        q.add([entry]);
+        self.play_from = PlayFrom::Library(q);
+        self.load_current(true);
+    }
+
+    /// `p` on a result: add it to the playlist (and start fetching it),
+    /// then step down, like `p` in the Tracks pane.
+    fn add_song(&mut self) {
+        let Some(entry) = self.selected_song_entry() else {
+            self.status = "Nothing to add".into();
+            return;
+        };
+        let title = entry.title.clone();
+        self.prefetch(std::slice::from_ref(&entry));
+        self.status = if self.playlist.add([entry]) == 1 {
+            format!("Added “{title}”")
+        } else {
+            format!("“{title}” is already in the playlist")
+        };
+        if self.playlist_state.selected().is_none() {
+            self.playlist_state.select(self.playlist.current);
+        }
+        move_table(&mut self.yt_state, self.yt_results.len(), 1);
+    }
+
     /// Done with the radio altogether: a track is about to play.
     fn end_radio(&mut self) {
         self.stop_radio();
@@ -2094,6 +2358,9 @@ impl App {
 
     /// Text pasted into the terminal. Only the station dialog takes it.
     fn on_paste(&mut self, text: &str) {
+        if self.yt_typing {
+            self.yt_input.push_str(text.trim());
+        }
         if let Some(SettingsDialog { adding: Some(field), .. }) = &mut self.settings_dialog {
             field.insert(text.trim());
         }
@@ -2309,6 +2576,9 @@ impl App {
         match self.focus {
             Focus::Library(_) if self.main_tab == 1 => {
                 move_table(&mut self.station_state, self.stations.list.len(), delta)
+            }
+            Focus::Library(_) if self.main_tab == 2 => {
+                move_table(&mut self.yt_state, self.yt_results.len(), delta)
             }
             Focus::Library(pane) => self.browser.move_selection(&self.lib, pane, delta),
             Focus::Playlist => match self.playlist_tab {
@@ -2904,6 +3174,10 @@ impl App {
         };
         let mut step_down = false;
         let entries = match self.focus {
+            Focus::Library(_) if self.main_tab == 2 => {
+                step_down = true;
+                self.selected_song_entry().into_iter().collect()
+            }
             Focus::Library(_) if self.main_tab != 0 => return,
             Focus::Library(2) => match &self.visual {
                 Some(v) => from_lib(v.rows(b.sel[2]).into_iter().filter_map(|r| b.tracks.get(r).copied()).collect()),
@@ -2937,6 +3211,7 @@ impl App {
         // `add` makes the first track "current"; in the queue only the
         // track playing from it is.
         let current = self.play_queue.current;
+        self.prefetch(&entries);
         let n = self.play_queue.add(entries);
         self.play_queue.current = current;
         if self.queue_state.selected().is_none() && !self.play_queue.is_empty() {
@@ -2954,6 +3229,9 @@ impl App {
         self.pl_visual = None;
         if step_down {
             match self.focus {
+                Focus::Library(_) if self.main_tab == 2 => {
+                    move_table(&mut self.yt_state, self.yt_results.len(), 1)
+                }
                 Focus::Library(2) => self.browser.move_selection(&self.lib, 2, 1),
                 _ => move_table(&mut self.playlist_state, self.playlist.len(), 1),
             }
@@ -3201,7 +3479,9 @@ impl App {
     /// A saved playlist's tracks, and how many of their files are missing.
     fn read_saved(&self, path: &std::path::Path) -> std::io::Result<(Vec<Entry>, usize)> {
         let items = saved::read(path)?;
-        let missing = items.iter().filter(|i| !i.path.exists()).count();
+        // YouTube songs that aren't downloaded yet aren't missing: they're
+        // fetched when they play.
+        let missing = items.iter().filter(|i| !i.path.exists() && !youtube::is_youtube(&i.path)).count();
         let by_path: HashMap<&PathBuf, &library::Item> =
             self.lib.items.iter().map(|it| (&it.track.path, it)).collect();
         let entries = items
@@ -3761,6 +4041,7 @@ impl App {
         match hit {
             Hit::Panel(f) => self.focus = f,
             Hit::Tab(n) => self.go_to_tab(n),
+            Hit::Search if self.main_tab == 2 => self.start_yt_search(),
             Hit::Search => self.start_search(),
             Hit::Rows { list, first } => self.tap_row(list, first + (pos.y - rect.y) as usize),
             Hit::Button(b) => {
@@ -3842,6 +4123,17 @@ impl App {
                     self.station_state.select(Some(i));
                 }
             }
+            RowList::Youtube => {
+                self.focus = Focus::Library(self.last_lib_pane);
+                if i >= self.yt_results.len() {
+                    return;
+                }
+                if self.yt_state.selected() == Some(i) {
+                    self.play_song();
+                } else {
+                    self.yt_state.select(Some(i));
+                }
+            }
             RowList::Artists | RowList::Albums | RowList::Tracks => {
                 let pane = match list {
                     RowList::Artists => 0,
@@ -3882,7 +4174,7 @@ impl App {
                 RowList::Artists => Focus::Library(0),
                 RowList::Albums => Focus::Library(1),
                 RowList::Tracks => Focus::Library(2),
-                RowList::Stations => Focus::Library(self.last_lib_pane),
+                RowList::Stations | RowList::Youtube => Focus::Library(self.last_lib_pane),
             },
             Hit::Panel(f) => f,
             _ => return,
@@ -3892,6 +4184,7 @@ impl App {
         // under a highlight that stays put (`draw` keeps both in range).
         let offset = match focus {
             Focus::Library(_) if self.main_tab == 1 => self.station_state.offset_mut(),
+            Focus::Library(_) if self.main_tab == 2 => self.yt_state.offset_mut(),
             Focus::Library(p @ (0 | 1)) => self.pane_states[p].offset_mut(),
             Focus::Library(_) => self.track_state.offset_mut(),
             Focus::Playlist if self.playlist_tab == 0 => self.playlist_state.offset_mut(),
@@ -3903,7 +4196,7 @@ impl App {
         self.scroll(delta);
     }
 
-    /// Show tab `n` (0-2 the playlist panel's, 3-4 the library panel's)
+    /// Show tab `n` (0-2 the playlist panel's, 3-5 the library panel's)
     /// and focus its panel.
     fn go_to_tab(&mut self, n: usize) {
         if n < 3 {
@@ -3945,6 +4238,9 @@ impl App {
         if self.searching {
             return self.on_search_key(key.code);
         }
+        if self.yt_typing {
+            return self.on_yt_search_key(key.code);
+        }
         if self.pl_searching.is_some() {
             return self.on_pl_search_key(key.code);
         }
@@ -3974,6 +4270,7 @@ impl App {
         }
         // The Radio tab has keys of its own; elsewhere these do the usual.
         let in_radio = self.main_tab == 1 && matches!(self.focus, Focus::Library(_));
+        let in_youtube = self.main_tab == 2 && matches!(self.focus, Focus::Library(_));
         let in_manage = self.focus == Focus::Playlist && self.playlist_tab == 1;
         let in_queue = self.focus == Focus::Playlist && self.playlist_tab == 2;
         let queue_sel = self.queue_state.selected();
@@ -4005,6 +4302,10 @@ impl App {
             KeyCode::Char('R') if in_manage => self.open_rename(),
             KeyCode::Char('d') | KeyCode::Delete if in_manage => self.ask_delete_saved(),
             KeyCode::Enter if in_radio => self.enter_in_radio(),
+            KeyCode::Enter if in_youtube => self.play_song(),
+            KeyCode::Char('p') if in_youtube => self.add_song(),
+            KeyCode::Char('/') if in_youtube => self.start_yt_search(),
+            KeyCode::Char('i' | 'v' | 'V' | 'a') if in_youtube => {}
             KeyCode::Char('a') if in_radio => self.open_station_edit(None),
             KeyCode::Char('e') if in_radio => {
                 if let Some(i) = self.selected_station() {
@@ -4067,7 +4368,7 @@ impl App {
             KeyCode::Char('a') => self.browser.toggle_mode(&self.lib),
             // Tabs by number, like cmus views: 1-3 Playlist / Manage /
             // Queue, 4-6 Library / Radio / Youtube. Focus goes there too.
-            KeyCode::Char(c @ '1'..='5') => self.go_to_tab(c as usize - '1' as usize),
+            KeyCode::Char(c @ '1'..='6') => self.go_to_tab(c as usize - '1' as usize),
             KeyCode::Char('j') | KeyCode::Down => self.scroll(1),
             KeyCode::Char('k') | KeyCode::Up => self.scroll(-1),
             KeyCode::PageDown => self.scroll(20),
@@ -4259,7 +4560,7 @@ impl App {
         match &self.cover {
             _ if radio => draw_placeholder(t, frame, cover, ICON_RADIO),
             Some(c) => c.render(cover, frame.buffer_mut()),
-            None => draw_placeholder(t, frame, cover, ICON_MUSIC),
+            None => draw_placeholder(t, frame, cover, entry.map_or(ICON_MUSIC, |e| track_icon(&e.path))),
         }
 
         frame.render_widget(
@@ -4303,7 +4604,15 @@ impl App {
             _ if radio => self.radio_track_line(),
             Some(e) => Line::from(vec![
                 Span::from(e.title.as_str()).bold(),
-                Span::from(format!(" - {} - {}", e.artist, e.album)).fg(t.muted),
+                // Leave out what's empty (YouTube songs have no album).
+                Span::from(
+                    [e.artist.as_str(), e.album.as_str()]
+                        .iter()
+                        .filter(|s| !s.is_empty())
+                        .map(|s| format!(" - {s}"))
+                        .collect::<String>(),
+                )
+                .fg(t.muted),
             ]),
             None => Line::from("Nothing loaded: add tracks from the library with p".fg(t.dim)),
         };
@@ -4532,6 +4841,95 @@ impl App {
             }),
             Span::from(rec).fg(radio::art::REC_RED).bold(),
         ])
+    }
+
+    /// The Youtube tab: the search line on top, the results under it.
+    fn draw_youtube(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let focused = matches!(self.focus, Focus::Library(_));
+        let n = self.yt_results.len();
+        let sel = self.yt_state.selected();
+        let body = titled_pane(
+            t,
+            frame,
+            area,
+            panel(t, "", focused),
+            TITLE_YOUTUBE,
+            &position(sel.map_or(0, |i| i + 1), n),
+        );
+        let [query, _, body] =
+            Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(body);
+        let line = if self.yt_typing {
+            Line::from(vec![
+                Span::from(" SEARCH ").bg(t.search).fg(t.on_accent).bold(),
+                Span::from(" ").fg(t.search),
+                Span::from(self.yt_input.clone()).fg(t.fg).bold(),
+                Span::from("█").fg(t.search),
+            ])
+        } else if self.yt_query.is_empty() {
+            Line::from(" Press / to search YouTube".fg(t.dim))
+        } else {
+            Line::from(vec![
+                Span::from(format!(" {ICON_YOUTUBE} ")).fg(t.accent),
+                Span::from(self.yt_query.clone()).fg(t.search).bold(),
+                Span::from(if self.yt_searching { "  searching…" } else { "  / new search" }).fg(t.dim),
+            ])
+        };
+        frame.render_widget(line, query);
+        self.hits.push((query, Hit::Search));
+        if n == 0 {
+            let msg = if self.yt_searching {
+                "Searching…"
+            } else if self.yt_query.is_empty() {
+                "Search YouTube's songs with /. Enter plays one, p adds it to the playlist."
+            } else {
+                "Nothing found."
+            };
+            return centered_message(t, frame, body, msg);
+        }
+        let playing = self.loaded.clone().or_else(|| self.yt_stream.as_ref().map(|y| y.path.clone()));
+        let shown = visible_rows(self.yt_state.offset_mut(), sel, n, body.height as usize);
+        let rows = self.yt_results[shown.clone()].iter().zip(shown.clone()).map(|(song, i)| {
+            let path = youtube::path_for(&song.id);
+            let here = playing.as_ref() == Some(&path);
+            // Downloaded already, or on its way.
+            let state = if path.exists() {
+                "●"
+            } else if self.yt.is_fetching(&song.id) {
+                "…"
+            } else {
+                " "
+            };
+            let row = Row::new(vec![
+                Cell::from(if here { ICON_PLAY } else { ICON_YOUTUBE }),
+                Cell::from(song.title.clone()),
+                Cell::from(song.channel.clone()).fg(t.muted),
+                Cell::from(state).fg(t.dim),
+                Cell::from(mmss(song.secs as f64)).fg(t.dim),
+            ])
+            .style(stripe(t, i));
+            if here { row.fg(t.playing).bold() } else { row }
+        });
+        let table = Table::new(
+            rows,
+            [
+                Constraint::Length(1),
+                Constraint::Fill(2),
+                Constraint::Fill(1),
+                Constraint::Length(1),
+                Constraint::Length(5),
+            ],
+        )
+        .row_highlight_style(selection(t, focused));
+        let mut state = TableState::default().with_selected(slice_state(sel, &shown));
+        frame.render_stateful_widget(table, body, &mut state);
+        self.hits.push((
+            body,
+            Hit::Rows {
+                list: RowList::Youtube,
+                first: shown.start,
+            },
+        ));
     }
 
     /// The Radio tab: the stations on top, the radio itself below.
@@ -4855,6 +5253,7 @@ impl App {
                     let row = Row::new(vec![
                         Cell::from(marker),
                         Cell::from(format!("{:>num_width$}", i + 1)).fg(t.dim),
+                        Cell::from(track_icon(&e.path)).fg(t.dim),
                         if matched[i - shown.start] { title.fg(t.search).bold() } else { title },
                         Cell::from(e.artist.as_str()).fg(t.muted),
                         Cell::from(mmss(e.secs())).fg(t.dim),
@@ -4873,6 +5272,7 @@ impl App {
                     [
                         Constraint::Length(1),
                         Constraint::Length(num_width as u16),
+                        Constraint::Length(1),
                         Constraint::Fill(2),
                         Constraint::Fill(1),
                         Constraint::Length(5),
@@ -4953,6 +5353,7 @@ impl App {
                     let row = Row::new(vec![
                         Cell::from(if here { ICON_PLAY } else { " " }),
                         Cell::from(format!("{:>num_width$}", i + 1)).fg(t.dim),
+                        Cell::from(track_icon(&e.path)).fg(t.dim),
                         Cell::from(e.title.as_str()),
                         Cell::from(e.artist.as_str()).fg(t.muted),
                         Cell::from(mmss(e.secs())).fg(t.dim),
@@ -4965,6 +5366,7 @@ impl App {
                     [
                         Constraint::Length(1),
                         Constraint::Length(num_width as u16),
+                        Constraint::Length(1),
                         Constraint::Fill(2),
                         Constraint::Fill(1),
                         Constraint::Length(5),
@@ -4988,7 +5390,10 @@ impl App {
         let t = self.t();
         // While typing a search, the whole library panel switches to the
         // search color with a thick border, so it's obvious where keys go.
-        let (search, border) = if self.searching {
+        let (search, border) = if self.main_tab == 2 {
+            // The Youtube tab's own search, typed in its pane.
+            (Line::from(" / search YouTube… ".fg(t.dim)), Style::new().fg(t.border))
+        } else if self.searching {
             (
                 Line::from(vec![
                     Span::from(" SEARCH ").bg(t.search).fg(t.on_accent).bold(),
@@ -5027,12 +5432,12 @@ impl App {
             .push((area, Hit::Panel(Focus::Library(self.last_lib_pane))));
         let [tab_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
-        let tab_line = tabs(t, &[TITLE_LIBRARY, TITLE_RADIO], self.main_tab);
+        let tab_line = tabs(t, &[TITLE_LIBRARY, TITLE_RADIO, TITLE_YOUTUBE], self.main_tab);
         line_hits(
             &mut self.hits,
             tab_bar,
             &tab_line,
-            (3..5).map(|n| Some(Hit::Tab(n))),
+            (3..6).map(|n| Some(Hit::Tab(n))),
         );
         // The search box hugs the right edge.
         let search_width = (search.width() as u16).min(tab_bar.width);
@@ -5048,7 +5453,7 @@ impl App {
 
         match self.main_tab {
             1 => return self.draw_radio(frame, inner),
-            2 => return centered_message(t, frame, inner, "Youtube Music: coming soon"),
+            2 => return self.draw_youtube(frame, inner),
             _ => {}
         }
 
@@ -5307,6 +5712,9 @@ impl App {
                 ("r", "record"),
                 ("R", "record from back"),
             ],
+            Focus::Library(_) if self.main_tab == 2 => {
+                &[("/", "search YouTube"), ("⏎", "play"), ("p", "add to playlist"), ("e", "queue")]
+            }
             Focus::Library(2) => {
                 &[("p", "add to playlist"), ("e", "queue"), ("⏎", "play from here"), ("i", "tags"), ("v", "select")]
             }
@@ -5985,6 +6393,12 @@ fn toggle(t: &Theme, label: String, on: bool) -> Span<'static> {
     } else {
         s.fg(t.dim)
     }
+}
+
+/// Where a track comes from, for the Playlist and Queue: a note for a
+/// file of your own, the YouTube logo for a YouTube song.
+fn track_icon(path: &std::path::Path) -> &'static str {
+    if youtube::is_youtube(path) { ICON_YOUTUBE } else { ICON_MUSIC }
 }
 
 fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {

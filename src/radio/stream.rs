@@ -118,6 +118,29 @@ impl Stream {
         Self { shared }
     }
 
+    /// Play what `reader` gives, through the same decoder thread and
+    /// queue as a station: for a YouTube song that's still downloading
+    /// (`youtube::Growing`). Unlike a station it has an end, which is
+    /// where the song ends. `mime` tells the decoder the format.
+    pub fn from_reader(reader: impl Read + Send + 'static, mime: &str) -> Self {
+        let shared = Arc::new(Shared::default());
+        shared.connected.store(true, Ordering::Relaxed);
+        shared.info.lock().unwrap().mime = mime.to_string();
+        let (s, mime) = (shared.clone(), mime.to_string());
+        thread::spawn(move || {
+            let (tx, rx) = sync_channel(16);
+            let d = s.clone();
+            thread::spawn(move || {
+                decode(rx, &mime, &d);
+                d.decoder_done.store(true, Ordering::Relaxed);
+            });
+            if let Err(e) = pump(reader, None, tx, &s, true) {
+                s.fail(e);
+            }
+        });
+        Self { shared }
+    }
+
     pub fn connected(&self) -> bool {
         self.shared.connected.load(Ordering::Relaxed)
     }
@@ -256,16 +279,18 @@ fn network(url: &str, shared: &Arc<Shared>) -> Result<(), String> {
         decode(rx, &mime, &s);
         s.decoder_done.store(true, Ordering::Relaxed);
     });
-    pump(resp.into_reader(), metaint, tx, shared)
+    pump(resp.into_reader(), metaint, tx, shared, false)
 }
 
 /// Copy the stream to the recorder and the decoder until it ends or
-/// we're told to stop.
+/// we're told to stop. A station ending is an error; a song (`finite`)
+/// ending is just its end.
 fn pump(
     reader: impl Read,
     metaint: Option<usize>,
     tx: SyncSender<Vec<u8>>,
     shared: &Shared,
+    finite: bool,
 ) -> Result<(), String> {
     let mut reader = IcyReader::new(reader, metaint);
     let mut buf = vec![0; 16 * 1024];
@@ -273,6 +298,9 @@ fn pump(
         let n = reader
             .read(&mut buf)
             .map_err(|e| format!("Connection lost: {e}"))?;
+        if n == 0 && finite {
+            return Ok(());
+        }
         if n == 0 {
             return Err("The station stopped sending".into());
         }

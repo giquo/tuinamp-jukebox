@@ -19,6 +19,15 @@
 - `3` - queue
 - `4` - library
 - `5` - radio
+- `6` - youtube
+
+#### youtube (tab `6`, draft)
+- `/` - type a search, `Enter` runs it, `Esc` cancels
+- `Enter` - play the selected song now (the first time, it plays while it downloads)
+- `p` - add it to the playlist (and start downloading it)
+- `e` - add it to the queue
+- `c` while it's loading - whether it starts once it's in
+- `h` / `l` (Player) seek only once the song is downloaded
 
 #### radio (tab `5`)
 - `Enter` - play the selected station (on the one playing: stop)

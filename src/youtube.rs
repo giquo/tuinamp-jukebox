@@ -1,0 +1,402 @@
+//! YouTube (draft): search the public catalogue and fetch a song's audio,
+//! both through `yt-dlp`, which has to be installed and on the PATH.
+//!
+//! No account, no API key: the search is the one anybody gets on
+//! youtube.com. Signing in (your own YouTube Music library and playlists)
+//! comes later.
+//!
+//! The first time a song plays (or is added), `yt-dlp` downloads its
+//! audio (YouTube's AAC-LC `.m4a`, which our decoder plays) to
+//! `~/.cache/tuinamp/youtube/<video id>.m4a`. It plays while it downloads:
+//!
+//! ```text
+//!  yt-dlp stdout ─▶ download thread ─┬─▶ Download (bytes so far, in memory)
+//!                                    │       └─▶ Growing ─▶ radio::stream ─▶ player
+//!                                    └─▶ <id>.m4a.part ─(complete)─▶ <id>.m4a
+//! ```
+//!
+//! YouTube's `.m4a` has its index (`moov`) before the audio, so the decoder
+//! can start on the first bytes. `Growing` reads the bytes downloaded so far
+//! and waits for more when it catches up. Seeking needs the whole file, so it
+//! works once the download is done (the player then reopens the file).
+//! After that the song plays from the file, like any other track.
+//!
+//! Playlists and the session just keep that path, like any other track, so
+//! a YouTube song is a track whose path is in that folder. If the cache gets
+//! cleared, it's fetched again the next time it plays.
+//!
+//! Searches and downloads run on their own threads and report back over a
+//! channel, which `App` polls every frame, like the library scan.
+
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        Arc, Condvar, Mutex,
+        mpsc::{self, Receiver, Sender},
+    },
+    thread,
+};
+
+/// How many results a search asks for.
+const RESULTS: usize = 25;
+
+/// Audio-only AAC in MP4 (format 140), which Symphonia decodes. Opus/WebM
+/// would be smaller, but our decoder doesn't do Opus.
+const FORMAT: &str = "bestaudio[ext=m4a]/140";
+
+/// One search result.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Song {
+    pub id: String,
+    pub title: String,
+    /// The channel that uploaded it: the closest thing to an artist that a
+    /// plain search gives.
+    pub channel: String,
+    pub secs: u32,
+}
+
+/// Where fetched songs live.
+pub fn cache_dir() -> PathBuf {
+    dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("tuinamp")
+        .join("youtube")
+}
+
+/// The file a video's audio is (or will be) saved as.
+pub fn path_for(id: &str) -> PathBuf {
+    cache_dir().join(format!("{id}.m4a"))
+}
+
+/// The video id, if `path` is a YouTube song (see the module docs).
+pub fn id_of(path: &Path) -> Option<&str> {
+    if path.parent()? != cache_dir() || path.extension()? != "m4a" {
+        return None;
+    }
+    path.file_stem()?.to_str()
+}
+
+pub fn is_youtube(path: &Path) -> bool {
+    id_of(path).is_some()
+}
+
+/// The video ids YouTube uses: 11 of A-Z a-z 0-9 - _. Checked before
+/// an id goes into a file name or a command line.
+fn valid_id(id: &str) -> bool {
+    id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// What the background threads send back.
+pub enum Event {
+    /// Results for the search `query`.
+    Found { query: String, result: Result<Vec<Song>, String> },
+    /// The song with this id was fetched (its file is at `path_for(id)`),
+    /// or why not.
+    Fetched { id: String, result: Result<(), String> },
+}
+
+/// A download underway: the bytes so far, shared between the download
+/// thread (which adds to them) and any `Growing` readers.
+#[derive(Default)]
+struct Download {
+    state: Mutex<Progress>,
+    /// Woken whenever bytes come in, and at the end.
+    more: Condvar,
+}
+
+#[derive(Default)]
+struct Progress {
+    data: Vec<u8>,
+    /// All of it is in (and saved).
+    done: bool,
+    failed: Option<String>,
+}
+
+impl Download {
+    fn update(&self, f: impl FnOnce(&mut Progress)) {
+        f(&mut self.state.lock().unwrap());
+        self.more.notify_all();
+    }
+}
+
+/// Reads a song while it downloads, from its first byte, waiting when it
+/// catches up with the download. Only for a background thread: a read
+/// can wait for the network.
+pub struct Growing {
+    download: Arc<Download>,
+    pos: usize,
+}
+
+impl Read for Growing {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut st = self.download.state.lock().unwrap();
+        loop {
+            if self.pos < st.data.len() {
+                let n = buf.len().min(st.data.len() - self.pos);
+                buf[..n].copy_from_slice(&st.data[self.pos..self.pos + n]);
+                self.pos += n;
+                return Ok(n);
+            }
+            if let Some(e) = &st.failed {
+                return Err(io::Error::other(e.clone()));
+            }
+            if st.done {
+                return Ok(0);
+            }
+            st = self.download.more.wait(st).unwrap();
+        }
+    }
+}
+
+/// Runs searches and downloads, and tracks which downloads are underway.
+pub struct Youtube {
+    tx: Sender<Event>,
+    rx: Receiver<Event>,
+    fetching: HashMap<String, Arc<Download>>,
+}
+
+impl Youtube {
+    pub fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self { tx, rx, fetching: HashMap::new() }
+    }
+
+    pub fn search(&self, query: &str) {
+        let (tx, query) = (self.tx.clone(), query.to_string());
+        thread::spawn(move || {
+            let result = run_search(&query);
+            let _ = tx.send(Event::Found { query, result });
+        });
+    }
+
+    /// Start downloading `id`, unless it's on disk or already on its way.
+    pub fn fetch(&mut self, id: &str) {
+        if path_for(id).exists() || self.fetching.contains_key(id) {
+            return;
+        }
+        let download = Arc::new(Download::default());
+        self.fetching.insert(id.to_string(), download.clone());
+        let (tx, id) = (self.tx.clone(), id.to_string());
+        thread::spawn(move || {
+            let result = run_fetch(&id, &download);
+            download.update(|p| match &result {
+                Ok(()) => p.done = true,
+                Err(e) => p.failed = Some(e.clone()),
+            });
+            let _ = tx.send(Event::Fetched { id, result });
+        });
+    }
+
+    /// Read `id` as it downloads (starting the download if needed), from
+    /// the start. `None` if it's on disk already: play the file.
+    pub fn stream(&mut self, id: &str) -> Option<Growing> {
+        self.fetch(id);
+        let download = self.fetching.get(id)?.clone();
+        Some(Growing { download, pos: 0 })
+    }
+
+    pub fn is_fetching(&self, id: &str) -> bool {
+        self.fetching.contains_key(id)
+    }
+
+    /// What has come in since the last call.
+    pub fn poll(&mut self) -> Vec<Event> {
+        let events: Vec<Event> = self.rx.try_iter().collect();
+        for e in &events {
+            if let Event::Fetched { id, .. } = e {
+                self.fetching.remove(id);
+            }
+        }
+        events
+    }
+}
+
+fn yt_dlp() -> Command {
+    let mut c = Command::new("yt-dlp");
+    // Nothing may reach the terminal: it would draw over the TUI.
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c
+}
+
+/// The last line yt-dlp printed to stderr: usually "ERROR: …".
+fn last_error(stderr: &str) -> Option<String> {
+    stderr
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map(|l| l.trim_start_matches("ERROR: ").to_string())
+}
+
+fn failure(out: &std::process::Output) -> String {
+    last_error(&String::from_utf8_lossy(&out.stderr))
+        .unwrap_or_else(|| format!("yt-dlp failed ({})", out.status))
+}
+
+fn not_installed(e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        "yt-dlp isn't installed (it's needed for YouTube)".into()
+    } else {
+        format!("can't run yt-dlp: {e}")
+    }
+}
+
+fn run_search(query: &str) -> Result<Vec<Song>, String> {
+    // `--flat-playlist` lists the results without opening each video,
+    // so it takes a second or two rather than a minute. One line per
+    // result, tab-separated, the title last as it's the one that could
+    // have a tab in it.
+    let out = yt_dlp()
+        .args(["--flat-playlist", "--no-warnings", "--print"])
+        .arg("%(id)s\t%(duration)s\t%(channel)s\t%(title)s")
+        .arg(format!("ytsearch{RESULTS}:{query}"))
+        .output()
+        .map_err(not_installed)?;
+    if !out.status.success() {
+        return Err(failure(&out));
+    }
+    Ok(parse_results(&String::from_utf8_lossy(&out.stdout)))
+}
+
+fn parse_results(text: &str) -> Vec<Song> {
+    text.lines()
+        .filter_map(|line| {
+            let mut f = line.splitn(4, '\t');
+            let (id, secs, channel, title) = (f.next()?, f.next()?, f.next()?, f.next()?);
+            // Live streams have no duration ("NA"), and can't be fetched
+            // as a file anyway.
+            let secs = secs.parse::<f64>().ok().filter(|s| *s > 0.0)? as u32;
+            valid_id(id).then(|| Song {
+                id: id.into(),
+                title: title.trim().into(),
+                channel: if channel == "NA" { String::new() } else { channel.into() },
+                secs,
+            })
+        })
+        .collect()
+}
+
+/// Download `id`: yt-dlp writes the audio to its stdout, and each chunk
+/// goes to `download` (for playing right away) and to `<id>.m4a.part`,
+/// which becomes `<id>.m4a` once it's all there, so a half-downloaded
+/// song never looks like a finished one.
+fn run_fetch(id: &str, download: &Download) -> Result<(), String> {
+    if !valid_id(id) {
+        return Err(format!("not a YouTube video id: {id}"));
+    }
+    let dir = cache_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
+    let path = path_for(id);
+    let part = path.with_extension("m4a.part");
+    let mut file = File::create(&part).map_err(|e| format!("can't write {}: {e}", part.display()))?;
+    let mut child = yt_dlp()
+        .args(["--no-playlist", "--no-warnings", "--quiet", "--no-progress", "-f", FORMAT, "-o", "-"])
+        .arg(format!("https://www.youtube.com/watch?v={id}"))
+        .spawn()
+        .map_err(not_installed)?;
+    // Read stderr on the side: if nobody did, a chatty yt-dlp could fill
+    // the pipe and stop, waiting for us, while we wait for its stdout.
+    let mut stderr = child.stderr.take().expect("piped");
+    let errors = thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+    let mut stdout = child.stdout.take().expect("piped");
+    let mut buf = vec![0; 64 * 1024];
+    let copied = loop {
+        match stdout.read(&mut buf) {
+            Ok(0) => break Ok(()),
+            Ok(n) => {
+                if let Err(e) = file.write_all(&buf[..n]) {
+                    break Err(format!("can't write {}: {e}", part.display()));
+                }
+                download.update(|p| p.data.extend_from_slice(&buf[..n]));
+            }
+            Err(e) => break Err(format!("download broke off: {e}")),
+        }
+    };
+    if copied.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let errors = errors.join().unwrap_or_default();
+    let result = copied.and_then(|()| {
+        if !status.success() {
+            return Err(last_error(&errors).unwrap_or_else(|| format!("yt-dlp failed ({status})")));
+        }
+        if download.state.lock().unwrap().data.is_empty() {
+            return Err("yt-dlp finished but sent nothing".into());
+        }
+        file.flush()
+            .and_then(|()| std::fs::rename(&part, &path))
+            .map_err(|e| format!("can't save {}: {e}", path.display()))
+    });
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_print_lines() {
+        let got = parse_results(
+            "FGBhQbmPwH8\t322\tDaft Punk\tDaft Punk - One More Time\n\
+             live1234567\tNA\tSomeone\tA live stream\n\
+             bad\t10\tX\tToo short an id\n\
+             A2VpR8HahKc\t321.0\tNA\tTitle\twith a tab\n",
+        );
+        assert_eq!(
+            got,
+            vec![
+                Song { id: "FGBhQbmPwH8".into(), title: "Daft Punk - One More Time".into(), channel: "Daft Punk".into(), secs: 322 },
+                Song { id: "A2VpR8HahKc".into(), title: "Title\twith a tab".into(), channel: String::new(), secs: 321 },
+            ]
+        );
+    }
+
+    #[test]
+    fn growing_waits_for_more_and_ends_when_done() {
+        let download = Arc::new(Download::default());
+        download.update(|p| p.data.extend_from_slice(b"abc"));
+        let mut r = Growing { download: download.clone(), pos: 0 };
+        let mut buf = [0; 8];
+        assert_eq!(r.read(&mut buf).unwrap(), 3);
+        // Nothing new yet: the next read waits until the rest comes in.
+        let d = download.clone();
+        let writer = thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(50));
+            d.update(|p| p.data.extend_from_slice(b"de"));
+            d.update(|p| p.done = true);
+        });
+        assert_eq!(r.read(&mut buf).unwrap(), 2);
+        assert_eq!(&buf[..2], b"de");
+        writer.join().unwrap();
+        assert_eq!(r.read(&mut buf).unwrap(), 0);
+        // A second reader starts from the top.
+        let mut r2 = Growing { download, pos: 0 };
+        assert_eq!(r2.read(&mut buf).unwrap(), 5);
+    }
+
+    #[test]
+    fn growing_reports_a_failed_download() {
+        let download = Arc::new(Download::default());
+        download.update(|p| p.failed = Some("gone".into()));
+        let mut r = Growing { download, pos: 0 };
+        assert_eq!(r.read(&mut [0; 4]).unwrap_err().to_string(), "gone");
+    }
+
+    #[test]
+    fn paths_round_trip() {
+        let p = path_for("FGBhQbmPwH8");
+        assert_eq!(id_of(&p), Some("FGBhQbmPwH8"));
+        assert!(!is_youtube(Path::new("/music/FGBhQbmPwH8.m4a")));
+    }
+}
