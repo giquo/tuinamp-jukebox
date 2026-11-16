@@ -9,6 +9,7 @@ mod art;
 mod clipboard;
 mod columns;
 mod library;
+mod memory;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod player;
@@ -146,6 +147,10 @@ type SessionState = (Vec<PathBuf>, Vec<PathBuf>, session::Session);
 /// How often the session (playlist, track and position) is written, if
 /// it changed. See `session`.
 const SESSION_EVERY: Duration = Duration::from_secs(5);
+/// How long after a track change to give freed memory back (see
+/// `memory`): its cover, waveform and decoder are loaded by then, and a
+/// crossfade is over.
+const TRIM_AFTER: Duration = Duration::from_secs(8);
 
 /// Below this width the Player and Playlist stop sitting side by side.
 const WIDE_MIN_WIDTH: u16 = 120;
@@ -700,6 +705,9 @@ struct App {
     roots_from_cli: bool,
     /// The folders changed while a scan was running: scan again after it.
     rescan_queued: bool,
+    /// When to hand freed memory back to the OS (see `memory`): set a
+    /// little after a track change, once its loading is over.
+    trim_at: Option<Instant>,
     /// Messages from the background scanner, while a scan is running.
     scan_rx: Option<Receiver<ScanEvent>>,
     scan_progress: Option<(usize, usize)>,
@@ -830,7 +838,7 @@ impl App {
         browser.mode = settings.artist_mode;
         browser.album_sort = settings.album_sort;
         browser.rebuild(&lib);
-        let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone()));
+        let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone(), lib.len()));
         let music_dirs = settings.music_dirs.clone();
         let stations = radio::Stations::load(settings_path.with_file_name("stations.conf"));
         let station_state =
@@ -930,6 +938,7 @@ impl App {
             music_dirs,
             roots_from_cli,
             rescan_queued: false,
+            trim_at: None,
             scan_rx,
             scan_progress: Some((0, 0)),
             status,
@@ -1109,6 +1118,7 @@ impl App {
             self.sync_waveform();
             self.poll_tag_save();
             self.sync_notification();
+            self.trim_memory();
             #[cfg(target_os = "linux")]
             self.sync_mpris();
             // Every few seconds too, not just on quit: closing the
@@ -1285,6 +1295,17 @@ impl App {
         }
     }
 
+    /// Give freed memory back once a track change has settled, and not
+    /// while its cover or waveform is still being worked on.
+    fn trim_memory(&mut self) {
+        let busy = self.cover_rx.is_some() || self.wave_job.is_some() || self.scan_rx.is_some();
+        if busy || self.trim_at.is_none_or(|t| Instant::now() < t) {
+            return;
+        }
+        self.trim_at = None;
+        memory::trim();
+    }
+
     /// When the current track changes, start reading its cover (and restart
     /// the title's side scroll); pick up a cover that has finished loading.
     fn sync_cover(&mut self) {
@@ -1294,6 +1315,7 @@ impl App {
             self.cover_rx = current.clone().map(art::spawn_load);
             self.cover_for = current;
             self.marquee_start = Instant::now();
+            self.trim_at = Some(Instant::now() + TRIM_AFTER);
         }
         if let Some(rx) = &self.cover_rx {
             match rx.try_recv() {
@@ -2550,9 +2572,12 @@ impl App {
             match rx.try_recv() {
                 Ok(ScanEvent::Progress { done, total }) => self.scan_progress = Some((done, total)),
                 Ok(ScanEvent::Done { report, tracks }) => {
-                    self.lib = Library::new(tracks);
-                    self.browser.reload(&self.lib);
-                    self.visual = None;
+                    // No tracks: nothing changed, the library loaded is right.
+                    if let Some(tracks) = tracks {
+                        self.lib = Library::new(tracks);
+                        self.browser.reload(&self.lib);
+                        self.visual = None;
+                    }
                     self.status = report_line(&report, self.lib.len());
                     self.finish_scan();
                     return;
@@ -2578,20 +2603,14 @@ impl App {
         if std::mem::take(&mut self.rescan_queued) {
             self.rescan();
         }
-        // A scan and a library reload free a lot of memory at once, but
-        // glibc's malloc keeps freed memory around for reuse instead of
-        // giving it back to the OS, so the process would stay at its peak
-        // size. malloc_trim hands the unused part back.
-        // Safety: it takes no pointers and is fine to call at any time.
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        unsafe {
-            libc::malloc_trim(0);
-        }
+        // A scan and a library reload free a lot of memory at once; give
+        // it back rather than staying at the peak (see `memory`).
+        memory::trim();
     }
 
     fn rescan(&mut self) {
         if self.scan_rx.is_none() {
-            self.scan_rx = Some(scan::spawn(self.db_path.clone(), self.roots.clone()));
+            self.scan_rx = Some(scan::spawn(self.db_path.clone(), self.roots.clone(), self.lib.len()));
             self.scan_progress = Some((0, 0));
         } else {
             // The running scan uses the old folders; do another after it.
@@ -6791,13 +6810,14 @@ fn version() -> String {
 /// Handy for testing and for timing the scan.
 fn scan_only(db_path: PathBuf, roots: Vec<PathBuf>) -> Result<()> {
     eprintln!("Scanning {roots:?}\nDatabase: {}", db_path.display());
-    let rx = scan::spawn(db_path, roots);
+    // Nothing loaded here, so it always reads the library back (for the count).
+    let rx = scan::spawn(db_path, roots, 0);
     for event in rx {
         match event {
             ScanEvent::Progress { done, total } => eprint!("\rReading tags: {done}/{total}"),
             ScanEvent::Done { report, tracks } => {
                 eprintln!();
-                println!("{}", report_line(&report, tracks.len()));
+                println!("{}", report_line(&report, tracks.map_or(0, |t| t.len())));
                 return Ok(());
             }
             ScanEvent::Failed(e) => return Err(color_eyre::eyre::eyre!(e)),
@@ -6807,6 +6827,8 @@ fn scan_only(db_path: PathBuf, roots: Vec<PathBuf>) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Before any thread starts (color_eyre's doesn't spawn any).
+    memory::limit_arenas();
     color_eyre::install()?;
 
     let mut args = std::env::args().skip(1).peekable();

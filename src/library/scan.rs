@@ -60,28 +60,36 @@ pub enum ScanEvent {
         done: usize,
         total: usize,
     },
-    /// Finished: the report plus the whole library, freshly loaded from the DB.
+    /// Finished: the report plus the whole library, freshly loaded from the
+    /// DB. `None` when nothing changed on disk: the library already loaded
+    /// is still right, so it isn't read (and rebuilt) a second time.
     Done {
         report: ScanReport,
-        tracks: Vec<Track>,
+        tracks: Option<Vec<Track>>,
     },
     Failed(String),
 }
 
 /// Start a scan on a background thread. The UI polls the returned `Receiver`
 /// each frame with `try_recv()`, so it never blocks waiting for the disk.
-pub fn spawn(db_path: PathBuf, roots: Vec<PathBuf>) -> Receiver<ScanEvent> {
+/// `have` is how many tracks the caller has loaded already: if that's all
+/// the database has and nothing changed, `Done` comes without tracks.
+pub fn spawn(db_path: PathBuf, roots: Vec<PathBuf>, have: usize) -> Receiver<ScanEvent> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        if let Err(e) = run(&db_path, &roots, &tx) {
-            let _ = tx.send(ScanEvent::Failed(format!("{e:#}")));
-        }
+        // Sent once `run` has returned and dropped all it used (the file
+        // list, the database connection), so that when the UI gives freed
+        // memory back on `Done` (see `memory`), it's all been freed.
+        let last = run(&db_path, &roots, have, &tx)
+            .unwrap_or_else(|e| ScanEvent::Failed(format!("{e:#}")));
+        let _ = tx.send(last);
     });
     rx
 }
 
-/// The whole scan: walk, read, save, reload. Runs on the background thread.
-fn run(db_path: &Path, roots: &[PathBuf], tx: &Sender<ScanEvent>) -> color_eyre::Result<()> {
+/// The whole scan: walk, read, save, reload. Runs on the background thread,
+/// sending progress; returns the `Done` to send last.
+fn run(db_path: &Path, roots: &[PathBuf], have: usize, tx: &Sender<ScanEvent>) -> color_eyre::Result<ScanEvent> {
     let started = Instant::now();
     // SQLite connections can't be shared between threads freely, so the
     // scanner opens its own. SQLite handles two connections to one file fine.
@@ -135,14 +143,17 @@ fn run(db_path: &Path, roots: &[PathBuf], tx: &Sender<ScanEvent>) -> color_eyre:
     let removed = removed_paths(&known, &walk);
     report.removed = removed.len();
 
-    db::apply_changes(&mut conn, &tracks, &removed)?;
-    let all = db::load_all(&conn)?;
+    let all = if tracks.is_empty() && removed.is_empty() && have == known.len() {
+        None
+    } else {
+        db::apply_changes(&mut conn, &tracks, &removed)?;
+        Some(db::load_all(&conn)?)
+    };
     report.elapsed = started.elapsed();
-    let _ = tx.send(ScanEvent::Done {
+    Ok(ScanEvent::Done {
         report,
         tracks: all,
-    });
-    Ok(())
+    })
 }
 
 struct FileOnDisk {

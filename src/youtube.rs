@@ -10,14 +10,17 @@
 //! `~/.cache/tuinamp/youtube/<video id>.m4a`. It plays while it downloads:
 //!
 //! ```text
-//!  yt-dlp stdout ─▶ download thread ─┬─▶ Download (bytes so far, in memory)
-//!                                    │       └─▶ Growing ─▶ radio::stream ─▶ player
-//!                                    └─▶ <id>.m4a.part ─(complete)─▶ <id>.m4a
+//!  yt-dlp stdout ─▶ download thread ─▶ <id>.m4a.part ─(complete)─▶ <id>.m4a
+//!                          │                │
+//!                          ▼                ▼
+//!              Download (how many bytes) ─▶ Growing ─▶ radio::stream ─▶ player
 //! ```
 //!
 //! YouTube's `.m4a` has its index (`moov`) before the audio, so the decoder
-//! can start on the first bytes. `Growing` reads the bytes downloaded so far
-//! and waits for more when it catches up. Seeking needs the whole file, so it
+//! can start on the first bytes. `Growing` reads the file as far as it's
+//! been written and waits for more when it catches up. The song isn't kept
+//! in memory: what was just written is still in the OS's file cache, so
+//! reading it back is as quick. Seeking needs the whole file, so it
 //! works once the download is done (the player then reopens the file).
 //! After that the song plays from the file, like any other track.
 //!
@@ -129,10 +132,12 @@ pub enum Event {
     Fetched { id: String, result: Result<(), String> },
 }
 
-/// A download underway: the bytes so far, shared between the download
-/// thread (which adds to them) and any `Growing` readers.
-#[derive(Default)]
+/// A download underway, shared between the download thread (which writes
+/// the file) and any `Growing` readers.
 struct Download {
+    /// The file being written, and what it's renamed to when complete.
+    part: PathBuf,
+    path: PathBuf,
     state: Mutex<Progress>,
     /// Woken whenever bytes come in, and at the end.
     more: Condvar,
@@ -140,13 +145,23 @@ struct Download {
 
 #[derive(Default)]
 struct Progress {
-    data: Vec<u8>,
+    /// Bytes written to `part` so far.
+    written: u64,
     /// All of it is in (and saved).
     done: bool,
     failed: Option<String>,
 }
 
 impl Download {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            part: path.with_extension("m4a.part"),
+            path,
+            state: Mutex::default(),
+            more: Condvar::new(),
+        }
+    }
+
     fn update(&self, f: impl FnOnce(&mut Progress)) {
         f(&mut self.state.lock().unwrap());
         self.more.notify_all();
@@ -158,17 +173,40 @@ impl Download {
 /// can wait for the network.
 pub struct Growing {
     download: Arc<Download>,
-    pos: usize,
+    /// Opened once there's something in it.
+    file: Option<File>,
+    pos: u64,
+}
+
+impl Growing {
+    fn new(download: Arc<Download>) -> Self {
+        Self { download, file: None, pos: 0 }
+    }
+
+    /// The file, opened the first time. The `.part` until it's complete,
+    /// and if it's already been renamed by then, the finished file. (An
+    /// open file keeps working when it's renamed.)
+    fn file(&mut self) -> io::Result<&mut File> {
+        if self.file.is_none() {
+            let d = &self.download;
+            let f = File::open(&d.part).or_else(|_| File::open(&d.path))?;
+            self.file = Some(f);
+        }
+        Ok(self.file.as_mut().expect("just opened"))
+    }
 }
 
 impl Read for Growing {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let mut st = self.download.state.lock().unwrap();
         loop {
-            if self.pos < st.data.len() {
-                let n = buf.len().min(st.data.len() - self.pos);
-                buf[..n].copy_from_slice(&st.data[self.pos..self.pos + n]);
-                self.pos += n;
+            if self.pos < st.written {
+                // Only as far as is known to be written, and without the
+                // lock, so the download never waits on this read.
+                let want = buf.len().min((st.written - self.pos) as usize);
+                drop(st);
+                let n = self.file()?.read(&mut buf[..want])?;
+                self.pos += n as u64;
                 return Ok(n);
             }
             if let Some(e) = &st.failed {
@@ -218,7 +256,7 @@ impl Youtube {
         if path_for(id).exists() || self.fetching.contains_key(id) {
             return;
         }
-        let download = Arc::new(Download::default());
+        let download = Arc::new(Download::new(path_for(id)));
         self.fetching.insert(id.to_string(), download.clone());
         let (tx, id) = (self.tx.clone(), id.to_string());
         thread::spawn(move || {
@@ -236,7 +274,7 @@ impl Youtube {
     pub fn stream(&mut self, id: &str) -> Option<Growing> {
         self.fetch(id);
         let download = self.fetching.get(id)?.clone();
-        Some(Growing { download, pos: 0 })
+        Some(Growing::new(download))
     }
 
     pub fn is_fetching(&self, id: &str) -> bool {
@@ -350,9 +388,8 @@ fn run_fetch(id: &str, download: &Download) -> Result<(), String> {
     }
     let dir = cache_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
-    let path = path_for(id);
-    let part = path.with_extension("m4a.part");
-    let mut file = File::create(&part).map_err(|e| format!("can't write {}: {e}", part.display()))?;
+    let (path, part) = (&download.path, &download.part);
+    let mut file = File::create(part).map_err(|e| format!("can't write {}: {e}", part.display()))?;
     let mut child = yt_dlp()
         .args(["--no-playlist", "--no-warnings", "--quiet", "--no-progress", "-f", FORMAT, "-o", "-"])
         .arg(link(id))
@@ -375,7 +412,7 @@ fn run_fetch(id: &str, download: &Download) -> Result<(), String> {
                 if let Err(e) = file.write_all(&buf[..n]) {
                     break Err(format!("can't write {}: {e}", part.display()));
                 }
-                download.update(|p| p.data.extend_from_slice(&buf[..n]));
+                download.update(|p| p.written += n as u64);
             }
             Err(e) => break Err(format!("download broke off: {e}")),
         }
@@ -389,15 +426,15 @@ fn run_fetch(id: &str, download: &Download) -> Result<(), String> {
         if !status.success() {
             return Err(last_error(&errors).unwrap_or_else(|| format!("yt-dlp failed ({status})")));
         }
-        if download.state.lock().unwrap().data.is_empty() {
+        if download.state.lock().unwrap().written == 0 {
             return Err("yt-dlp finished but sent nothing".into());
         }
         file.flush()
-            .and_then(|()| std::fs::rename(&part, &path))
+            .and_then(|()| std::fs::rename(part, path))
             .map_err(|e| format!("can't save {}: {e}", path.display()))
     });
     if result.is_err() {
-        let _ = std::fs::remove_file(&part);
+        let _ = std::fs::remove_file(part);
     }
     result
 }
@@ -423,35 +460,57 @@ mod tests {
         );
     }
 
+    /// A download into a fresh folder of its own, and a way to "download"
+    /// more bytes into it, as `run_fetch` does.
+    fn test_download(name: &str) -> Arc<Download> {
+        let dir = std::env::temp_dir().join(format!("tuinamp-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = Arc::new(Download::new(dir.join("song.m4a")));
+        File::create(&d.part).unwrap();
+        d
+    }
+
+    fn write(d: &Download, bytes: &[u8]) {
+        let mut f = std::fs::OpenOptions::new().append(true).open(&d.part).unwrap();
+        f.write_all(bytes).unwrap();
+        d.update(|p| p.written += bytes.len() as u64);
+    }
+
     #[test]
     fn growing_waits_for_more_and_ends_when_done() {
-        let download = Arc::new(Download::default());
-        download.update(|p| p.data.extend_from_slice(b"abc"));
-        let mut r = Growing { download: download.clone(), pos: 0 };
+        let download = test_download("waits");
+        write(&download, b"abc");
+        let mut r = Growing::new(download.clone());
         let mut buf = [0; 8];
         assert_eq!(r.read(&mut buf).unwrap(), 3);
         // Nothing new yet: the next read waits until the rest comes in.
         let d = download.clone();
         let writer = thread::spawn(move || {
             thread::sleep(std::time::Duration::from_millis(50));
-            d.update(|p| p.data.extend_from_slice(b"de"));
+            write(&d, b"de");
+            // Complete: renamed while the reader still has it open.
+            std::fs::rename(&d.part, &d.path).unwrap();
             d.update(|p| p.done = true);
         });
         assert_eq!(r.read(&mut buf).unwrap(), 2);
         assert_eq!(&buf[..2], b"de");
         writer.join().unwrap();
         assert_eq!(r.read(&mut buf).unwrap(), 0);
-        // A second reader starts from the top.
-        let mut r2 = Growing { download, pos: 0 };
+        // A second reader starts from the top, from the finished file.
+        let mut r2 = Growing::new(download.clone());
         assert_eq!(r2.read(&mut buf).unwrap(), 5);
+        assert_eq!(&buf[..5], b"abcde");
+        let _ = std::fs::remove_dir_all(download.path.parent().unwrap());
     }
 
     #[test]
     fn growing_reports_a_failed_download() {
-        let download = Arc::new(Download::default());
+        let download = test_download("fails");
         download.update(|p| p.failed = Some("gone".into()));
-        let mut r = Growing { download, pos: 0 };
+        let mut r = Growing::new(download.clone());
         assert_eq!(r.read(&mut [0; 4]).unwrap_err().to_string(), "gone");
+        let _ = std::fs::remove_dir_all(download.path.parent().unwrap());
     }
 
     #[test]

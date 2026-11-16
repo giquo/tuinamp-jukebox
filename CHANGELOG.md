@@ -42,6 +42,13 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
 
 ### Changed
 - `S` no longer opens Settings; it's `␣ ,` now.
+- Uses less memory: about 29 MB instead of 37 MB while playing, with a
+  library of ~7,800 tracks, and a startup peak of 33 MB instead of 44 MB.
+  The library isn't read and rebuilt a second time at startup when the
+  scan finds nothing changed. A YouTube song that's downloading is read
+  back from its file, not kept in memory. On Linux, freed memory goes back
+  to the system after a scan and a few seconds after each track change.
+  Release builds are smaller (12.6 MB instead of 18.5 MB).
 
 ## [0.3.0] - 2026-11-12
 
