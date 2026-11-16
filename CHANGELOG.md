@@ -49,6 +49,11 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   back from its file, not kept in memory. On Linux, freed memory goes back
   to the system after a scan and a few seconds after each track change.
   Release builds are smaller (12.6 MB instead of 18.5 MB).
+- Uses much less CPU while paused or stopped (about 85% less): the screen
+  is only redrawn when something on it changes, instead of 20 times a
+  second all the time. Keys respond as fast as before, and whatever moves
+  (playback, spectrum bars falling, a long title sliding, the radio's
+  needle) still moves smoothly.
 
 ## [0.3.0] - 2026-11-12
 

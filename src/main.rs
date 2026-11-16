@@ -151,6 +151,12 @@ const SESSION_EVERY: Duration = Duration::from_secs(5);
 /// `memory`): its cover, waveform and decoder are loaded by then, and a
 /// crossfade is over.
 const TRIM_AFTER: Duration = Duration::from_secs(8);
+/// How often the loop looks at keys and background work, and the frame
+/// rate while something on screen moves.
+const TICK: Duration = Duration::from_millis(50);
+/// With nothing moving, the screen is still redrawn this often, in case
+/// something changed that nothing told the loop about.
+const IDLE_REDRAW: Duration = Duration::from_secs(1);
 
 /// Below this width the Player and Playlist stop sitting side by side.
 const WIDE_MIN_WIDTH: u16 = 120;
@@ -787,6 +793,10 @@ struct App {
     radio_resume: Option<radio::Station>,
     /// Where the dial's needle is drawn; slides to the station's spot.
     needle: f32,
+    /// Set while drawing: something on screen moves by itself (a title
+    /// sliding sideways, spectrum bars falling, the radio's needle), so
+    /// the next frame is needed even if nothing else happens.
+    animating: bool,
     record_back_minutes: u32,
     record_dir: Option<PathBuf>,
     /// Fade out on pause / stop, and crossfade between tracks, in tenths
@@ -866,6 +876,7 @@ impl App {
             yt_prev: None,
             radio_resume: None,
             needle: 0.0,
+            animating: false,
             viz_bars: Vec::new(),
             waveform: None,
             wave_job: None,
@@ -1096,11 +1107,22 @@ impl App {
             }
             Err(e) => self.status = format!("Media keys off: {e}"),
         }
-        let tick = Duration::from_millis(50);
+        // Keys, media keys and background work are looked at every tick,
+        // but the screen is only drawn when something may have changed:
+        // a key (or mouse, paste, resize), a command, background work
+        // underway or just finished, or something on it that moves (see
+        // `animating`). Paused with nothing going on, that's once a second.
+        let mut dirty = true;
+        let mut was_busy = false;
+        let mut drawn_at = Instant::now();
         while !self.quit {
-            terminal.draw(|f| self.draw(f))?;
+            if dirty || self.animating || drawn_at.elapsed() >= IDLE_REDRAW {
+                terminal.draw(|f| self.draw(f))?;
+                drawn_at = Instant::now();
+            }
             // Wait for a key, but at most one tick, so the animation keeps going.
-            if event::poll(tick)? {
+            dirty = event::poll(TICK)?;
+            if dirty {
                 match event::read()? {
                     Event::Key(key) if key.kind == KeyEventKind::Press => self.on_key(key),
                     Event::Mouse(m) => self.on_mouse(m),
@@ -1109,7 +1131,11 @@ impl App {
                 }
                 self.save_settings();
             }
-            self.poll_remote();
+            // Once more after the work ends, to show how it ended.
+            let busy = self.busy();
+            dirty |= busy || was_busy;
+            was_busy = busy;
+            dirty |= self.poll_remote();
             self.poll_scan();
             self.tick_playback();
             self.tick_radio();
@@ -1137,7 +1163,22 @@ impl App {
     }
 
     /// Carry out what `tuinamp ctl` and the desktop (media keys) asked for.
-    fn poll_remote(&mut self) {
+    /// Background work whose progress or result shows on screen, or
+    /// playback, whose position does.
+    fn busy(&self) -> bool {
+        self.playing
+            || self.scan_rx.is_some()
+            || self.cover_rx.is_some()
+            || self.wave_job.is_some()
+            || self.live.is_some()
+            || self.yt_stream.is_some()
+            || self.yt_searching
+            || self.yt.busy()
+            || self.tag_edit.is_some()
+    }
+
+    /// Returns whether there were any commands.
+    fn poll_remote(&mut self) -> bool {
         let cmds = self.remote.as_ref().map(|s| s.poll()).unwrap_or_default();
         #[cfg(target_os = "linux")]
         let cmds = {
@@ -1147,9 +1188,11 @@ impl App {
             }
             cmds
         };
+        let any = !cmds.is_empty();
         for cmd in cmds {
             self.run_cmd(cmd);
         }
+        any
     }
 
     fn run_cmd(&mut self, cmd: remote::Cmd) {
@@ -4525,6 +4568,7 @@ impl App {
             .buffer_mut()
             .set_style(area, Style::new().bg(t.bg).fg(t.fg));
         self.hits.clear();
+        self.animating = false;
 
         // Remember where focus was, so narrow screens can show the right
         // panes even while the Player has focus.
@@ -4757,6 +4801,7 @@ impl App {
             self.draw_seek(frame, seek, len, w.as_ref());
         }
         self.draw_controls(frame, controls);
+        self.animating |= overflow > 0;
     }
 
     /// The seek bar, two rows tall: the track's waveform once it's known,
@@ -5162,6 +5207,8 @@ impl App {
             _ => 0.5,
         };
         self.needle += (target - self.needle) * 0.25;
+        // Still sliding to the station picked.
+        self.animating |= (target - self.needle).abs() > 0.001;
         let wobble = if sounding { (ms as f32 / 400.0).sin() * 0.015 } else { 0.0 };
 
         let levels: Vec<f32> = if sounding && !self.viz_bars.is_empty() {
@@ -5195,6 +5242,7 @@ impl App {
                 .count()
                 .saturating_sub(radio::art::name_width(recording.is_some()))
         });
+        self.animating |= overflow > 0;
         let scene = radio::art::Scene {
             station: name.as_deref(),
             scroll: marquee_offset(overflow, self.marquee_start.elapsed()) as usize,
@@ -6102,11 +6150,10 @@ impl App {
                 0
             }
         };
-        self.analyzer
-            .update(&self.samples, rate, n)
-            .iter()
-            .map(|&v| (v * 100.0) as u64)
-            .collect()
+        let bars = self.analyzer.update(&self.samples, rate, n);
+        // Still falling after a pause.
+        self.animating |= bars.iter().any(|&v| v > 0.0);
+        bars.iter().map(|&v| (v * 100.0) as u64).collect()
     }
 }
 

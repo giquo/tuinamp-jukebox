@@ -277,6 +277,11 @@ impl Youtube {
         Some(Growing::new(download))
     }
 
+    /// Any download underway.
+    pub fn busy(&self) -> bool {
+        !self.fetching.is_empty()
+    }
+
     pub fn is_fetching(&self, id: &str) -> bool {
         self.fetching.contains_key(id)
     }
