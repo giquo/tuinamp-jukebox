@@ -6,6 +6,7 @@
 //! and shuffle.
 
 mod art;
+mod clipboard;
 mod columns;
 mod library;
 #[cfg(target_os = "linux")]
@@ -358,6 +359,9 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Enter", "play the song now"),
             ("p", "add it to the playlist"),
             ("e", "add it to the queue"),
+            ("y", "copy its link (also in Playlist, Queue)"),
+            ("Ctrl+v", "play the link on the clipboard"),
+            ("", "pasting a link plays it too"),
             ("", "plays while it downloads (yt-dlp);"),
             ("", "seeking works once it's downloaded"),
         ],
@@ -761,6 +765,8 @@ struct App {
     yt_input: String,
     /// A search is on its way.
     yt_searching: bool,
+    /// A link being looked up (its `yt_query`): play it once it's found.
+    yt_play_found: Option<String>,
     /// The YouTube song loaded while it downloads: `load_current` found it
     /// wasn't on disk yet. Once it's downloaded it keeps streaming to the
     /// end; a seek reopens it as a file.
@@ -847,6 +853,7 @@ impl App {
             yt_typing: false,
             yt_input: String::new(),
             yt_searching: false,
+            yt_play_found: None,
             yt_stream: None,
             yt_prev: None,
             radio_resume: None,
@@ -2041,6 +2048,12 @@ impl App {
                             self.yt_state.select((!songs.is_empty()).then_some(0));
                             *self.yt_state.offset_mut() = 0;
                             self.yt_results = songs;
+                            if self.yt_play_found.take().is_some() {
+                                self.play_song();
+                            }
+                        }
+                        Err(e) if self.yt_play_found.take().is_some() => {
+                            self.status = format!("Can't play that link: {e}")
                         }
                         Err(e) => self.status = format!("YouTube search failed: {e}"),
                     }
@@ -2147,6 +2160,10 @@ impl App {
                 if q.is_empty() {
                     return;
                 }
+                if let Some(id) = youtube::id_from_link(&q) {
+                    return self.play_link(&id);
+                }
+                self.yt_play_found = None;
                 self.yt_query = q;
                 self.yt_searching = true;
                 self.status = format!("Searching YouTube for “{}”…", self.yt_query);
@@ -2159,6 +2176,66 @@ impl App {
             KeyCode::Char(c) => self.yt_input.push(c),
             _ => {}
         }
+    }
+
+    /// Play a YouTube link: look the video up (its title and length; it
+    /// starts downloading meanwhile), show it in the Youtube tab as the
+    /// only result, and play it once it's in.
+    fn play_link(&mut self, id: &str) {
+        self.main_tab = 2;
+        self.focus = Focus::Library(self.last_lib_pane);
+        self.yt_typing = false;
+        self.yt_query = youtube::link(id);
+        self.yt_searching = true;
+        self.yt_play_found = Some(self.yt_query.clone());
+        self.status = "Looking up the YouTube link…".into();
+        self.yt.fetch(id);
+        self.yt.lookup(&self.yt_query, id);
+    }
+
+    /// Ctrl+v: play the YouTube link on the clipboard.
+    fn play_clipboard(&mut self) {
+        match clipboard::paste() {
+            Ok(text) => match youtube::id_from_link(&text) {
+                Some(id) => self.play_link(&id),
+                None => self.status = "There's no YouTube link on the clipboard".into(),
+            },
+            Err(e) => self.status = format!("Clipboard: {e}"),
+        }
+    }
+
+    /// `y`: copy the YouTube link of the selected song (a result, a
+    /// playlist or queue row), or of the playing one from the Player.
+    fn copy_link(&mut self) {
+        let (path, title) = match self.focus {
+            Focus::Library(_) if self.main_tab == 2 => match self.selected_song_entry() {
+                Some(e) => (e.path, e.title),
+                None => return self.status = "Nothing to copy".into(),
+            },
+            Focus::Playlist if self.playlist_tab != 1 => {
+                let (list, sel) = if self.playlist_tab == 0 {
+                    (&self.playlist, self.playlist_state.selected())
+                } else {
+                    (&self.play_queue, self.queue_state.selected())
+                };
+                match sel.and_then(|i| list.entries.get(i)) {
+                    Some(e) => (e.path.clone(), e.title.clone()),
+                    None => return self.status = "Nothing to copy".into(),
+                }
+            }
+            _ => match self.queue().current_entry() {
+                Some(e) if self.radio_resume.is_none() => (e.path.clone(), e.title.clone()),
+                _ => return self.status = "Nothing to copy".into(),
+            },
+        };
+        let Some(id) = youtube::id_of(&path) else {
+            return self.status = "That's not a YouTube song: it has no link".into();
+        };
+        self.status = match clipboard::copy(&youtube::link(id)) {
+            Ok(_) if title.is_empty() => "Copied its YouTube link".into(),
+            Ok(_) => format!("Copied the link to “{title}”"),
+            Err(e) => format!("Clipboard: {e}"),
+        };
     }
 
     /// Enter on a result: play it now, like a track from the library
@@ -2356,8 +2433,20 @@ impl App {
         }
     }
 
-    /// Text pasted into the terminal. Only the station dialog takes it.
+    /// Text pasted into the terminal: into the field being typed in. With
+    /// none, a YouTube link plays; other text in the Youtube tab starts a
+    /// search with it.
     fn on_paste(&mut self, text: &str) {
+        if !self.input_open() {
+            if let Some(id) = youtube::id_from_link(text) {
+                return self.play_link(&id);
+            }
+            if self.main_tab == 2 && matches!(self.focus, Focus::Library(_)) && !text.trim().is_empty() {
+                self.start_yt_search();
+                self.yt_input = text.trim().to_string();
+            }
+            return;
+        }
         if self.yt_typing {
             self.yt_input.push_str(text.trim());
         }
@@ -4210,6 +4299,21 @@ impl App {
         }
     }
 
+    /// A dialog, or a line being typed in: keys and pastes go there.
+    fn input_open(&self) -> bool {
+        self.confirm_quit
+            || self.help.is_some()
+            || self.settings_dialog.is_some()
+            || self.tag_edit.is_some()
+            || self.name_dialog.is_some()
+            || self.confirm.is_some()
+            || self.station_edit.is_some()
+            || self.confirm_delete.is_some()
+            || self.searching
+            || self.yt_typing
+            || self.pl_searching.is_some()
+    }
+
     fn on_key(&mut self, key: KeyEvent) {
         if self.confirm_quit {
             return self.on_confirm_quit_key(key.code);
@@ -4255,6 +4359,7 @@ impl App {
                 KeyCode::Up => self.move_focus('k'),
                 KeyCode::Right => self.move_focus('l'),
                 KeyCode::Char('s') => self.save_playlist(),
+                KeyCode::Char('v') => self.play_clipboard(),
                 // Half a page, like vim.
                 KeyCode::Char('d') => self.scroll(self.half_page()),
                 KeyCode::Char('u') => self.scroll(-self.half_page()),
@@ -4327,6 +4432,7 @@ impl App {
             KeyCode::Char('?') => self.help = Some(Help::default()),
             KeyCode::Char('u') => self.rescan(),
             KeyCode::Char('T') => self.cycle_theme(),
+            KeyCode::Char('y') => self.copy_link(),
             KeyCode::Enter => match self.focus {
                 Focus::Library(1) => self.play_album(),
                 Focus::Library(2) => self.enter_in_tracks(),
@@ -5713,7 +5819,7 @@ impl App {
                 ("R", "record from back"),
             ],
             Focus::Library(_) if self.main_tab == 2 => {
-                &[("/", "search YouTube"), ("⏎", "play"), ("p", "add to playlist"), ("e", "queue")]
+                &[("/", "search YouTube"), ("⏎", "play"), ("p", "add to playlist"), ("e", "queue"), ("y", "copy link"), ("^v", "play link")]
             }
             Focus::Library(2) => {
                 &[("p", "add to playlist"), ("e", "queue"), ("⏎", "play from here"), ("i", "tags"), ("v", "select")]

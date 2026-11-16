@@ -33,6 +33,12 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   cache is cleared they're fetched again.
 - The Playlist and Queue show where each track comes from: a note for
   your own files, the YouTube logo for YouTube songs.
+- YouTube links: `Ctrl+v` plays the link on the clipboard, and so does
+  pasting one into the terminal or typing it in the search (youtube.com,
+  youtu.be, Shorts and YouTube Music links). `y` copies the link of the
+  selected result, of a YouTube song in the Playlist or Queue, or of the
+  one playing. The clipboard goes through `wl-copy` / `xclip` / `xsel`
+  (or Termux's, macOS's, Windows'), else the terminal (OSC 52).
 
 ### Changed
 - `S` no longer opens Settings; it's `␣ ,` now.

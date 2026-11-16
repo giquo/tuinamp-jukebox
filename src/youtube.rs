@@ -90,6 +90,36 @@ fn valid_id(id: &str) -> bool {
     id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// The address of a video, for sharing it.
+pub fn link(id: &str) -> String {
+    format!("https://www.youtube.com/watch?v={id}")
+}
+
+/// The video id in a YouTube link: youtube.com/watch?v=…, youtu.be/…,
+/// /shorts/…, /embed/…, /live/…, music.youtube.com too. `None` if `text`
+/// isn't one (a bare id isn't taken: it could be a word to search for).
+pub fn id_from_link(text: &str) -> Option<String> {
+    let text = text.trim();
+    let rest = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://")).unwrap_or(text);
+    let (host, path) = rest.split_once('/')?;
+    let host = host.to_ascii_lowercase();
+    let host = host.trim_start_matches("www.").trim_start_matches("m.").trim_start_matches("music.");
+    let (path, query) = path.split_once('?').unwrap_or((path, ""));
+    let path = path.split('#').next().unwrap_or("");
+    let id = match host {
+        "youtu.be" => path.split('/').next()?,
+        "youtube.com" | "youtube-nocookie.com" => match path.split_once('/') {
+            Some(("shorts" | "embed" | "live" | "v", id)) => id.split('/').next()?,
+            _ if path == "watch" => query
+                .split(['&', '#'])
+                .find_map(|kv| kv.strip_prefix("v="))?,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    valid_id(id).then(|| id.to_string())
+}
+
 /// What the background threads send back.
 pub enum Event {
     /// Results for the search `query`.
@@ -169,6 +199,16 @@ impl Youtube {
         let (tx, query) = (self.tx.clone(), query.to_string());
         thread::spawn(move || {
             let result = run_search(&query);
+            let _ = tx.send(Event::Found { query, result });
+        });
+    }
+
+    /// Look up one video (title, channel, length). It comes back as a
+    /// `Found` with `query` and that one song.
+    pub fn lookup(&self, query: &str, id: &str) {
+        let (tx, query, id) = (self.tx.clone(), query.to_string(), id.to_string());
+        thread::spawn(move || {
+            let result = run_lookup(&id);
             let _ = tx.send(Event::Found { query, result });
         });
     }
@@ -261,6 +301,27 @@ fn run_search(query: &str) -> Result<Vec<Song>, String> {
     Ok(parse_results(&String::from_utf8_lossy(&out.stdout)))
 }
 
+fn run_lookup(id: &str) -> Result<Vec<Song>, String> {
+    if !valid_id(id) {
+        return Err(format!("not a YouTube video id: {id}"));
+    }
+    // `--no-playlist`: a watch?v=…&list=… link is the video, not its list.
+    let out = yt_dlp()
+        .args(["--no-playlist", "--no-warnings", "--skip-download", "--print"])
+        .arg("%(id)s\t%(duration)s\t%(channel)s\t%(title)s")
+        .arg(link(id))
+        .output()
+        .map_err(not_installed)?;
+    if !out.status.success() {
+        return Err(failure(&out));
+    }
+    let songs = parse_results(&String::from_utf8_lossy(&out.stdout));
+    if songs.is_empty() {
+        return Err("that video is a live stream, which can't be played yet".into());
+    }
+    Ok(songs)
+}
+
 fn parse_results(text: &str) -> Vec<Song> {
     text.lines()
         .filter_map(|line| {
@@ -294,7 +355,7 @@ fn run_fetch(id: &str, download: &Download) -> Result<(), String> {
     let mut file = File::create(&part).map_err(|e| format!("can't write {}: {e}", part.display()))?;
     let mut child = yt_dlp()
         .args(["--no-playlist", "--no-warnings", "--quiet", "--no-progress", "-f", FORMAT, "-o", "-"])
-        .arg(format!("https://www.youtube.com/watch?v={id}"))
+        .arg(link(id))
         .spawn()
         .map_err(not_installed)?;
     // Read stderr on the side: if nobody did, a chatty yt-dlp could fill
@@ -391,6 +452,33 @@ mod tests {
         download.update(|p| p.failed = Some("gone".into()));
         let mut r = Growing { download, pos: 0 };
         assert_eq!(r.read(&mut [0; 4]).unwrap_err().to_string(), "gone");
+    }
+
+    #[test]
+    fn finds_the_id_in_links() {
+        let id = Some("FGBhQbmPwH8".to_string());
+        for l in [
+            "https://www.youtube.com/watch?v=FGBhQbmPwH8",
+            "  https://youtube.com/watch?feature=share&v=FGBhQbmPwH8&list=PL123&t=42\n",
+            "http://m.youtube.com/watch?v=FGBhQbmPwH8#t=1",
+            "https://music.youtube.com/watch?v=FGBhQbmPwH8&si=abc",
+            "https://youtu.be/FGBhQbmPwH8?si=xyz",
+            "youtu.be/FGBhQbmPwH8",
+            "https://www.youtube.com/shorts/FGBhQbmPwH8",
+            "https://www.youtube-nocookie.com/embed/FGBhQbmPwH8?start=3",
+        ] {
+            assert_eq!(id_from_link(l), id, "{l}");
+        }
+        for l in [
+            "FGBhQbmPwH8",
+            "daft punk one more time",
+            "https://www.youtube.com/playlist?list=PL123",
+            "https://example.com/watch?v=FGBhQbmPwH8",
+            "https://youtu.be/short",
+        ] {
+            assert_eq!(id_from_link(l), None, "{l}");
+        }
+        assert_eq!(id_from_link(&link("FGBhQbmPwH8")), id);
     }
 
     #[test]

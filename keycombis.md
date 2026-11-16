@@ -26,6 +26,11 @@
 - `Enter` - play the selected song now (the first time, it plays while it downloads)
 - `p` - add it to the playlist (and start downloading it)
 - `e` - add it to the queue
+- `y` - copy the song's YouTube link; also on a YouTube song in the Playlist or Queue, or
+  (in the Player) the one playing
+- `Ctrl+v` (anywhere) - play the YouTube link on the clipboard (needs `wl-paste`, `xclip`
+  or `xsel`); pasting a link with the terminal (`Ctrl+Shift+V`) plays it too, and a link
+  typed in the search plays instead of searching
 - `c` while it's loading - whether it starts once it's in
 - `h` / `l` (Player) seek only once the song is downloaded
 

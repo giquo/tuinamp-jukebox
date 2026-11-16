@@ -166,6 +166,8 @@ and fix them here.
   `~/.cache/tuinamp/youtube/<id>.m4a` (seeking once it's all there), then
   plays like a file.
   The Playlist and Queue mark YouTube songs with the YouTube logo.
+- Done: play a YouTube link from the clipboard (`Ctrl+v`, or a terminal paste), copy a
+  song's link (`y`) from the results, Playlist, Queue or Player.
 - Later: sign in, for your own YouTube Music library and playlists (the profile).
 - Later: YouTube Music's own song search (real artist / album, not the channel),
   seeking before the download is done, clearing the cache.
