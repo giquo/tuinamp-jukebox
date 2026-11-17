@@ -55,6 +55,13 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   (playback, spectrum bars falling, a long title sliding, the radio's
   needle) still moves smoothly.
 
+### Fixed
+- Termux: the media notification has its buttons again (previous,
+  play/pause, next), in the notification shade and on the lock screen.
+  It showed only the title, as Termux:API leaves the buttons out unless
+  it's given all four. Pause (the one in the compact view) toggles, so it
+  also resumes; the title starts with ⏸ while paused.
+
 ## [0.3.0] - 2026-11-12
 
 ### Added

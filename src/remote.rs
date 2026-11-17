@@ -188,19 +188,23 @@ pub fn notify(title: &str, artist: &str, playing: bool) {
         return;
     };
     let ctl = |cmd: &str| format!("{} ctl {cmd}", shell_quote(&exe));
+    // Pause shows in the compact view either way (see below), so the
+    // title says whether it's paused.
+    let title = if playing { title.to_owned() } else { format!("⏸ {title}") };
     let mut c = Command::new("termux-notification");
     c.args(["--id", NOTIFICATION_ID, "--type", "media"])
-        .args(["--title", title, "--content", artist])
+        .args(["--title", &title, "--content", artist])
         // Stays put, and doesn't buzz on every track change.
         .args(["--ongoing", "--alert-once", "--priority", "low"])
+        // Termux:API only adds the buttons (and the media style) when it
+        // gets all four; with one missing it quietly posts plain text.
+        // Its compact view always shows previous, pause and next, whatever
+        // the state, so pause toggles: it's the only way to resume from
+        // there. Play is in the expanded view.
         .args(["--media-previous", &ctl("prev")])
+        .args(["--media-pause", &ctl("play-pause")])
+        .args(["--media-play", &ctl("play")])
         .args(["--media-next", &ctl("next")]);
-    // Only the button that makes sense right now, so it shows the right icon.
-    if playing {
-        c.args(["--media-pause", &ctl("pause")]);
-    } else {
-        c.args(["--media-play", &ctl("play")]);
-    }
     run_detached(c);
 }
 
