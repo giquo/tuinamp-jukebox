@@ -41,6 +41,13 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   (or Termux's, macOS's, Windows'), else the terminal (OSC 52).
 
 ### Changed
+- Playing from the library and from the playlist no longer mix. Enter on
+  a track plays it and the rest of the Tracks pane after it, whatever is
+  in the playlist (before, with a playlist, only that one track played),
+  and Enter on an album plays the album; either way playback stops when
+  they're done (repeat goes round them again) instead of carrying on with
+  the playlist. The same goes for Enter on a YouTube result. Enter in the
+  playlist plays the playlist.
 - `S` no longer opens Settings; it's `␣ ,` now.
 - Uses less memory: about 29 MB instead of 37 MB while playing, with a
   library of ~7,800 tracks, and a startup peak of 33 MB instead of 44 MB.

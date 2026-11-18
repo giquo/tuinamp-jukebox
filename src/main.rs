@@ -110,10 +110,11 @@ enum Repeat {
 enum PlayFrom {
     /// The playlist.
     Playlist,
-    /// Started with Enter in the library's Tracks pane. Holds a snapshot of
-    /// what's queued from there: the whole Tracks pane if the playlist was
-    /// empty, or just that one track if it wasn't (afterwards the playlist
-    /// takes over again). A snapshot, so browsing elsewhere doesn't change
+    /// Started with Enter in the library (a track or an album) or on a
+    /// YouTube result. Holds a snapshot of what plays from there: the
+    /// whole Tracks pane (or the one song). It never runs on into the
+    /// playlist: once it's done, playback stops (or, with repeat, goes
+    /// round again). A snapshot, so browsing elsewhere doesn't change
     /// what's coming up.
     Library(Playlist),
     /// The play queue (`e`), like Rhythmbox's: its first track is the one
@@ -1440,10 +1441,7 @@ impl App {
         } else {
             list.current == Some(list.len().saturating_sub(1))
         };
-        let library_done = matches!(from, PlayFrom::Library(_))
-            && at_end
-            && !self.playlist.is_empty();
-        list.is_empty() || (self.repeat == Repeat::Off && at_end && !library_done)
+        list.is_empty() || (self.repeat == Repeat::Off && at_end)
     }
 
     /// Fade out on pause and stop, in seconds.
@@ -1466,17 +1464,6 @@ impl App {
             PlayFrom::Playlist => &mut self.playlist,
             PlayFrom::Library(q) => q,
             PlayFrom::Queue => &mut self.play_queue,
-        }
-    }
-
-    /// Playing from the library, at its last queued track, with a playlist
-    /// to go back to.
-    fn library_done(&self) -> bool {
-        match &self.play_from {
-            PlayFrom::Library(q) => {
-                q.current == Some(q.len().saturating_sub(1)) && !self.playlist.is_empty()
-            }
-            PlayFrom::Playlist | PlayFrom::Queue => false,
         }
     }
 
@@ -1571,14 +1558,6 @@ impl App {
         if forward && !self.play_queue.is_empty() {
             self.resume_from = Some(std::mem::replace(&mut self.play_from, PlayFrom::Queue));
             return self.play_queued_first(start);
-        }
-        if forward && self.library_done() {
-            // Done with what was played from the library: back to the
-            // playlist, at the track it was on.
-            self.play_from = PlayFrom::Playlist;
-            if self.load_current(start) {
-                return;
-            }
         }
         let tries = if self.audio.is_some() {
             self.queue().len()
@@ -1687,7 +1666,7 @@ impl App {
     /// track after the one the queue interrupted.
     fn leave_queue(&mut self, start: bool) {
         self.play_from = self.resume_from.take().unwrap_or(PlayFrom::Playlist);
-        if self.queue().is_empty() || (self.at_end() && self.repeat == Repeat::Off && !self.library_done()) {
+        if self.queue().is_empty() || (self.at_end() && self.repeat == Repeat::Off) {
             // Nothing after it: the end, like the end of the playlist.
             self.stop();
             return;
@@ -1711,7 +1690,7 @@ impl App {
             Repeat::Single => {
                 self.load_current(true);
             }
-            Repeat::Off if last && !self.library_done() => self.stop(),
+            Repeat::Off if last => self.stop(),
             Repeat::Off | Repeat::Playlist => self.step(true),
         }
     }
@@ -1798,8 +1777,9 @@ impl App {
         }
     }
 
-    /// Play the selected track in the Tracks pane. With an empty playlist,
-    /// the rest of the Tracks pane follows; otherwise the playlist does.
+    /// Play the selected track in the Tracks pane, then the rest of the
+    /// Tracks pane after it. The playlist isn't touched, and doesn't
+    /// follow on: when the Tracks pane is done, playback stops.
     fn play_from_library(&mut self) {
         let b = &self.browser;
         let lib = &self.lib;
@@ -1822,8 +1802,8 @@ impl App {
 
     /// Enter in the Album pane: play the whole album (everything the Tracks
     /// pane shows) from its first track. Like playing from the Tracks pane,
-    /// it's a snapshot that leaves the playlist alone, and the playlist
-    /// takes over again once the album is done.
+    /// it's a snapshot that leaves the playlist alone, and playback stops
+    /// once the album is done.
     fn play_album(&mut self) {
         let lib = &self.lib;
         let tracks = &self.browser.tracks;
@@ -2304,7 +2284,7 @@ impl App {
     }
 
     /// Enter on a result: play it now, like a track from the library
-    /// (the playlist takes over again after it).
+    /// (it stops after it; the playlist doesn't follow on).
     fn play_song(&mut self) {
         let Some(entry) = self.selected_song_entry() else { return };
         if self.loaded.as_ref() == Some(&entry.path) {

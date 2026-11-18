@@ -116,7 +116,8 @@ Each sub-pane lists its category, including an **All** entry.
 - Tracks with no Album Artist tag fall back to Artist. Compilations are grouped under "Various Artists".
 - Playing order for "All": album artist → year → album → disc → track number. (done)
 - Enter / double tap on a track plays it and the rest of the Tracks pane after it, without
-  touching the playlist (on an album: the whole album); `p` appends to the playlist, `e` queues. (done)
+  touching the playlist (on an album: the whole album), and stops there: the playlist doesn't
+  follow on. Enter in the playlist plays the playlist. `p` appends to the playlist, `e` queues. (done)
 - **Search / filter** (`/`, vim style) across artist/album/title.
 - Sorting options: name and year (done); date added (later).
 - Library management:
