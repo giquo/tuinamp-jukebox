@@ -1,5 +1,5 @@
 //! The Settings dialog (`Space ,`): library folders, the color
-//! theme, where radio recordings go, and fades.
+//! theme, where radio recordings go, fades, and the YouTube cache.
 //!
 //! This file holds the dialog's own state and drawing. What its keys *do*
 //! to the app (rescanning, switching themes) lives in `App` in main.rs,
@@ -21,13 +21,15 @@ use ratatui::{
 use crate::{
     Field, Hit, field_line, line_hits, panel, tabs,
     theme::{self, THEMES, Theme},
+    youtube::{self, Cached},
 };
 
-pub const TABS: [&str; 4] = ["Library", "Theme", "Radio", "Playback"];
+pub const TABS: [&str; 5] = ["Library", "Theme", "Radio", "Playback", "YouTube"];
 pub const LIBRARY: usize = 0;
 pub const THEME: usize = 1;
 pub const RADIO: usize = 2;
 pub const PLAYBACK: usize = 3;
+pub const YOUTUBE: usize = 4;
 /// Playback tab rows.
 pub const FADE_OUT: usize = 0;
 pub const CROSSFADE: usize = 1;
@@ -61,6 +63,15 @@ pub struct SettingsDialog {
     pub confirm_remove: Option<usize>,
     /// Why the last action didn't work. Cleared by the next key.
     pub error: Option<String>,
+    /// YouTube tab: selected row. 0 is "Clean up", 1.. the cached songs.
+    pub yt_row: usize,
+    /// First visible song of the list.
+    pub yt_top: usize,
+    /// What's in the cache, read when the tab is shown (`None`: read it
+    /// again).
+    pub yt_cache: Option<Vec<Cached>>,
+    /// Asking whether to empty the whole cache.
+    pub confirm_clear: bool,
 }
 
 impl SettingsDialog {
@@ -75,7 +86,22 @@ impl SettingsDialog {
             adding: None,
             confirm_remove: None,
             error: None,
+            yt_row: 0,
+            yt_top: 0,
+            yt_cache: None,
+            confirm_clear: false,
         }
+    }
+
+    /// The cached song selected in the YouTube tab.
+    pub fn yt_selected(&self) -> Option<&Cached> {
+        self.yt_cache.as_ref()?.get(self.yt_row.checked_sub(1)?)
+    }
+
+    /// Move the YouTube tab's selection by `delta`, within its rows.
+    pub fn move_yt(&mut self, delta: isize) {
+        let n = self.yt_cache.as_ref().map_or(0, Vec::len);
+        self.yt_row = (self.yt_row as isize).saturating_add(delta).clamp(0, n as isize) as usize;
     }
 
     /// Move the theme selection by `delta` rows, in the order they're
@@ -204,6 +230,8 @@ pub struct View {
     /// Tenths of a second.
     pub fade_out: u16,
     pub crossfade: u16,
+    /// Days unplayed before a cached YouTube song is deleted (0: never).
+    pub yt_clean_days: u32,
 }
 
 pub fn draw(
@@ -231,6 +259,12 @@ pub fn draw(
         " Enter edit · d default · - + minutes · Esc close "
     } else if d.tab == PLAYBACK {
         " j k move · - + 0.1 s · d off · Esc close "
+    } else if d.confirm_clear {
+        " y delete all · n keep "
+    } else if d.tab == YOUTUBE && d.yt_row == 0 {
+        " - + days · D delete all · Esc close "
+    } else if d.tab == YOUTUBE {
+        " d delete · D delete all · Esc close "
     } else {
         " Enter apply · Tab next · Esc close "
     };
@@ -261,6 +295,7 @@ pub fn draw(
         LIBRARY => draw_library(t, frame, body, d, &view.folders, view.from_cli, hits),
         RADIO => draw_radio(t, frame, body, d, view, hits),
         PLAYBACK => draw_playback(t, frame, body, d, view, hits),
+        YOUTUBE => draw_youtube(t, frame, body, d, view, hits),
         _ => draw_themes(t, frame, body, d, view.current_theme, hits),
     }
 }
@@ -454,6 +489,150 @@ fn draw_playback(
         ]
     };
     lines.extend(help.iter().map(|&l| Line::from(l.fg(t.dim))));
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// "after 30 days unplayed" / "never".
+pub fn clean_days(days: u32) -> String {
+    match days {
+        0 => "never".into(),
+        1 => "after 1 day unplayed".into(),
+        d => format!("after {d} days unplayed"),
+    }
+}
+
+/// How long ago, roughly: "today", "3 d ago", "5 mo ago".
+fn ago(t: std::time::SystemTime) -> String {
+    let days = t.elapsed().map_or(0, |e| e.as_secs() / (24 * 60 * 60));
+    match days {
+        0 => "today".into(),
+        1..=59 => format!("{days} d ago"),
+        60..=729 => format!("{} mo ago", days / 30),
+        _ => format!("{} y ago", days / 365),
+    }
+}
+
+fn draw_youtube(
+    t: &Theme,
+    frame: &mut Frame,
+    area: Rect,
+    d: &mut SettingsDialog,
+    view: &View,
+    hits: &mut Vec<(Rect, Hit)>,
+) {
+    let w = area.width as usize;
+    let songs = d.yt_cache.as_deref().unwrap_or_default();
+    let total: u64 = songs.iter().map(|s| s.bytes).sum();
+    let selected = d.yt_row == 0 && !d.confirm_clear;
+    let value = clean_days(view.yt_clean_days);
+    let pad = w.saturating_sub(18 + value.chars().count() + 5);
+    let clean = Line::from(vec![
+        Span::from(format!("  {:<16}", "Clean up")).fg(if selected { t.accent } else { t.muted }).bold(),
+        Span::from(value).fg(t.fg),
+        Span::raw(" ".repeat(pad)),
+        Span::from("- +").fg(t.dim),
+        Span::raw("  "),
+    ]);
+    let mut lines = vec![
+        Line::from(" Cache".fg(t.accent).bold()),
+        if selected { clean.bg(t.surface) } else { clean },
+        Line::from("  At startup, songs not played that long are deleted;".fg(t.dim)),
+        Line::from("  they download again if they play.".fg(t.dim)),
+        Line::default(),
+    ];
+    hits.push((Rect { y: area.y + 1, height: 1, ..area }, Hit::SettingsRow(0)));
+    let summary = match songs.len() {
+        0 => "Nothing in it".to_string(),
+        1 => format!("1 song · {}", youtube::size(total)),
+        n => format!("{} songs · {}", thousands(n), youtube::size(total)),
+    };
+    let dir = shorten(&tilde(&youtube::cache_dir()), w.saturating_sub(summary.chars().count() + 6));
+    let pad = w.saturating_sub(summary.chars().count() + dir.chars().count() + 5);
+    lines.push(Line::from(vec![
+        Span::from(format!(" {summary}")).fg(t.accent).bold(),
+        Span::raw(" ".repeat(pad)),
+        Span::from(dir).fg(t.dim),
+        Span::raw("  "),
+    ]));
+
+    if d.confirm_clear {
+        lines.push(Line::default());
+        let what = match songs.len() {
+            1 => "the 1 song".to_string(),
+            n => format!("all {n} songs"),
+        };
+        lines.push(Line::from(format!("  Delete {what} ({})?", youtube::size(total)).fg(t.fg).bold()));
+        lines.push(Line::from("  The one playing (or downloading) stays. Playlists".fg(t.muted)));
+        lines.push(Line::from("  keep them; they download again when they play.".fg(t.muted)));
+        lines.push(Line::default());
+        lines.push(Line::from(vec![
+            Span::from("  y").fg(t.accent).bold(),
+            Span::from(" delete all    ").fg(t.dim),
+            Span::from("n").fg(t.accent).bold(),
+            Span::from(" keep them").fg(t.dim),
+        ]));
+        frame.render_widget(Paragraph::new(lines), area);
+        return;
+    }
+
+    // The songs, scrolled so the selected one shows.
+    let list_y = area.y + lines.len() as u16;
+    // Room for the songs, under them the total, and an error if any.
+    let below = if songs.is_empty() { 0 } else { 1 } + if d.error.is_some() { 2 } else { 0 };
+    let room = (area.bottom().saturating_sub(list_y) as usize).saturating_sub(below);
+    if let Some(sel) = d.yt_row.checked_sub(1) {
+        if sel < d.yt_top {
+            d.yt_top = sel;
+        }
+        if room > 0 && sel >= d.yt_top + room {
+            d.yt_top = sel + 1 - room;
+        }
+    }
+    d.yt_top = d.yt_top.min(songs.len().saturating_sub(room));
+    for (i, song) in songs.iter().enumerate().skip(d.yt_top).take(room) {
+        let right = format!("{:>7}  {:>9}", youtube::size(song.bytes), ago(song.played));
+        let name = match (song.title.as_str(), song.channel.as_str()) {
+            ("", _) => song.id.clone(),
+            (title, "") => title.to_string(),
+            (title, channel) => format!("{title} · {channel}"),
+        };
+        let room = w.saturating_sub(right.chars().count() + 6);
+        let name: String = if name.chars().count() > room {
+            name.chars().take(room.saturating_sub(1)).chain(std::iter::once('…')).collect()
+        } else {
+            name
+        };
+        let pad = w.saturating_sub(name.chars().count() + right.chars().count() + 4);
+        let mut line = Line::from(vec![
+            Span::raw("  "),
+            Span::from(name).fg(t.fg),
+            Span::raw(" ".repeat(pad)),
+            Span::from(right).fg(t.dim),
+            Span::raw("  "),
+        ]);
+        if d.yt_row == i + 1 {
+            line = line.bg(t.surface);
+        }
+        let y = list_y + (i - d.yt_top) as u16;
+        hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(i + 1)));
+        lines.push(line);
+    }
+    // The total, under the sizes: "  Total ─────── 84 MB            ".
+    if !songs.is_empty() {
+        let size = format!("{:>7}", youtube::size(total));
+        let rule = w.saturating_sub(size.chars().count() + 11 + 13);
+        lines.push(Line::from(vec![
+            Span::from("  Total ").fg(t.accent).bold(),
+            Span::from("─".repeat(rule)).fg(t.dim),
+            Span::raw(" "),
+            Span::from(size).fg(t.fg).bold(),
+            Span::raw(" ".repeat(13)),
+        ]));
+    }
+    if let Some(e) = &d.error {
+        lines.push(Line::default());
+        lines.push(Line::from(format!("  {e}").fg(crate::radio::art::REC_RED)));
+    }
     frame.render_widget(Paragraph::new(lines), area);
 }
 

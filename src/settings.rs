@@ -38,7 +38,13 @@ pub struct Settings {
     pub fade_out: u16,
     /// Crossfade between tracks, in tenths of a second (0: off).
     pub crossfade: u16,
+    /// YouTube songs not played in this many days are deleted from the
+    /// cache at startup (0: never).
+    pub yt_clean_days: u32,
 }
+
+/// The choices `-` / `+` step through for `yt_clean_days`.
+pub const CLEAN_DAYS: [u32; 9] = [0, 7, 14, 30, 60, 90, 180, 365, 730];
 
 /// Longest fade out and crossfade, in tenths of a second: 5 s.
 pub const MAX_FADE: u16 = 50;
@@ -69,6 +75,7 @@ impl Default for Settings {
             record_dir: None,
             fade_out: 5,
             crossfade: 0,
+            yt_clean_days: 0,
         }
     }
 }
@@ -136,6 +143,7 @@ impl Settings {
                 }
                 "fade_out" => s.fade_out = parse_tenths(value).unwrap_or(s.fade_out),
                 "crossfade" => s.crossfade = parse_tenths(value).unwrap_or(s.crossfade),
+                "youtube_clean_days" => s.yt_clean_days = value.parse().unwrap_or(s.yt_clean_days),
                 "record_dir" if !value.is_empty() => s.record_dir = Some(PathBuf::from(value)),
                 "music_dir" if !value.is_empty() => {
                     let dir = PathBuf::from(value);
@@ -190,7 +198,10 @@ impl Settings {
              # kept in memory while a station plays.\n\
              record_back_minutes = {}\n\
              # Radio recordings folder. Empty for {}.\n\
-             record_dir = {}\n",
+             record_dir = {}\n\
+             # YouTube: delete cached songs not played in this many days,\n\
+             # at startup (0 = never). They're fetched again if they play.\n\
+             youtube_clean_days = {}\n",
             THEMES[self.theme].name,
             self.volume,
             self.shuffle,
@@ -200,6 +211,7 @@ impl Settings {
             self.record_back_minutes,
             radio::record::default_dir().display(),
             self.record_dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default(),
+            self.yt_clean_days,
         )
     }
 
@@ -234,6 +246,7 @@ mod tests {
             record_dir: Some(PathBuf::from("/tmp/rec")),
             fade_out: 0,
             crossfade: 37,
+            yt_clean_days: 90,
         };
         assert!(Settings::parse(&s.to_text()) == s);
     }

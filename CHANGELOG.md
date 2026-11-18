@@ -39,6 +39,15 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   selected result, of a YouTube song in the Playlist or Queue, or of the
   one playing. The clipboard goes through `wl-copy` / `xclip` / `xsel`
   (or Termux's, macOS's, Windows'), else the terminal (OSC 52).
+- Settings → YouTube (tab 5): what's in the YouTube cache, each song with
+  its size and when it last played, and how much it all takes. `d`
+  deletes a song, `D` empties the cache (asks first). Clean up (`-` / `+`)
+  deletes, at startup, the songs not played in 7 days to 2 years; it's off
+  by default (`youtube_clean_days` in settings.conf; 0 = never). The song
+  playing or downloading is never deleted, and a deleted song downloads
+  again if it plays. Songs fetched before this get their titles from the
+  playlists that have them, or else from YouTube (looked up with yt-dlp
+  when the tab opens).
 
 ### Changed
 - Playing from the library and from the playlist no longer mix. Enter on

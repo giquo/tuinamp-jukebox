@@ -804,6 +804,8 @@ struct App {
     /// of a second (Settings → Playback).
     fade_out: u16,
     crossfade: u16,
+    /// Days unplayed before a cached YouTube song goes (0: never).
+    yt_clean_days: u32,
     /// The crossfade into the next track has started for the loaded one.
     crossfading: bool,
 
@@ -859,6 +861,7 @@ impl App {
             record_dir: settings.record_dir.clone(),
             fade_out: settings.fade_out,
             crossfade: settings.crossfade,
+            yt_clean_days: settings.yt_clean_days,
             crossfading: false,
             stations,
             station_state,
@@ -984,6 +987,7 @@ impl App {
             record_dir: self.record_dir.clone(),
             fade_out: self.fade_out,
             crossfade: self.crossfade,
+            yt_clean_days: self.yt_clean_days,
         }
     }
 
@@ -1079,6 +1083,7 @@ impl App {
             self.play_from = PlayFrom::Queue;
             self.resume_from = Some(PlayFrom::Playlist);
         }
+        self.clean_yt_cache();
         if self.load_current(false)
             && s.position > 0.0
             && let Some(audio) = &self.audio
@@ -1140,7 +1145,7 @@ impl App {
             self.poll_scan();
             self.tick_playback();
             self.tick_radio();
-            self.poll_youtube();
+            dirty |= self.poll_youtube();
             self.sync_cover();
             self.sync_waveform();
             self.poll_tag_save();
@@ -1488,6 +1493,8 @@ impl App {
         let Some(entry) = entry else {
             return false;
         };
+        // Played now, as far as cleaning up the cache goes.
+        youtube::touch(&entry.path, &entry.title, &entry.artist);
         if let Some(old) = self.yt_stream.take() {
             self.yt_prev = Some(old.stream);
         }
@@ -1783,15 +1790,10 @@ impl App {
     fn play_from_library(&mut self) {
         let b = &self.browser;
         let lib = &self.lib;
-        let entry = |&i: &usize| Entry::from_item(&lib.items[i]);
         let mut q = Playlist::default();
-        if self.playlist.is_empty() {
-            q.add(b.tracks.iter().map(entry));
-            q.current = Some(b.sel[2]);
-        } else {
-            q.add(b.tracks.get(b.sel[2]).map(entry));
-        }
-        if q.is_empty() {
+        q.add(b.tracks.iter().map(|&i| Entry::from_item(&lib.items[i])));
+        q.current = Some(b.sel[2]).filter(|&i| i < q.len());
+        if q.current.is_none() {
             return;
         }
         self.library_order = q.entries.iter().map(|e| e.path.clone()).collect();
@@ -2074,9 +2076,11 @@ impl App {
     // ───────────────────────────── youtube ─────────────────────────────
 
     /// Every frame: take in search results, and play a song that was
-    /// waiting to be fetched.
-    fn poll_youtube(&mut self) {
-        for event in self.yt.poll() {
+    /// waiting to be fetched. True if anything came in (to redraw).
+    fn poll_youtube(&mut self) -> bool {
+        let events = self.yt.poll();
+        let any = !events.is_empty();
+        for event in events {
             match event {
                 youtube::Event::Found { query, result } => {
                     // An older search finishing after a newer one started.
@@ -2114,9 +2118,19 @@ impl App {
                     }
                     Err(e) => self.status = format!("Couldn't fetch a YouTube song: {e}"),
                 },
+                youtube::Event::Named { id, title, channel } => {
+                    if let Some(d) = &mut self.settings_dialog
+                        && let Some(list) = &mut d.yt_cache
+                        && let Some(song) = list.iter_mut().find(|s| s.id == id)
+                    {
+                        song.title = title;
+                        song.channel = channel;
+                    }
+                }
             }
         }
         self.tick_yt_stream();
+        any
     }
 
     /// Every frame, for the song streaming as it downloads: hand it to the
@@ -2169,6 +2183,7 @@ impl App {
     fn prefetch(&mut self, entries: &[Entry]) {
         for e in entries {
             if let Some(id) = youtube::id_of(&e.path) {
+                youtube::touch(&e.path, &e.title, &e.artist);
                 self.yt.fetch(id);
             }
         }
@@ -2186,6 +2201,113 @@ impl App {
             bitrate: None,
             sample_rate: None,
         })
+    }
+
+    /// The YouTube songs that mustn't be deleted from the cache: the one
+    /// loaded (or streaming), and those downloading.
+    fn yt_in_use(&self) -> HashSet<String> {
+        let loaded = [self.loaded.as_ref(), self.yt_stream.as_ref().map(|y| &y.path)];
+        let mut ids: HashSet<String> =
+            loaded.into_iter().flatten().filter_map(|p| youtube::id_of(p)).map(String::from).collect();
+        ids.extend(self.yt.fetching_ids());
+        if let Some(e) = self.queue().current_entry()
+            && let Some(id) = youtube::id_of(&e.path)
+        {
+            ids.insert(id.to_string());
+        }
+        ids
+    }
+
+    /// What's in the YouTube cache, for Settings. Songs fetched before
+    /// their titles were kept (no `.info`) get theirs from the playlist,
+    /// the queue or a saved playlist that has them, and keep it. (The
+    /// rest are looked up with yt-dlp, see `Youtube::name`.)
+    fn read_yt_cache(&self) -> Vec<youtube::Cached> {
+        let mut songs = youtube::cached();
+        if songs.iter().all(|s| !s.title.is_empty()) {
+            return songs;
+        }
+        let mut known: HashMap<PathBuf, Entry> = HashMap::new();
+        let saved = self.saved.iter().filter_map(|l| self.read_saved(&l.path).ok()).flat_map(|(e, _)| e);
+        let open = self.playlist.entries.iter().chain(&self.play_queue.entries).cloned();
+        for e in open.chain(saved) {
+            if youtube::is_youtube(&e.path) && !e.title.is_empty() {
+                known.entry(e.path.clone()).or_insert(e);
+            }
+        }
+        for song in songs.iter_mut().filter(|s| s.title.is_empty()) {
+            if let Some(e) = known.get(&youtube::path_for(&song.id)) {
+                youtube::remember(&e.path, &e.title, &e.artist);
+                song.title = e.title.clone();
+                song.channel = e.artist.clone();
+            }
+        }
+        songs
+    }
+
+    /// At startup: delete the cached YouTube songs not played in
+    /// `yt_clean_days` days.
+    fn clean_yt_cache(&mut self) {
+        let (n, bytes) = youtube::clean(self.yt_clean_days, &self.yt_in_use());
+        if n > 0 {
+            let days = self.yt_clean_days;
+            let s = if n == 1 { "" } else { "s" };
+            self.status = format!(
+                "Cleaned up {n} YouTube song{s} not played in {days} days ({})",
+                youtube::size(bytes)
+            );
+        }
+    }
+
+    /// `-` / `+` on "Clean up": step through `settings::CLEAN_DAYS`.
+    fn change_clean_days(&mut self, delta: isize) {
+        let steps = settings::CLEAN_DAYS;
+        let at = steps.iter().position(|&d| d >= self.yt_clean_days).unwrap_or(steps.len() - 1) as isize;
+        self.yt_clean_days = steps[(at + delta).clamp(0, steps.len() as isize - 1) as usize];
+        self.status = match self.yt_clean_days {
+            0 => "YouTube songs stay in the cache until you delete them".into(),
+            _ => format!("YouTube songs {} are deleted at startup", settings_dialog::clean_days(self.yt_clean_days)),
+        };
+    }
+
+    /// `d` on a cached song in Settings: delete it.
+    fn delete_cached(&mut self) {
+        let in_use = self.yt_in_use();
+        let Some(d) = &mut self.settings_dialog else { return };
+        let Some(song) = d.yt_selected().cloned() else { return };
+        if in_use.contains(&song.id) {
+            d.error = Some("That one is playing; it stays".into());
+            return;
+        }
+        match youtube::remove(&song.id) {
+            Ok(()) => {
+                let name = if song.title.is_empty() { song.id.clone() } else { song.title.clone() };
+                self.status = format!("Deleted “{name}” from the cache ({})", youtube::size(song.bytes));
+                if let Some(list) = &mut d.yt_cache {
+                    list.retain(|s| s.id != song.id);
+                }
+                d.move_yt(0);
+            }
+            Err(e) => d.error = Some(format!("Can't delete it: {e}")),
+        }
+    }
+
+    /// `y` after `D`: empty the cache, but for what's in use.
+    fn clear_yt_cache(&mut self) {
+        let in_use = self.yt_in_use();
+        let Some(d) = &mut self.settings_dialog else { return };
+        d.confirm_clear = false;
+        let (mut n, mut bytes) = (0, 0);
+        for song in d.yt_cache.take().unwrap_or_default() {
+            if !in_use.contains(&song.id) && youtube::remove(&song.id).is_ok() {
+                n += 1;
+                bytes += song.bytes;
+            }
+        }
+        d.yt_row = 0;
+        d.yt_top = 0;
+        let s = if n == 1 { "" } else { "s" };
+        self.status = format!("Deleted {n} YouTube song{s} from the cache ({})", youtube::size(bytes));
     }
 
     /// `/` in the Youtube tab: type a search.
@@ -2821,7 +2943,7 @@ impl App {
 
     /// Keys while the Settings dialog is open.
     fn on_settings_key(&mut self, key: KeyEvent) {
-        use settings_dialog::{BACK_MINUTES, CROSSFADE, LIBRARY, PLAYBACK, RADIO, RECORD_DIR, TABS, THEME};
+        use settings_dialog::{BACK_MINUTES, CROSSFADE, LIBRARY, PLAYBACK, RADIO, RECORD_DIR, TABS, THEME, YOUTUBE};
         let Some(d) = &mut self.settings_dialog else { return };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         d.error = None;
@@ -2852,6 +2974,15 @@ impl App {
             }
             return;
         }
+        // "Delete the whole YouTube cache?"
+        if d.confirm_clear {
+            match key.code {
+                KeyCode::Char('y' | 'Y') | KeyCode::Enter => self.clear_yt_cache(),
+                KeyCode::Char('n' | 'N' | 'q') | KeyCode::Esc => d.confirm_clear = false,
+                _ => {}
+            }
+            return;
+        }
         // "Remove this folder?"
         if let Some(i) = d.confirm_remove {
             match key.code {
@@ -2872,7 +3003,21 @@ impl App {
             KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => {
                 d.tab = (d.tab + TABS.len() - 1) % TABS.len()
             }
-            KeyCode::Char(c @ '1'..='4') => d.tab = c as usize - '1' as usize,
+            KeyCode::Char(c @ '1'..='5') => d.tab = c as usize - '1' as usize,
+            _ if d.tab == YOUTUBE => match key.code {
+                KeyCode::Char('j') | KeyCode::Down => d.move_yt(1),
+                KeyCode::Char('k') | KeyCode::Up => d.move_yt(-1),
+                KeyCode::PageDown => d.move_yt(10),
+                KeyCode::PageUp => d.move_yt(-10),
+                KeyCode::Char('g') | KeyCode::Home => d.move_yt(isize::MIN / 2),
+                KeyCode::Char('G') | KeyCode::End => d.move_yt(isize::MAX / 2),
+                KeyCode::Char('+' | '=') if d.yt_row == 0 => self.change_clean_days(1),
+                KeyCode::Char('-') if d.yt_row == 0 => self.change_clean_days(-1),
+                KeyCode::Char('d') | KeyCode::Delete if d.yt_row > 0 => self.delete_cached(),
+                KeyCode::Char('D') if d.yt_cache.as_ref().is_some_and(|c| !c.is_empty()) => d.confirm_clear = true,
+                KeyCode::Char('u') => d.yt_cache = None,
+                _ => {}
+            },
             _ if d.tab == PLAYBACK => match key.code {
                 KeyCode::Char('j') | KeyCode::Down => d.playback_row = CROSSFADE,
                 KeyCode::Char('k') | KeyCode::Up => d.playback_row = settings_dialog::FADE_OUT,
@@ -3056,14 +3201,15 @@ impl App {
 
     /// A tap in the Settings dialog: select a row; tap it again to use it.
     fn on_settings_tap(&mut self, hit: Hit) {
-        use settings_dialog::{PLAYBACK, RADIO, RECORD_DIR, THEME};
+        use settings_dialog::{PLAYBACK, RADIO, RECORD_DIR, THEME, YOUTUBE};
         let folders = self.music_dirs.len();
         let Some(d) = &mut self.settings_dialog else { return };
-        if d.adding.is_some() || d.confirm_remove.is_some() {
+        if d.adding.is_some() || d.confirm_remove.is_some() || d.confirm_clear {
             return;
         }
         match hit {
             Hit::SettingsTab(i) => d.tab = i,
+            Hit::SettingsRow(i) if d.tab == YOUTUBE => d.yt_row = i,
             Hit::SettingsRow(i) if d.tab == PLAYBACK => d.playback_row = i,
             Hit::SettingsRow(i) if d.tab == RADIO => {
                 if d.radio_row == i && i == RECORD_DIR {
@@ -4641,7 +4787,18 @@ impl App {
                 back_minutes: self.record_back_minutes,
                 fade_out: self.fade_out,
                 crossfade: self.crossfade,
+                yt_clean_days: self.yt_clean_days,
             };
+            if let Some(d) = &self.settings_dialog
+                && d.tab == settings_dialog::YOUTUBE
+                && d.yt_cache.is_none()
+            {
+                let cache = self.read_yt_cache();
+                self.yt.name(cache.iter().filter(|s| s.title.is_empty()).map(|s| s.id.clone()));
+                if let Some(d) = &mut self.settings_dialog {
+                    d.yt_cache = Some(cache);
+                }
+            }
             if let Some(d) = &mut self.settings_dialog {
                 settings_dialog::draw(t, frame, area, d, &view, &mut self.hits);
             }
@@ -5901,6 +6058,22 @@ impl App {
             }
             Some(d) if d.adding.is_some() => &[("Tab", "complete"), ("⏎", "add"), ("^u", "clear"), ("Esc", "cancel")],
             Some(d) if d.confirm_remove.is_some() => &[("y", "remove"), ("n", "keep")],
+            Some(d) if d.confirm_clear => &[("y", "delete all"), ("n", "keep")],
+            Some(d) if d.tab == settings_dialog::YOUTUBE && d.yt_row == 0 => &[
+                ("jk", "move"),
+                ("-+", "days"),
+                ("D", "delete all"),
+                ("Tab", "next tab"),
+                ("Esc", "close"),
+            ],
+            Some(d) if d.tab == settings_dialog::YOUTUBE => &[
+                ("jk", "move"),
+                ("d", "delete"),
+                ("D", "delete all"),
+                ("u", "refresh"),
+                ("Tab", "next tab"),
+                ("Esc", "close"),
+            ],
             Some(d) if d.tab == settings_dialog::RADIO => &[
                 ("jk", "move"),
                 ("⏎", "edit"),

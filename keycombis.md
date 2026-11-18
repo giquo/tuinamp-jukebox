@@ -103,7 +103,7 @@
 - `Esc` - cancel. Leaving the pane or searching drops the selection
 
 #### settings (`␣ ,`)
-- `␣ ,` - open Settings; `Tab` / `h` `l` / `1` `2` `3` `4` switch tabs, `Esc` closes
+- `␣ ,` - open Settings; `Tab` / `h` `l` / `1`-`5` switch tabs, `Esc` closes
 - Library tab: `a` add a folder (`Tab` completes the path), `d` remove one (asks first)
 - Theme tab: `j` / `k` move, `Enter` applies the theme
 - Radio tab: `Enter` edits the recordings folder (`Tab` completes, empty = default), `d` back to
@@ -111,6 +111,9 @@
 - Playback tab: `j` / `k` move, `-` / `+` change by 0.1 s (0 to 5 s), `d` off
   - Fade out: how long pause and stop fade to silence (play always starts at full volume)
   - Crossfade: how long a track that plays to its end fades into the next one
+- YouTube tab: the cached songs (size, last played) and how much they take; `j` / `k` move,
+  `-` / `+` on Clean up: delete songs unplayed for 7 days … 2 years at startup, or never;
+  `d` deletes the selected song, `D` all of them (asks first), `u` reads the cache again
 - `T` (anywhere) - next theme, staying with light or dark ones
 
 #### help

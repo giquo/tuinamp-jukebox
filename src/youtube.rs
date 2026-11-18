@@ -26,13 +26,15 @@
 //!
 //! Playlists and the session just keep that path, like any other track, so
 //! a YouTube song is a track whose path is in that folder. If the cache gets
-//! cleared, it's fetched again the next time it plays.
+//! cleared, it's fetched again the next time it plays. Settings → YouTube
+//! lists the cache, deletes from it, and sets how many days a song can go
+//! unplayed before it's deleted at startup (see "the cache" below).
 //!
 //! Searches and downloads run on their own threads and report back over a
 //! channel, which `App` polls every frame, like the library scan.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::File,
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -42,6 +44,7 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread,
+    time::{Duration, SystemTime},
 };
 
 /// How many results a search asks for.
@@ -130,6 +133,9 @@ pub enum Event {
     /// The song with this id was fetched (its file is at `path_for(id)`),
     /// or why not.
     Fetched { id: String, result: Result<(), String> },
+    /// The title and channel of a cached song that had none, looked up
+    /// (see `Youtube::name`) and already saved in its `.info`.
+    Named { id: String, title: String, channel: String },
 }
 
 /// A download underway, shared between the download thread (which writes
@@ -225,12 +231,15 @@ pub struct Youtube {
     tx: Sender<Event>,
     rx: Receiver<Event>,
     fetching: HashMap<String, Arc<Download>>,
+    /// Cached songs whose titles were looked up (or are being), so each
+    /// is asked about once per run, even if the lookup fails.
+    named: HashSet<String>,
 }
 
 impl Youtube {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { tx, rx, fetching: HashMap::new() }
+        Self { tx, rx, fetching: HashMap::new(), named: HashSet::new() }
     }
 
     pub fn search(&self, query: &str) {
@@ -248,6 +257,30 @@ impl Youtube {
         thread::spawn(move || {
             let result = run_lookup(&id);
             let _ = tx.send(Event::Found { query, result });
+        });
+    }
+
+    /// Look up the titles of cached songs that have none (fetched before
+    /// titles were kept, and in no playlist), one after the other on a
+    /// thread of their own. Each one found is saved in its `.info` and
+    /// comes back as `Named`. Ones that can't be found (a video taken
+    /// down) are left as they are.
+    pub fn name(&mut self, ids: impl IntoIterator<Item = String>) {
+        let ids: Vec<String> = ids.into_iter().filter(|id| self.named.insert(id.clone())).collect();
+        if ids.is_empty() {
+            return;
+        }
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            for id in ids {
+                let Ok(songs) = run_lookup(&id) else { continue };
+                let Some(song) = songs.into_iter().next() else { continue };
+                remember(&path_for(&id), &song.title, &song.channel);
+                let event = Event::Named { id, title: song.title, channel: song.channel };
+                if tx.send(event).is_err() {
+                    return;
+                }
+            }
         });
     }
 
@@ -284,6 +317,11 @@ impl Youtube {
 
     pub fn is_fetching(&self, id: &str) -> bool {
         self.fetching.contains_key(id)
+    }
+
+    /// The songs downloading now.
+    pub fn fetching_ids(&self) -> impl Iterator<Item = String> + '_ {
+        self.fetching.keys().cloned()
     }
 
     /// What has come in since the last call.
@@ -444,6 +482,150 @@ fn run_fetch(id: &str, download: &Download) -> Result<(), String> {
     result
 }
 
+// ───────────────────────────── the cache ─────────────────────────────
+//
+// Next to each `<id>.m4a` there's an `<id>.info` with its title and
+// channel (two lines), so Settings can say what's there; the folder
+// itself only has video ids. When a song was last played is the `.m4a`'s
+// modified time: the app sets it each time the song is loaded (`touch`).
+// That needs no database, and copying the folder elsewhere keeps it.
+
+/// One song in the cache, for Settings.
+#[derive(Clone, Debug)]
+pub struct Cached {
+    pub id: String,
+    /// Empty if its `.info` is missing (fetched by an older version).
+    pub title: String,
+    pub channel: String,
+    pub bytes: u64,
+    /// Last played (or downloaded, if it never played since).
+    pub played: SystemTime,
+}
+
+fn info_path(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("{id}.info"))
+}
+
+/// The song at `path` was just loaded (or added): remember its title, and
+/// that it played now, so cleaning up keeps it.
+pub fn touch(path: &Path, title: &str, channel: &str) {
+    remember(path, title, channel);
+    if let Ok(f) = File::options().write(true).open(path) {
+        let _ = f.set_modified(SystemTime::now());
+    }
+}
+
+/// Save the title and channel of the song at `path`, if they aren't
+/// saved yet. Doesn't count as playing it.
+pub fn remember(path: &Path, title: &str, channel: &str) {
+    let Some(id) = id_of(path) else { return };
+    let dir = cache_dir();
+    let info = info_path(&dir, id);
+    if !info.exists() && !title.is_empty() && std::fs::create_dir_all(&dir).is_ok() {
+        let _ = std::fs::write(&info, format!("{}\n{}\n", one_line(title), one_line(channel)));
+    }
+}
+
+fn one_line(s: &str) -> String {
+    s.replace(['\n', '\r'], " ")
+}
+
+/// What's in the cache, last played first.
+pub fn cached() -> Vec<Cached> {
+    cached_in(&cache_dir())
+}
+
+fn cached_in(dir: &Path) -> Vec<Cached> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut songs: Vec<Cached> = entries
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            if path.extension()? != "m4a" {
+                return None;
+            }
+            let id = path.file_stem()?.to_str()?.to_string();
+            let meta = e.metadata().ok()?;
+            let info = std::fs::read_to_string(info_path(dir, &id)).unwrap_or_default();
+            let mut lines = info.lines();
+            Some(Cached {
+                title: lines.next().unwrap_or_default().to_string(),
+                channel: lines.next().unwrap_or_default().to_string(),
+                bytes: meta.len(),
+                played: meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                id,
+            })
+        })
+        .collect();
+    songs.sort_by(|a, b| b.played.cmp(&a.played).then_with(|| a.id.cmp(&b.id)));
+    songs
+}
+
+/// Delete a song from the cache (it's fetched again if it plays).
+pub fn remove(id: &str) -> io::Result<()> {
+    remove_in(&cache_dir(), id)
+}
+
+fn remove_in(dir: &Path, id: &str) -> io::Result<()> {
+    let _ = std::fs::remove_file(info_path(dir, id));
+    std::fs::remove_file(dir.join(format!("{id}.m4a")))
+}
+
+/// Delete the songs not played in `days` days, except those in `keep`
+/// (ids). Also the leftovers: half-downloaded `.part` files and `.info`s
+/// without their song, once they're a day old. Returns how many songs
+/// went and how many bytes that freed.
+pub fn clean(days: u32, keep: &HashSet<String>) -> (usize, u64) {
+    clean_in(&cache_dir(), days, keep, SystemTime::now())
+}
+
+fn clean_in(dir: &Path, days: u32, keep: &HashSet<String>, now: SystemTime) -> (usize, u64) {
+    let day = Duration::from_secs(24 * 60 * 60);
+    let older = |t: SystemTime, d: Duration| now.duration_since(t).is_ok_and(|age| age > d);
+    let (mut n, mut bytes) = (0, 0);
+    if days > 0 {
+        for song in cached_in(dir) {
+            if older(song.played, day * days) && !keep.contains(&song.id) && remove_in(dir, &song.id).is_ok() {
+                n += 1;
+                bytes += song.bytes;
+            }
+        }
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return (n, bytes) };
+    for e in entries.flatten() {
+        let path = e.path();
+        let name = e.file_name().to_string_lossy().into_owned();
+        let stale = match name.rsplit_once('.') {
+            Some((_, "part")) => true,
+            Some((id, "info")) => !dir.join(format!("{id}.m4a")).exists() && !keep.contains(id),
+            _ => false,
+        };
+        let id = name.split('.').next().unwrap_or_default();
+        if stale
+            && !keep.contains(id)
+            && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| older(t, day))
+        {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    (n, bytes)
+}
+
+/// 88_342_118 → "84.3 MB".
+pub fn size(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut v = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while v >= 1024.0 && unit < UNITS.len() - 1 {
+        v /= 1024.0;
+        unit += 1;
+    }
+    if v < 10.0 { format!("{v:.1} {}", UNITS[unit]) } else { format!("{v:.0} {}", UNITS[unit]) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,4 +733,57 @@ mod tests {
         assert_eq!(id_of(&p), Some("FGBhQbmPwH8"));
         assert!(!is_youtube(Path::new("/music/FGBhQbmPwH8.m4a")));
     }
+
+    fn cache_dir_for(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tuinamp-yt-cache-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn put(dir: &Path, id: &str, age_days: u64, now: SystemTime) {
+        let path = dir.join(format!("{id}.m4a"));
+        std::fs::write(&path, vec![0u8; 100]).unwrap();
+        std::fs::write(info_path(dir, id), format!("Title {id}\nChannel\n")).unwrap();
+        let t = now - Duration::from_secs(age_days * 24 * 60 * 60);
+        File::options().write(true).open(&path).unwrap().set_modified(t).unwrap();
+    }
+
+    #[test]
+    fn lists_the_cache_last_played_first() {
+        let dir = cache_dir_for("list");
+        let now = SystemTime::now();
+        put(&dir, "aaaaaaaaaaa", 5, now);
+        put(&dir, "bbbbbbbbbbb", 1, now);
+        let songs = cached_in(&dir);
+        assert_eq!(songs.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bbbbbbbbbbb", "aaaaaaaaaaa"]);
+        assert_eq!(songs[0].title, "Title bbbbbbbbbbb");
+        assert_eq!(songs[0].bytes, 100);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cleans_what_wasnt_played_for_a_while() {
+        let dir = cache_dir_for("clean");
+        let now = SystemTime::now();
+        put(&dir, "old________", 40, now);
+        put(&dir, "kept_______", 40, now);
+        put(&dir, "new________", 2, now);
+        let keep = HashSet::from(["kept_______".to_string()]);
+        assert_eq!(clean_in(&dir, 0, &keep, now), (0, 0), "0 days: never");
+        assert_eq!(clean_in(&dir, 30, &keep, now), (1, 100));
+        let left: Vec<String> = cached_in(&dir).into_iter().map(|s| s.id).collect();
+        assert_eq!(left, ["new________", "kept_______"]);
+        assert!(!info_path(&dir, "old________").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sizes() {
+        assert_eq!(size(512), "512 B");
+        assert_eq!(size(2048), "2.0 KB");
+        assert_eq!(size(88_342_118), "84 MB");
+        assert_eq!(size(5 * 1024 * 1024 * 1024 / 2), "2.5 GB");
+    }
+
 }
