@@ -3822,6 +3822,9 @@ impl App {
                 return;
             }
         };
+        if let Some(id) = youtube::id_of(&path) {
+            return self.go_to_current_song(id.to_string());
+        }
         let Some(item) = self.lib.items.iter().position(|it| it.track.path == path) else {
             self.status = "The current track isn't in the library any more".into();
             return;
@@ -3836,6 +3839,28 @@ impl App {
             }
             None => self.status = "Can't find the current track in the library".into(),
         }
+    }
+
+    /// `g c` on a YouTube song: its row in the Youtube tab's results (the
+    /// open list or the search it was played from). A filter hiding it
+    /// is cleared.
+    fn go_to_current_song(&mut self, id: String) {
+        if !self.yt_results.iter().any(|s| s.id == id) {
+            if !self.yt_all.iter().any(|s| s.id == id) {
+                self.status = "The current song isn't in the Youtube tab's results any more".into();
+                return;
+            }
+            self.yt_filter.clear();
+            self.filter_yt_songs();
+            self.status = "Filter cleared to show the current song".into();
+        }
+        let at = self.yt_results.iter().position(|s| s.id == id);
+        self.main_tab = 2;
+        self.focus = Focus::Library(self.last_lib_pane);
+        self.yt_side = false;
+        self.yt_typing = false;
+        self.yt_filtering = None;
+        self.yt_state.select(at);
     }
 
     /// `Space p c`: empty the playlist. A track playing from it keeps
