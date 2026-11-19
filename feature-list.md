@@ -172,7 +172,8 @@ and fix them here.
 - Done: Settings → YouTube shows the cache (each song, its size and when it last played,
   and the total), deletes one song or all of them, and cleans up at startup the songs
   not played in a number of days (off by default).
-- Later: sign in, for your own YouTube Music library and playlists (the profile).
+- Done: sign in with a profile (a browser's cookies or a cookies.txt, through yt-dlp):
+  My YouTube lists your Liked videos, Liked music, Watch later and playlists.
 - Later: YouTube Music's own song search (real artist / album, not the channel),
   seeking before the download is done, clearing the cache.
 

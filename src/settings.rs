@@ -41,7 +41,16 @@ pub struct Settings {
     /// YouTube songs not played in this many days are deleted from the
     /// cache at startup (0: never).
     pub yt_clean_days: u32,
+    /// How yt-dlp signs in to list your likes and playlists: a browser's
+    /// name or a cookies file (see `youtube`). Empty: no profile.
+    pub yt_profile: String,
+    /// The profiles used before, most recent first (`P` in My YouTube
+    /// switches between these and `yt_profile`).
+    pub yt_recent: Vec<String>,
 }
+
+/// How many earlier YouTube profiles are kept.
+pub const RECENT_PROFILES: usize = 5;
 
 /// The choices `-` / `+` step through for `yt_clean_days`.
 pub const CLEAN_DAYS: [u32; 9] = [0, 7, 14, 30, 60, 90, 180, 365, 730];
@@ -76,6 +85,8 @@ impl Default for Settings {
             fade_out: 5,
             crossfade: 0,
             yt_clean_days: 0,
+            yt_profile: String::new(),
+            yt_recent: Vec::new(),
         }
     }
 }
@@ -144,6 +155,12 @@ impl Settings {
                 "fade_out" => s.fade_out = parse_tenths(value).unwrap_or(s.fade_out),
                 "crossfade" => s.crossfade = parse_tenths(value).unwrap_or(s.crossfade),
                 "youtube_clean_days" => s.yt_clean_days = value.parse().unwrap_or(s.yt_clean_days),
+                "youtube_profile" => s.yt_profile = value.to_string(),
+                "youtube_recent_profile" if !value.is_empty() => {
+                    if !s.yt_recent.iter().any(|p| p == value) && s.yt_recent.len() < RECENT_PROFILES {
+                        s.yt_recent.push(value.to_string());
+                    }
+                }
                 "record_dir" if !value.is_empty() => s.record_dir = Some(PathBuf::from(value)),
                 "music_dir" if !value.is_empty() => {
                     let dir = PathBuf::from(value);
@@ -179,6 +196,7 @@ impl Settings {
             .iter()
             .map(|d| format!("music_dir = {}\n", d.display()))
             .collect();
+        let yt_recent: String = self.yt_recent.iter().map(|p| format!("youtube_recent_profile = {p}\n")).collect();
         format!(
             "# TUInamp settings. Saved by the app whenever one changes.\n\
              # Library folders, one line each (Space , in the app to change them).\n\
@@ -201,7 +219,13 @@ impl Settings {
              record_dir = {}\n\
              # YouTube: delete cached songs not played in this many days,\n\
              # at startup (0 = never). They're fetched again if they play.\n\
-             youtube_clean_days = {}\n",
+             youtube_clean_days = {}\n\
+             # YouTube: your sign-in, to list your likes and playlists. A browser\n\
+             # you're signed in to YouTube with, or a cookies.txt file. Empty: none.\n\
+             # Browsers: {}.\n\
+             youtube_profile = {}\n\
+             # Profiles used before, for P in My YouTube (most recent first).\n\
+             {yt_recent}",
             THEMES[self.theme].name,
             self.volume,
             self.shuffle,
@@ -212,6 +236,8 @@ impl Settings {
             radio::record::default_dir().display(),
             self.record_dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default(),
             self.yt_clean_days,
+            crate::youtube::BROWSERS.join(", "),
+            self.yt_profile,
         )
     }
 
@@ -247,6 +273,8 @@ mod tests {
             fade_out: 0,
             crossfade: 37,
             yt_clean_days: 90,
+            yt_profile: "chrome:Profile 1".into(),
+            yt_recent: vec!["firefox:/home/me/.mozilla/firefox/x.default".into(), "/home/me/cookies.txt".into()],
         };
         assert!(Settings::parse(&s.to_text()) == s);
     }

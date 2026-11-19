@@ -58,7 +58,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         Block, BorderType, Cell, Clear, LineGauge, List, ListItem, ListState, Paragraph, Row,
-        Sparkline, Table, TableState,
+        Sparkline, Table, TableState, Wrap,
     },
 };
 use spectrum::Analyzer;
@@ -82,6 +82,7 @@ const TITLE_ALBUM: &str = "\u{f0025} Album"; // md-album
 const TITLE_TRACKS: &str = "\u{f0387} Tracks"; // md-music_note
 const TITLE_STATIONS: &str = "\u{f0439} Stations"; // md-radio
 const TITLE_ON_AIR: &str = "\u{f0bbb} On air"; // md-access_point
+const TITLE_MY_YOUTUBE: &str = "\u{f0004} My YouTube"; // md-account
 
 const ICON_PREV: &str = "\u{f048}";
 const ICON_PLAY: &str = "\u{f04b}";
@@ -97,6 +98,10 @@ const ICON_MUTE: &str = "\u{f026}";
 const ICON_MUSIC: &str = "\u{f001}";
 const ICON_RADIO: &str = "\u{f0439}"; // md-radio
 const ICON_YOUTUBE: &str = "\u{f05c3}"; // md-youtube
+const ICON_LIKED: &str = "\u{f0513}"; // md-thumb_up
+const ICON_LIKED_MUSIC: &str = "\u{f02d1}"; // md-heart
+const ICON_WATCH_LATER: &str = "\u{f0150}"; // md-clock_outline
+const ICON_YT_PLAYLIST: &str = "\u{f0cb8}"; // md-playlist_music
 
 
 #[derive(Clone, Copy, PartialEq)]
@@ -239,6 +244,8 @@ enum RowList {
     Stations,
     Queue,
     Youtube,
+    /// My YouTube: your likes and playlists, beside the results.
+    YtLists,
 }
 
 /// A YouTube song playing while it downloads (see `youtube`).
@@ -376,6 +383,34 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("", "pasting a link plays it too"),
             ("", "plays while it downloads (yt-dlp);"),
             ("", "seeking works once it's downloaded"),
+            ("Ctrl+h l", "My YouTube pane · the results"),
+            ("Enter", "My YouTube: show the list's songs"),
+            ("u", "My YouTube: load the lists again"),
+            ("P", "My YouTube: next profile used"),
+        ],
+    ),
+    (
+        "My YouTube: set it up",
+        &[
+            ("1", "sign in to youtube.com in Firefox"),
+            ("", "(or Chrome, Brave, Edge…)"),
+            ("2", "Space , then 5: Settings → YouTube"),
+            ("3", "Enter on Profile, pick the browser"),
+            ("", "profile you signed in with, Enter"),
+            ("4", "Esc, then 6: your lists are on the left"),
+            ("", "several accounts? one browser profile"),
+            ("", "each; P in My YouTube switches"),
+            ("", ""),
+            ("Termux", "no browser there: use a cookies.txt"),
+            ("1", "on a computer, add the browser add-on"),
+            ("", "“Get cookies.txt LOCALLY”, allowed in"),
+            ("", "private windows"),
+            ("2", "private window: sign in to youtube.com,"),
+            ("", "add-on → Export (youtube.com_cookies.txt)"),
+            ("3", "close the window (don't sign out)"),
+            ("4", "copy it to the phone; in the Profile"),
+            ("", "picker: A cookies.txt file… (Tab"),
+            ("", "completes the path)"),
         ],
     ),
     (
@@ -806,6 +841,26 @@ struct App {
     crossfade: u16,
     /// Days unplayed before a cached YouTube song goes (0: never).
     yt_clean_days: u32,
+    /// How yt-dlp signs in for My YouTube (empty: no profile), and how
+    /// it's shown ("Firefox · default-release").
+    yt_profile: String,
+    yt_profile_label: String,
+    /// Profiles used before, most recent first, for `P`.
+    yt_recent: Vec<String>,
+    /// My YouTube: the fixed lists, then your playlists once they're in.
+    yt_lists: Vec<youtube::List>,
+    yt_lists_state: TableState,
+    /// Your playlists were asked for (with this profile), are on their
+    /// way, or couldn't be had.
+    yt_lists_asked: bool,
+    yt_lists_loading: bool,
+    yt_lists_error: Option<String>,
+    /// In the Youtube tab, focus is on My YouTube rather than the results.
+    yt_side: bool,
+    /// The results are one of your lists (its id), not a search.
+    yt_open: Option<String>,
+    /// Why the last search or list didn't come, shown in place of results.
+    yt_failed: Option<String>,
     /// The crossfade into the next track has started for the loaded one.
     crossfading: bool,
 
@@ -856,12 +911,27 @@ impl App {
         let stations = radio::Stations::load(settings_path.with_file_name("stations.conf"));
         let station_state =
             TableState::default().with_selected((!stations.list.is_empty()).then_some(0));
+        // A bare `firefox` from before the picker: pin it to a profile (see
+        // `youtube::pin_profile`). Saved with the next settings change.
+        let browser_profiles = youtube::browser_profiles();
+        let yt_profile = youtube::pin_profile(&settings.yt_profile, &browser_profiles);
         Self {
             record_back_minutes: settings.record_back_minutes,
             record_dir: settings.record_dir.clone(),
             fade_out: settings.fade_out,
             crossfade: settings.crossfade,
             yt_clean_days: settings.yt_clean_days,
+            yt_profile_label: youtube::profile_label(&yt_profile, &browser_profiles),
+            yt_lists: if yt_profile.is_empty() { Vec::new() } else { youtube::fixed_lists() },
+            yt_profile,
+            yt_recent: settings.yt_recent.clone(),
+            yt_lists_state: TableState::default().with_selected(Some(0)),
+            yt_lists_asked: false,
+            yt_lists_loading: false,
+            yt_lists_error: None,
+            yt_side: false,
+            yt_open: None,
+            yt_failed: None,
             crossfading: false,
             stations,
             station_state,
@@ -988,6 +1058,8 @@ impl App {
             fade_out: self.fade_out,
             crossfade: self.crossfade,
             yt_clean_days: self.yt_clean_days,
+            yt_profile: self.yt_profile.clone(),
+            yt_recent: self.yt_recent.clone(),
         }
     }
 
@@ -2078,8 +2150,13 @@ impl App {
     /// Every frame: take in search results, and play a song that was
     /// waiting to be fetched. True if anything came in (to redraw).
     fn poll_youtube(&mut self) -> bool {
+        // Your playlists, the first time the Youtube tab shows.
+        let ask = self.main_tab == 2 && !self.yt_lists_asked && !self.yt_profile.is_empty();
+        if ask {
+            self.load_yt_lists();
+        }
         let events = self.yt.poll();
-        let any = !events.is_empty();
+        let any = ask || !events.is_empty();
         for event in events {
             match event {
                 youtube::Event::Found { query, result } => {
@@ -2088,11 +2165,14 @@ impl App {
                         continue;
                     }
                     self.yt_searching = false;
+                    self.yt_failed = result.as_ref().err().cloned();
                     match result {
                         Ok(songs) => {
-                            self.status = match songs.len() {
-                                0 => format!("Nothing found for “{query}”"),
-                                n => format!("{n} results for “{query}”"),
+                            self.status = match (songs.len(), self.open_list_title()) {
+                                (0, Some(list)) => format!("Nothing playable in “{list}”"),
+                                (n, Some(list)) => format!("{n} songs in “{list}”"),
+                                (0, None) => format!("Nothing found for “{query}”"),
+                                (n, None) => format!("{n} results for “{query}”"),
                             };
                             self.yt_state.select((!songs.is_empty()).then_some(0));
                             *self.yt_state.offset_mut() = 0;
@@ -2104,8 +2184,40 @@ impl App {
                         Err(e) if self.yt_play_found.take().is_some() => {
                             self.status = format!("Can't play that link: {e}")
                         }
+                        Err(e) if self.yt_open.is_some() => {
+                            self.yt_results.clear();
+                            self.yt_state.select(None);
+                            self.status = format!("Couldn't load the list: {e}")
+                        }
                         Err(e) => self.status = format!("YouTube search failed: {e}"),
                     }
+                }
+                youtube::Event::Lists { profile, result } => {
+                    // Asked with a profile changed since.
+                    if profile != self.yt_profile {
+                        continue;
+                    }
+                    self.yt_lists_loading = false;
+                    let mut lists = youtube::fixed_lists();
+                    match result {
+                        Ok(mine) => {
+                            // The playlist shown isn't among these (another
+                            // account's, or deleted): it goes too.
+                            if let Some(open) = &self.yt_open
+                                && !mine.iter().any(|l| &l.id == open)
+                                && !lists.iter().any(|l| &l.id == open)
+                            {
+                                self.close_yt_list();
+                            }
+                            lists.extend(mine);
+                        }
+                        Err(e) => self.yt_lists_error = Some(e),
+                    }
+                    // Keep the same list selected if it's still there.
+                    let sel = self.yt_lists_state.selected().and_then(|i| self.yt_lists.get(i)).map(|l| l.id.clone());
+                    let at = sel.and_then(|id| lists.iter().position(|l| l.id == id)).unwrap_or(0);
+                    self.yt_lists = lists;
+                    self.yt_lists_state.select(Some(at));
                 }
                 youtube::Event::Fetched { id, result } => match result {
                     // The waveform couldn't be read while the file wasn't
@@ -2304,16 +2416,158 @@ impl App {
                 bytes += song.bytes;
             }
         }
-        d.yt_row = 0;
+        d.yt_row = settings_dialog::CLEAN;
         d.yt_top = 0;
         let s = if n == 1 { "" } else { "s" };
         self.status = format!("Deleted {n} YouTube song{s} from the cache ({})", youtube::size(bytes));
+    }
+
+    /// Ask for your playlists (again), with the profile.
+    fn load_yt_lists(&mut self) {
+        self.yt_lists_asked = true;
+        if self.yt_profile.is_empty() {
+            return;
+        }
+        self.yt_lists_loading = true;
+        self.yt_lists_error = None;
+        self.yt.lists(&self.yt_profile);
+    }
+
+    /// The profile changed: start My YouTube over.
+    fn reset_yt_lists(&mut self) {
+        self.yt_lists = if self.yt_profile.is_empty() { Vec::new() } else { youtube::fixed_lists() };
+        self.yt_lists_state.select(Some(0));
+        self.yt_lists_asked = false;
+        self.yt_lists_loading = false;
+        self.yt_lists_error = None;
+    }
+
+    /// The list selected in My YouTube.
+    fn selected_yt_list(&self) -> Option<&youtube::List> {
+        self.yt_lists.get(self.yt_lists_state.selected()?)
+    }
+
+    /// The title of the list the results come from, if they do.
+    fn open_list_title(&self) -> Option<String> {
+        let id = self.yt_open.as_ref()?;
+        Some(self.yt_lists.iter().find(|l| &l.id == id).map_or_else(|| id.clone(), |l| l.title.clone()))
+    }
+
+    /// Enter in My YouTube: show the selected list's songs in the results.
+    fn open_yt_list(&mut self) {
+        let Some(list) = self.selected_yt_list().cloned() else { return };
+        self.yt_typing = false;
+        self.yt_play_found = None;
+        self.yt_open = Some(list.id.clone());
+        // Like a search's, so an older search or list coming in late is
+        // told apart.
+        self.yt_query = format!("list:{}", list.id);
+        self.yt_searching = true;
+        self.yt_results.clear();
+        self.yt_state.select(None);
+        self.status = format!("Loading “{}”…", list.title);
+        self.yt.open_list(&self.yt_profile, &self.yt_query, &list.id);
+    }
+
+    /// Enter in Settings → YouTube's profile field.
+    fn set_yt_profile(&mut self) {
+        let Some(d) = &mut self.settings_dialog else { return };
+        let Some(field) = &d.adding else { return };
+        let profile = match youtube::check_profile(&field.text) {
+            Ok(p) => p,
+            Err(e) => return d.error = Some(e),
+        };
+        d.adding = None;
+        self.use_yt_profile(profile);
+    }
+
+    /// Sign in to My YouTube with `profile` (empty: none). The one used
+    /// until now goes first in the ones `P` switches between.
+    fn use_yt_profile(&mut self, profile: String) {
+        let profile = youtube::pin_profile(&profile, &youtube::browser_profiles());
+        let old = std::mem::replace(&mut self.yt_profile, profile);
+        if !old.is_empty() && old != self.yt_profile {
+            self.yt_recent.retain(|p| *p != old);
+            self.yt_recent.insert(0, old.clone());
+        }
+        self.yt_recent.retain(|p| *p != self.yt_profile);
+        self.yt_recent.truncate(settings::RECENT_PROFILES);
+        self.profile_changed(old);
+    }
+
+    /// `P` in My YouTube: the next of the profiles used, round and round.
+    fn next_yt_profile(&mut self) {
+        if self.yt_recent.is_empty() {
+            self.status = "Only one YouTube profile so far: choose another in Settings → YouTube \
+                           (Space , then 5) and P switches between them"
+                .into();
+            return;
+        }
+        let next = self.yt_recent.remove(0);
+        let old = std::mem::replace(&mut self.yt_profile, next);
+        if !old.is_empty() {
+            self.yt_recent.push(old.clone());
+        }
+        self.profile_changed(old);
+    }
+
+    /// After the profile changed from `old`: start My YouTube over, and
+    /// say so.
+    fn profile_changed(&mut self, old: String) {
+        self.yt_profile_label = youtube::profile_label(&self.yt_profile, &youtube::browser_profiles());
+        self.status = if self.yt_profile.is_empty() {
+            "No YouTube profile: My YouTube stays empty".into()
+        } else if self.yt_recent.is_empty() {
+            format!("YouTube profile: {} · your lists are in My YouTube (tab 6)", self.yt_profile_label)
+        } else {
+            let n = self.yt_recent.len() + 1;
+            format!("YouTube profile: {} · P in My YouTube switches ({n} profiles)", self.yt_profile_label)
+        };
+        if old == self.yt_profile {
+            return;
+        }
+        self.reset_yt_lists();
+        // The list shown was the other account's.
+        if self.yt_open.is_some() {
+            self.close_yt_list();
+        }
+    }
+
+    /// Empty the results of the list shown from My YouTube.
+    fn close_yt_list(&mut self) {
+        self.yt_open = None;
+        self.yt_results.clear();
+        self.yt_state.select(None);
+        self.yt_query.clear();
+        self.yt_searching = false;
+        self.yt_failed = None;
+    }
+
+    /// Enter in the profile picker.
+    fn choose_yt_profile(&mut self) {
+        use settings_dialog::Pick;
+        let Some(d) = &mut self.settings_dialog else { return };
+        let Some(picker) = d.picker.take() else { return };
+        match picker.pick(picker.row) {
+            Pick::Found(i) => self.use_yt_profile(picker.found[i].profile.clone()),
+            Pick::File => {
+                let start = if self.yt_profile.contains('/') && !self.yt_profile.contains(':') {
+                    settings_dialog::shown_profile(&self.yt_profile)
+                } else {
+                    "~/".into()
+                };
+                d.adding = Some(Field::new(&start));
+            }
+            Pick::Type => d.adding = Some(Field::new(&settings_dialog::shown_profile(&self.yt_profile))),
+            Pick::None => self.use_yt_profile(String::new()),
+        }
     }
 
     /// `/` in the Youtube tab: type a search.
     fn start_yt_search(&mut self) {
         self.main_tab = 2;
         self.focus = Focus::Library(self.last_lib_pane);
+        self.yt_side = false;
         self.yt_typing = true;
         // A new search, like vim's `/`; Esc keeps the old one.
         self.yt_input.clear();
@@ -2331,6 +2585,7 @@ impl App {
                     return self.play_link(&id);
                 }
                 self.yt_play_found = None;
+                self.yt_open = None;
                 self.yt_query = q;
                 self.yt_searching = true;
                 self.status = format!("Searching YouTube for “{}”…", self.yt_query);
@@ -2351,7 +2606,9 @@ impl App {
     fn play_link(&mut self, id: &str) {
         self.main_tab = 2;
         self.focus = Focus::Library(self.last_lib_pane);
+        self.yt_side = false;
         self.yt_typing = false;
+        self.yt_open = None;
         self.yt_query = youtube::link(id);
         self.yt_searching = true;
         self.yt_play_found = Some(self.yt_query.clone());
@@ -2374,6 +2631,15 @@ impl App {
     /// `y`: copy the YouTube link of the selected song (a result, a
     /// playlist or queue row), or of the playing one from the Player.
     fn copy_link(&mut self) {
+        if self.main_tab == 2 && self.yt_side && matches!(self.focus, Focus::Library(_)) {
+            let Some(list) = self.selected_yt_list() else { return };
+            let title = list.title.clone();
+            self.status = match clipboard::copy(&youtube::list_link(&list.id)) {
+                Ok(_) => format!("Copied the link to “{title}”"),
+                Err(e) => format!("Clipboard: {e}"),
+            };
+            return;
+        }
         let (path, title) = match self.focus {
             Focus::Library(_) if self.main_tab == 2 => match self.selected_song_entry() {
                 Some(e) => (e.path, e.title),
@@ -2797,6 +3063,26 @@ impl App {
     /// Ctrl+h/j/k/l: move focus to the panel in that direction.
     fn move_focus(&mut self, dir: char) {
         use Focus::*;
+        // The Youtube tab: My YouTube on the left, the results beside it.
+        if self.main_tab == 2 {
+            let wide = self.screen == Screen::Wide;
+            match (self.focus, dir) {
+                (Library(_), 'h') => return self.yt_side = true,
+                (Library(_), 'l') => return self.yt_side = false,
+                // My YouTube sits under the Player, the results under the
+                // Playlist.
+                (Library(_), 'k') if wide => return self.focus = if self.yt_side { Player } else { Playlist },
+                (Player, 'j') if wide => {
+                    self.focus = Library(self.last_lib_pane);
+                    return self.yt_side = true;
+                }
+                (Playlist, 'j') if wide => {
+                    self.focus = Library(self.last_lib_pane);
+                    return self.yt_side = false;
+                }
+                _ => {}
+            }
+        }
         if self.screen != Screen::Wide {
             // Stacked top to bottom: Player, Playlist, Library.
             self.focus = match (self.focus, dir) {
@@ -2829,6 +3115,9 @@ impl App {
         match self.focus {
             Focus::Library(_) if self.main_tab == 1 => {
                 move_table(&mut self.station_state, self.stations.list.len(), delta)
+            }
+            Focus::Library(_) if self.main_tab == 2 && self.yt_side => {
+                move_table(&mut self.yt_lists_state, self.yt_lists.len(), delta)
             }
             Focus::Library(_) if self.main_tab == 2 => {
                 move_table(&mut self.yt_state, self.yt_results.len(), delta)
@@ -2943,7 +3232,9 @@ impl App {
 
     /// Keys while the Settings dialog is open.
     fn on_settings_key(&mut self, key: KeyEvent) {
-        use settings_dialog::{BACK_MINUTES, CROSSFADE, LIBRARY, PLAYBACK, RADIO, RECORD_DIR, TABS, THEME, YOUTUBE};
+        use settings_dialog::{
+            BACK_MINUTES, CLEAN, CROSSFADE, LIBRARY, PLAYBACK, PROFILE, RADIO, RECORD_DIR, TABS, THEME, YOUTUBE,
+        };
         let Some(d) = &mut self.settings_dialog else { return };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         d.error = None;
@@ -2954,10 +3245,12 @@ impl App {
             match key.code {
                 KeyCode::Esc => d.adding = None,
                 KeyCode::Enter if d.tab == RADIO => self.set_record_dir(),
+                KeyCode::Enter if d.tab == YOUTUBE => self.set_yt_profile(),
                 KeyCode::Enter => self.add_music_dir(),
                 KeyCode::Tab => {
-                    if settings_dialog::complete(field) == 0 {
-                        d.error = Some("No folder starts like that".into());
+                    let files = d.tab == YOUTUBE;
+                    if settings_dialog::complete(field, files) == 0 {
+                        d.error = Some(if files { "No file starts like that" } else { "No folder starts like that" }.into());
                     }
                 }
                 KeyCode::Char('u') if ctrl => *field = Field::default(),
@@ -2970,6 +3263,19 @@ impl App {
                 KeyCode::Right => field.cursor = (field.cursor + 1).min(len),
                 KeyCode::Home => field.cursor = 0,
                 KeyCode::End => field.cursor = len,
+                _ => {}
+            }
+            return;
+        }
+        // Choosing the YouTube profile.
+        if let Some(picker) = &mut d.picker {
+            match key.code {
+                KeyCode::Char('j') | KeyCode::Down => picker.move_by(1),
+                KeyCode::Char('k') | KeyCode::Up => picker.move_by(-1),
+                KeyCode::Char('g') | KeyCode::Home => picker.move_by(isize::MIN / 2),
+                KeyCode::Char('G') | KeyCode::End => picker.move_by(isize::MAX / 2),
+                KeyCode::Enter | KeyCode::Char(' ') => self.choose_yt_profile(),
+                KeyCode::Esc | KeyCode::Char('q' | 'h') | KeyCode::Left => d.picker = None,
                 _ => {}
             }
             return;
@@ -3011,9 +3317,17 @@ impl App {
                 KeyCode::PageUp => d.move_yt(-10),
                 KeyCode::Char('g') | KeyCode::Home => d.move_yt(isize::MIN / 2),
                 KeyCode::Char('G') | KeyCode::End => d.move_yt(isize::MAX / 2),
-                KeyCode::Char('+' | '=') if d.yt_row == 0 => self.change_clean_days(1),
-                KeyCode::Char('-') if d.yt_row == 0 => self.change_clean_days(-1),
-                KeyCode::Char('d') | KeyCode::Delete if d.yt_row > 0 => self.delete_cached(),
+                KeyCode::Enter | KeyCode::Char('e') if d.yt_row == PROFILE => {
+                    d.picker = Some(settings_dialog::ProfilePicker::new(&self.yt_profile));
+                }
+                KeyCode::Char('d') | KeyCode::Delete if d.yt_row == PROFILE => {
+                    if !self.yt_profile.is_empty() {
+                        self.use_yt_profile(String::new());
+                    }
+                }
+                KeyCode::Char('+' | '=') if d.yt_row == CLEAN => self.change_clean_days(1),
+                KeyCode::Char('-') if d.yt_row == CLEAN => self.change_clean_days(-1),
+                KeyCode::Char('d') | KeyCode::Delete if d.yt_row > CLEAN => self.delete_cached(),
                 KeyCode::Char('D') if d.yt_cache.as_ref().is_some_and(|c| !c.is_empty()) => d.confirm_clear = true,
                 KeyCode::Char('u') => d.yt_cache = None,
                 _ => {}
@@ -3204,12 +3518,27 @@ impl App {
         use settings_dialog::{PLAYBACK, RADIO, RECORD_DIR, THEME, YOUTUBE};
         let folders = self.music_dirs.len();
         let Some(d) = &mut self.settings_dialog else { return };
-        if d.adding.is_some() || d.confirm_remove.is_some() || d.confirm_clear {
+        if let (Some(picker), Hit::SettingsRow(i)) = (&mut d.picker, hit) {
+            if i < picker.rows() {
+                if picker.row == i {
+                    self.choose_yt_profile();
+                } else {
+                    picker.row = i;
+                }
+            }
+            return;
+        }
+        if d.adding.is_some() || d.confirm_remove.is_some() || d.confirm_clear || d.picker.is_some() {
             return;
         }
         match hit {
             Hit::SettingsTab(i) => d.tab = i,
-            Hit::SettingsRow(i) if d.tab == YOUTUBE => d.yt_row = i,
+            Hit::SettingsRow(i) if d.tab == YOUTUBE => {
+                if d.yt_row == i && i == settings_dialog::PROFILE {
+                    d.picker = Some(settings_dialog::ProfilePicker::new(&self.yt_profile));
+                }
+                d.yt_row = i;
+            }
             Hit::SettingsRow(i) if d.tab == PLAYBACK => d.playback_row = i,
             Hit::SettingsRow(i) if d.tab == RADIO => {
                 if d.radio_row == i && i == RECORD_DIR {
@@ -4400,8 +4729,21 @@ impl App {
                     self.station_state.select(Some(i));
                 }
             }
+            RowList::YtLists => {
+                self.focus = Focus::Library(self.last_lib_pane);
+                self.yt_side = true;
+                if i >= self.yt_lists.len() {
+                    return;
+                }
+                if self.yt_lists_state.selected() == Some(i) {
+                    self.open_yt_list();
+                } else {
+                    self.yt_lists_state.select(Some(i));
+                }
+            }
             RowList::Youtube => {
                 self.focus = Focus::Library(self.last_lib_pane);
+                self.yt_side = false;
                 if i >= self.yt_results.len() {
                     return;
                 }
@@ -4451,7 +4793,11 @@ impl App {
                 RowList::Artists => Focus::Library(0),
                 RowList::Albums => Focus::Library(1),
                 RowList::Tracks => Focus::Library(2),
-                RowList::Stations | RowList::Youtube => Focus::Library(self.last_lib_pane),
+                RowList::Stations => Focus::Library(self.last_lib_pane),
+                RowList::Youtube | RowList::YtLists => {
+                    self.yt_side = list == RowList::YtLists;
+                    Focus::Library(self.last_lib_pane)
+                }
             },
             Hit::Panel(f) => f,
             _ => return,
@@ -4461,6 +4807,7 @@ impl App {
         // under a highlight that stays put (`draw` keeps both in range).
         let offset = match focus {
             Focus::Library(_) if self.main_tab == 1 => self.station_state.offset_mut(),
+            Focus::Library(_) if self.main_tab == 2 && self.yt_side => self.yt_lists_state.offset_mut(),
             Focus::Library(_) if self.main_tab == 2 => self.yt_state.offset_mut(),
             Focus::Library(p @ (0 | 1)) => self.pane_states[p].offset_mut(),
             Focus::Library(_) => self.track_state.offset_mut(),
@@ -4563,7 +4910,8 @@ impl App {
         }
         // The Radio tab has keys of its own; elsewhere these do the usual.
         let in_radio = self.main_tab == 1 && matches!(self.focus, Focus::Library(_));
-        let in_youtube = self.main_tab == 2 && matches!(self.focus, Focus::Library(_));
+        let in_yt_lists = self.main_tab == 2 && self.yt_side && matches!(self.focus, Focus::Library(_));
+        let in_youtube = self.main_tab == 2 && !self.yt_side && matches!(self.focus, Focus::Library(_));
         let in_manage = self.focus == Focus::Playlist && self.playlist_tab == 1;
         let in_queue = self.focus == Focus::Playlist && self.playlist_tab == 2;
         let queue_sel = self.queue_state.selected();
@@ -4595,6 +4943,11 @@ impl App {
             KeyCode::Char('R') if in_manage => self.open_rename(),
             KeyCode::Char('d') | KeyCode::Delete if in_manage => self.ask_delete_saved(),
             KeyCode::Enter if in_radio => self.enter_in_radio(),
+            KeyCode::Enter if in_yt_lists => self.open_yt_list(),
+            KeyCode::Char('u') if in_yt_lists => self.load_yt_lists(),
+            KeyCode::Char('P') if in_yt_lists => self.next_yt_profile(),
+            KeyCode::Char('/') if in_yt_lists => self.start_yt_search(),
+            KeyCode::Char('p' | 'e' | 'i' | 'v' | 'V' | 'a') if in_yt_lists => {}
             KeyCode::Enter if in_youtube => self.play_song(),
             KeyCode::Char('p') if in_youtube => self.add_song(),
             KeyCode::Char('/') if in_youtube => self.start_yt_search(),
@@ -4788,6 +5141,8 @@ impl App {
                 fade_out: self.fade_out,
                 crossfade: self.crossfade,
                 yt_clean_days: self.yt_clean_days,
+                yt_profile: self.yt_profile.clone(),
+                yt_profile_label: self.yt_profile_label.clone(),
             };
             if let Some(d) = &self.settings_dialog
                 && d.tab == settings_dialog::YOUTUBE
@@ -5151,9 +5506,112 @@ impl App {
     }
 
     /// The Youtube tab: the search line on top, the results under it.
+    /// The Youtube tab: My YouTube (your likes and playlists) on the
+    /// left, a quarter of the width, and the results beside it. On a
+    /// narrow screen, just the one with focus.
     fn draw_youtube(&mut self, frame: &mut Frame, area: Rect) {
+        use Constraint::Percentage as P;
+        let (lists, results) = if self.screen == Screen::Wide {
+            let [l, r] = Layout::horizontal([P(25), P(75)]).areas(area);
+            (Some(l), Some(r))
+        } else if self.frame_width >= TWO_PANES_MIN_WIDTH {
+            let [l, r] = Layout::horizontal([P(35), P(65)]).areas(area);
+            (Some(l), Some(r))
+        } else if self.yt_side {
+            (Some(area), None)
+        } else {
+            (None, Some(area))
+        };
+        if let Some(area) = lists {
+            self.draw_yt_lists(frame, area);
+        }
+        if let Some(area) = results {
+            self.draw_yt_results(frame, area);
+        }
+    }
+
+    /// My YouTube: Liked videos, Liked music, Watch later, then your
+    /// playlists. Without a profile, how to get one.
+    fn draw_yt_lists(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
-        let focused = matches!(self.focus, Focus::Library(_));
+        let focused = matches!(self.focus, Focus::Library(_)) && self.yt_side;
+        let n = self.yt_lists.len();
+        let sel = self.yt_lists_state.selected().filter(|_| n > 0);
+        let right = if n == 0 { String::new() } else { position(sel.map_or(0, |i| i + 1), n) };
+        let body = titled_pane(t, frame, area, panel(t, "", focused), TITLE_MY_YOUTUBE, &right);
+        // Whose lists these are, in the row under the title.
+        if !self.yt_profile.is_empty() && body.y > area.y {
+            let row = Rect { y: body.y - 1, height: 1, ..body };
+            let hint = if self.yt_recent.is_empty() { "" } else { "P switch " };
+            let room = (row.width as usize).saturating_sub(hint.len() + 2);
+            let label = settings_dialog::shorten(&self.yt_profile_label, room);
+            frame.render_widget(Line::from(format!(" {label}").fg(t.muted)), row);
+            frame.render_widget(Line::from(hint.fg(t.dim)).right_aligned(), row);
+        }
+        // Anywhere in it focuses it (a tap on a row picks the row too).
+        // (Past the end: no row.)
+        self.hits.push((body, Hit::Rows { list: RowList::YtLists, first: usize::MAX / 2 }));
+        if self.yt_profile.is_empty() {
+            let step = |n: &'static str, text: &'static str| {
+                Line::from(vec![Span::from(n).fg(t.accent).bold(), Span::from(text).fg(t.fg)])
+            };
+            let text = vec![
+                Line::from(" No YouTube profile yet".fg(t.muted).bold()),
+                Line::from(" To see your likes and playlists:".fg(t.dim)),
+                Line::default(),
+                step(" 1 ", "Sign in to youtube.com in Firefox (or Chrome, Brave…)"),
+                step(" 2 ", "Press Space then , and 5 (Settings → YouTube)"),
+                step(" 3 ", "Enter on Profile, pick your browser, Enter"),
+                step(" 4 ", "Esc: your lists show up here"),
+                Line::default(),
+                Line::from(" No browser on this device (Termux)? Type the path".fg(t.dim)),
+                Line::from(" of a cookies.txt instead. ? tells how to get one.".fg(t.dim)),
+            ];
+            let height = wrapped_height(&text, body.width).min(body.height);
+            let para = Paragraph::new(text).wrap(Wrap { trim: false });
+            let [mid] = Layout::vertical([Constraint::Length(height)]).flex(Flex::Center).areas(body);
+            frame.render_widget(para, mid);
+            return;
+        }
+        // Under the lists: loading, or why your playlists aren't there.
+        let note = if self.yt_lists_loading {
+            Some(Line::from(" Loading your playlists…".fg(t.dim)))
+        } else {
+            self.yt_lists_error.as_ref().map(|e| Line::from(format!(" {e}").fg(radio::art::REC_RED)))
+        };
+        let note_height =
+            note.as_ref().map_or(0, |l| (wrapped_height(std::slice::from_ref(l), body.width) + 1).min(body.height / 2));
+        let note = note.map(|l| Paragraph::new(l).wrap(Wrap { trim: true }));
+        let [list_area, note_area] =
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(note_height)]).areas(body);
+        if let Some(note) = note {
+            let [_, line] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(note_area);
+            frame.render_widget(note, line);
+        }
+        let open = self.yt_open.clone();
+        let shown = visible_rows(self.yt_lists_state.offset_mut(), sel, n, list_area.height as usize);
+        let rows = self.yt_lists[shown.clone()].iter().zip(shown.clone()).map(|(list, i)| {
+            let icon = match list.kind {
+                youtube::ListKind::Liked => ICON_LIKED,
+                youtube::ListKind::MusicLiked => ICON_LIKED_MUSIC,
+                youtube::ListKind::WatchLater => ICON_WATCH_LATER,
+                youtube::ListKind::Playlist => ICON_YT_PLAYLIST,
+            };
+            let row = Row::new(vec![Cell::from(icon), Cell::from(list.title.clone())]).style(stripe(t, i));
+            if open.as_ref() == Some(&list.id) { row.fg(t.playing).bold() } else { row }
+        });
+        let table = Table::new(rows, [Constraint::Length(1), Constraint::Fill(1)])
+            .column_spacing(1)
+            .row_highlight_style(selection(t, focused));
+        let mut state = TableState::default().with_selected(slice_state(sel, &shown));
+        frame.render_stateful_widget(table, list_area, &mut state);
+        self.hits.push((list_area, Hit::Rows { list: RowList::YtLists, first: shown.start }));
+    }
+
+    /// The search's results, or the songs of the list opened in My YouTube.
+    fn draw_yt_results(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let focused = matches!(self.focus, Focus::Library(_)) && !self.yt_side;
         let n = self.yt_results.len();
         let sel = self.yt_state.selected();
         let body = titled_pane(
@@ -5173,6 +5631,12 @@ impl App {
                 Span::from(self.yt_input.clone()).fg(t.fg).bold(),
                 Span::from("█").fg(t.search),
             ])
+        } else if let Some(list) = self.open_list_title() {
+            Line::from(vec![
+                Span::from(format!(" {ICON_YT_PLAYLIST} ")).fg(t.accent),
+                Span::from(list).fg(t.search).bold(),
+                Span::from(if self.yt_searching { "  loading…" } else { "  / search" }).fg(t.dim),
+            ])
         } else if self.yt_query.is_empty() {
             Line::from(" Press / to search YouTube".fg(t.dim))
         } else {
@@ -5185,8 +5649,17 @@ impl App {
         frame.render_widget(line, query);
         self.hits.push((query, Hit::Search));
         if n == 0 {
-            let msg = if self.yt_searching {
+            // A tap in the empty pane still focuses it.
+            self.hits.push((body, Hit::Rows { list: RowList::Youtube, first: 0 }));
+            let failed = self.yt_failed.as_ref().map(|e| format!("Couldn't get it: {e}"));
+            let msg = if let Some(e) = failed.as_deref().filter(|_| !self.yt_searching) {
+                e
+            } else if self.yt_searching && self.yt_open.is_some() {
+                "Loading the list…"
+            } else if self.yt_searching {
                 "Searching…"
+            } else if self.yt_open.is_some() {
+                "Nothing playable in this list."
             } else if self.yt_query.is_empty() {
                 "Search YouTube's songs with /. Enter plays one, p adds it to the playlist."
             } else {
@@ -6022,6 +6495,12 @@ impl App {
                 ("r", "record"),
                 ("R", "record from back"),
             ],
+            Focus::Library(_) if self.main_tab == 2 && self.yt_side && self.yt_profile.is_empty() => {
+                &[("␣,", "settings: set a profile"), ("^l", "results"), ("/", "search YouTube")]
+            }
+            Focus::Library(_) if self.main_tab == 2 && self.yt_side => {
+                &[("⏎", "show songs"), ("P", "next profile"), ("u", "reload lists"), ("y", "copy link"), ("^l", "results")]
+            }
             Focus::Library(_) if self.main_tab == 2 => {
                 &[("/", "search YouTube"), ("⏎", "play"), ("p", "add to playlist"), ("e", "queue"), ("y", "copy link"), ("^v", "play link")]
             }
@@ -6053,13 +6532,21 @@ impl App {
         };
         let pending = self.pending.as_deref();
         let settings_keys: &[(&str, &str)] = match &self.settings_dialog {
-            Some(d) if d.adding.is_some() && d.tab == settings_dialog::RADIO => {
+            Some(d) if d.adding.is_some() && d.tab != settings_dialog::LIBRARY => {
                 &[("Tab", "complete"), ("⏎", "save"), ("^u", "clear"), ("Esc", "cancel")]
             }
             Some(d) if d.adding.is_some() => &[("Tab", "complete"), ("⏎", "add"), ("^u", "clear"), ("Esc", "cancel")],
             Some(d) if d.confirm_remove.is_some() => &[("y", "remove"), ("n", "keep")],
             Some(d) if d.confirm_clear => &[("y", "delete all"), ("n", "keep")],
-            Some(d) if d.tab == settings_dialog::YOUTUBE && d.yt_row == 0 => &[
+            Some(d) if d.picker.is_some() => &[("jk", "move"), ("⏎", "choose"), ("Esc", "back")],
+            Some(d) if d.tab == settings_dialog::YOUTUBE && d.yt_row == settings_dialog::PROFILE => &[
+                ("jk", "move"),
+                ("⏎", "choose"),
+                ("d", "no profile"),
+                ("Tab", "next tab"),
+                ("Esc", "close"),
+            ],
+            Some(d) if d.tab == settings_dialog::YOUTUBE && d.yt_row == settings_dialog::CLEAN => &[
                 ("jk", "move"),
                 ("-+", "days"),
                 ("D", "delete all"),
@@ -6726,6 +7213,13 @@ fn track_icon(path: &std::path::Path) -> &'static str {
     if youtube::is_youtube(path) { ICON_YOUTUBE } else { ICON_MUSIC }
 }
 
+/// About how many rows `lines` take wrapped to `width` (word wrapping
+/// can take a row more than this now and then).
+fn wrapped_height(lines: &[Line], width: u16) -> u16 {
+    let width = width.max(1) as usize;
+    lines.iter().map(|l| l.width().div_ceil(width).max(1) as u16).sum()
+}
+
 fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
     let [_, mid, _] = Layout::vertical([
         Constraint::Fill(1),
@@ -7099,6 +7593,7 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
 
     #[test]
     fn braille_bars_grow_up() {

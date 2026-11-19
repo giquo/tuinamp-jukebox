@@ -48,6 +48,25 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   again if it plays. Songs fetched before this get their titles from the
   playlists that have them, or else from YouTube (looked up with yt-dlp
   when the tab opens).
+- My YouTube, a pane on the left of the Youtube tab (a quarter of it;
+  `Ctrl+h` / `Ctrl+l` move between it and the results): your Liked
+  videos, Liked music, Watch later and playlists. Enter shows a list's
+  songs in the results, where Enter / `p` / `e` work as on search results;
+  `u` loads the lists again, `y` copies a list's link. It needs a profile,
+  chosen in Settings → YouTube (`youtube_profile` in settings.conf): the
+  picker lists the Firefox and Chrome / Chromium / Brave / Edge / Vivaldi
+  profiles on the machine by the names the browsers show, Firefox's
+  profile manager's too (yt-dlp reads that profile's cookies), takes a `cookies.txt` exported from one
+  (Termux), or a profile typed as yt-dlp takes it. Without one the pane
+  lists the steps. Several accounts: one browser profile each, and `P` in
+  My YouTube switches to the next one used (the last 5 are kept,
+  `youtube_recent_profile` in settings.conf); the pane shows whose lists
+  they are. A bare browser name (`firefox`) is pinned to the profile it
+  stands for then, the one used last, so the account can't change when
+  another profile of that browser gets used; a list whose playlist isn't
+  among the reloaded ones is cleared. Only the lists use the profile:
+  searches and downloads stay signed out, so private videos in a list are
+  left out.
 
 ### Changed
 - Playing from the library and from the playlist no longer mix. Enter on

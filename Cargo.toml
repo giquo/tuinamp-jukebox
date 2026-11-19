@@ -18,6 +18,9 @@ walkdir = "2.5.0"
 # HTTP for internet radio. rustls instead of the default native-tls, so
 # there's no OpenSSL to install (also on Termux and Windows).
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
+# Reading Chrome-type browsers' profile list (Local State), for the
+# YouTube profile picker.
+serde_json = "1.0.154"
 
 # malloc_trim (glibc Linux) and local time for recording file names.
 [target.'cfg(unix)'.dependencies]

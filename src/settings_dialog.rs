@@ -1,5 +1,5 @@
 //! The Settings dialog (`Space ,`): library folders, the color
-//! theme, where radio recordings go, fades, and the YouTube cache.
+//! theme, where radio recordings go, fades, the YouTube profile and cache.
 //!
 //! This file holds the dialog's own state and drawing. What its keys *do*
 //! to the app (rescanning, switching themes) lives in `App` in main.rs,
@@ -21,7 +21,7 @@ use ratatui::{
 use crate::{
     Field, Hit, field_line, line_hits, panel, tabs,
     theme::{self, THEMES, Theme},
-    youtube::{self, Cached},
+    youtube::{self, BrowserProfile, Cached},
 };
 
 pub const TABS: [&str; 5] = ["Library", "Theme", "Radio", "Playback", "YouTube"];
@@ -36,6 +36,10 @@ pub const CROSSFADE: usize = 1;
 /// Radio tab rows.
 pub const RECORD_DIR: usize = 0;
 pub const BACK_MINUTES: usize = 1;
+/// YouTube tab rows; the cached songs come after these.
+pub const PROFILE: usize = 0;
+pub const CLEAN: usize = 1;
+const YT_ROWS: usize = 2;
 
 /// Largest size of the dialog; smaller only on a small terminal.
 const WIDTH: u16 = 68;
@@ -56,14 +60,14 @@ pub struct SettingsDialog {
     pub radio_row: usize,
     /// Playback tab: selected row (FADE_OUT or CROSSFADE).
     pub playback_row: usize,
-    /// Typing a folder's path: a new music folder (Library tab), or the
-    /// recordings folder (Radio tab).
+    /// Typing a folder's path: a new music folder (Library tab), the
+    /// recordings folder (Radio tab), or the profile (YouTube tab).
     pub adding: Option<Field>,
     /// Asking whether to remove this folder.
     pub confirm_remove: Option<usize>,
     /// Why the last action didn't work. Cleared by the next key.
     pub error: Option<String>,
-    /// YouTube tab: selected row. 0 is "Clean up", 1.. the cached songs.
+    /// YouTube tab: selected row: PROFILE, CLEAN, then the cached songs.
     pub yt_row: usize,
     /// First visible song of the list.
     pub yt_top: usize,
@@ -72,6 +76,50 @@ pub struct SettingsDialog {
     pub yt_cache: Option<Vec<Cached>>,
     /// Asking whether to empty the whole cache.
     pub confirm_clear: bool,
+    /// Choosing the YouTube profile.
+    pub picker: Option<ProfilePicker>,
+}
+
+/// Settings → YouTube → Profile: the browser profiles found here, then
+/// the other ways to give one.
+pub struct ProfilePicker {
+    pub found: Vec<BrowserProfile>,
+    pub row: usize,
+}
+
+/// A row of the profile picker.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Pick {
+    Found(usize),
+    File,
+    Type,
+    None,
+}
+
+impl ProfilePicker {
+    /// The browser profiles on this machine, the current one selected.
+    pub fn new(current: &str) -> Self {
+        let found = youtube::browser_profiles();
+        let row = found.iter().position(|p| p.profile == current).unwrap_or(0);
+        Self { found, row }
+    }
+
+    pub fn rows(&self) -> usize {
+        self.found.len() + 3
+    }
+
+    pub fn pick(&self, row: usize) -> Pick {
+        match row.checked_sub(self.found.len()) {
+            None => Pick::Found(row),
+            Some(0) => Pick::File,
+            Some(1) => Pick::Type,
+            Some(_) => Pick::None,
+        }
+    }
+
+    pub fn move_by(&mut self, delta: isize) {
+        self.row = (self.row as isize).saturating_add(delta).clamp(0, self.rows() as isize - 1) as usize;
+    }
 }
 
 impl SettingsDialog {
@@ -90,18 +138,20 @@ impl SettingsDialog {
             yt_top: 0,
             yt_cache: None,
             confirm_clear: false,
+            picker: None,
         }
     }
 
     /// The cached song selected in the YouTube tab.
     pub fn yt_selected(&self) -> Option<&Cached> {
-        self.yt_cache.as_ref()?.get(self.yt_row.checked_sub(1)?)
+        self.yt_cache.as_ref()?.get(self.yt_row.checked_sub(YT_ROWS)?)
     }
 
     /// Move the YouTube tab's selection by `delta`, within its rows.
     pub fn move_yt(&mut self, delta: isize) {
         let n = self.yt_cache.as_ref().map_or(0, Vec::len);
-        self.yt_row = (self.yt_row as isize).saturating_add(delta).clamp(0, n as isize) as usize;
+        let last = (n + YT_ROWS - 1) as isize;
+        self.yt_row = (self.yt_row as isize).saturating_add(delta).clamp(0, last) as usize;
     }
 
     /// Move the theme selection by `delta` rows, in the order they're
@@ -170,10 +220,15 @@ pub fn tilde(path: &Path) -> String {
     path.display().to_string()
 }
 
+/// The YouTube profile as shown and edited: a file's path from `~`.
+pub fn shown_profile(profile: &str) -> String {
+    if profile.contains('/') { tilde(Path::new(profile)) } else { profile.to_string() }
+}
+
 /// Tab in the path field: complete the last part of the path with the
-/// folders that start with it, as far as they all agree (like a shell).
-/// Returns how many folders matched.
-pub fn complete(field: &mut Field) -> usize {
+/// folders (and with `files`, files too) that start with it, as far as
+/// they all agree (like a shell). Returns how many matched.
+pub fn complete(field: &mut Field, files: bool) -> usize {
     let text = field.text.clone();
     // Split "~/Mu" into the folder to look in ("~/") and the start of a
     // name ("Mu").
@@ -183,24 +238,24 @@ pub fn complete(field: &mut Field) -> usize {
     };
     let dir = if dir_text.is_empty() { expand(".") } else { expand(dir_text) };
     let Ok(entries) = std::fs::read_dir(&dir) else { return 0 };
-    let mut names: Vec<String> = entries
+    let mut names: Vec<(String, bool)> = entries
         .flatten()
         // is_dir follows symlinks, so a link to another drive counts.
-        .filter(|e| e.path().is_dir())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path().is_dir()))
+        .filter(|(_, dir)| files || *dir)
         // Hidden folders only when asked for with a dot.
-        .filter(|n| n.starts_with(start) && (start.starts_with('.') || !n.starts_with('.')))
+        .filter(|(n, _)| n.starts_with(start) && (start.starts_with('.') || !n.starts_with('.')))
         .collect();
     names.sort();
-    let Some(first) = names.first() else { return 0 };
+    let Some((first, first_dir)) = names.first().cloned() else { return 0 };
     // The longest start all the names share.
     let mut common = first.clone();
-    for n in &names[1..] {
+    for (n, _) in &names[1..] {
         let same = common.chars().zip(n.chars()).take_while(|(a, b)| a == b).count();
         common = common.chars().take(same).collect();
     }
     let mut done = format!("{dir_text}{common}");
-    if names.len() == 1 {
+    if names.len() == 1 && first_dir {
         done.push('/');
     }
     *field = Field::new(&done);
@@ -232,6 +287,9 @@ pub struct View {
     pub crossfade: u16,
     /// Days unplayed before a cached YouTube song is deleted (0: never).
     pub yt_clean_days: u32,
+    /// The YouTube profile (empty: none), and how it's shown.
+    pub yt_profile: String,
+    pub yt_profile_label: String,
 }
 
 pub fn draw(
@@ -247,7 +305,7 @@ pub fn draw(
     let [row] = Layout::vertical([Constraint::Length(height)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
-    let hint = if d.adding.is_some() && d.tab == RADIO {
+    let hint = if d.adding.is_some() && d.tab != LIBRARY {
         " Tab complete · Enter save · Esc cancel "
     } else if d.adding.is_some() {
         " Tab complete · Enter add · Esc cancel "
@@ -261,7 +319,11 @@ pub fn draw(
         " j k move · - + 0.1 s · d off · Esc close "
     } else if d.confirm_clear {
         " y delete all · n keep "
-    } else if d.tab == YOUTUBE && d.yt_row == 0 {
+    } else if d.tab == YOUTUBE && d.picker.is_some() {
+        " Enter choose · Esc back "
+    } else if d.tab == YOUTUBE && d.yt_row == PROFILE {
+        " Enter choose · d none · Esc close "
+    } else if d.tab == YOUTUBE && d.yt_row == CLEAN {
         " - + days · D delete all · Esc close "
     } else if d.tab == YOUTUBE {
         " d delete · D delete all · Esc close "
@@ -520,27 +582,51 @@ fn draw_youtube(
     view: &View,
     hits: &mut Vec<(Rect, Hit)>,
 ) {
+    if let Some(picker) = &d.picker {
+        return draw_picker(t, frame, area, picker, &view.yt_profile, hits);
+    }
     let w = area.width as usize;
     let songs = d.yt_cache.as_deref().unwrap_or_default();
     let total: u64 = songs.iter().map(|s| s.bytes).sum();
-    let selected = d.yt_row == 0 && !d.confirm_clear;
-    let value = clean_days(view.yt_clean_days);
-    let pad = w.saturating_sub(18 + value.chars().count() + 5);
-    let clean = Line::from(vec![
-        Span::from(format!("  {:<16}", "Clean up")).fg(if selected { t.accent } else { t.muted }).bold(),
-        Span::from(value).fg(t.fg),
-        Span::raw(" ".repeat(pad)),
-        Span::from("- +").fg(t.dim),
-        Span::raw("  "),
-    ]);
+    let row = |i: usize, label: &str, value: Span<'static>, keys: &'static str| {
+        let selected = d.yt_row == i && !d.confirm_clear;
+        let pad = w.saturating_sub(18 + value.width() + keys.chars().count() + 2);
+        let line = Line::from(vec![
+            Span::from(format!("  {label:<16}")).fg(if selected { t.accent } else { t.muted }).bold(),
+            value,
+            Span::raw(" ".repeat(pad)),
+            Span::from(keys).fg(t.dim),
+            Span::raw("  "),
+        ]);
+        if selected { line.bg(t.surface) } else { line }
+    };
+    let profile = match (&d.adding, view.yt_profile.as_str()) {
+        (Some(field), _) => field_line(t, "Profile", 16, field, true, w.saturating_sub(20)),
+        (None, "") => row(PROFILE, "Profile", Span::from("none").fg(t.dim), "Enter"),
+        (None, _) => {
+            let label = shorten(&view.yt_profile_label, w.saturating_sub(28));
+            row(PROFILE, "Profile", Span::from(label).fg(t.fg), "Enter")
+        }
+    };
+    let profile_help: [&str; 2] = if d.adding.is_some() {
+        ["  A browser's name, or a cookies.txt file (Tab completes).", "  Empty: no profile."]
+    } else {
+        ["  For your likes and playlists: the browser profile you're", "  signed in to YouTube with, or a cookies.txt (see ?)."]
+    };
     let mut lines = vec![
+        Line::from(" Your account".fg(t.accent).bold()),
+        profile,
+        Line::from(profile_help[0].fg(t.dim)),
+        Line::from(profile_help[1].fg(t.dim)),
+        Line::default(),
         Line::from(" Cache".fg(t.accent).bold()),
-        if selected { clean.bg(t.surface) } else { clean },
+        row(CLEAN, "Clean up", Span::from(clean_days(view.yt_clean_days)).fg(t.fg), "- +"),
         Line::from("  At startup, songs not played that long are deleted;".fg(t.dim)),
         Line::from("  they download again if they play.".fg(t.dim)),
         Line::default(),
     ];
-    hits.push((Rect { y: area.y + 1, height: 1, ..area }, Hit::SettingsRow(0)));
+    hits.push((Rect { y: area.y + 1, height: 1, ..area }, Hit::SettingsRow(PROFILE)));
+    hits.push((Rect { y: area.y + 6, height: 1, ..area }, Hit::SettingsRow(CLEAN)));
     let summary = match songs.len() {
         0 => "Nothing in it".to_string(),
         1 => format!("1 song · {}", youtube::size(total)),
@@ -580,7 +666,7 @@ fn draw_youtube(
     // Room for the songs, under them the total, and an error if any.
     let below = if songs.is_empty() { 0 } else { 1 } + if d.error.is_some() { 2 } else { 0 };
     let room = (area.bottom().saturating_sub(list_y) as usize).saturating_sub(below);
-    if let Some(sel) = d.yt_row.checked_sub(1) {
+    if let Some(sel) = d.yt_row.checked_sub(YT_ROWS) {
         if sel < d.yt_top {
             d.yt_top = sel;
         }
@@ -610,11 +696,11 @@ fn draw_youtube(
             Span::from(right).fg(t.dim),
             Span::raw("  "),
         ]);
-        if d.yt_row == i + 1 {
+        if d.yt_row == i + YT_ROWS {
             line = line.bg(t.surface);
         }
         let y = list_y + (i - d.yt_top) as u16;
-        hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(i + 1)));
+        hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(i + YT_ROWS)));
         lines.push(line);
     }
     // The total, under the sizes: "  Total ─────── 84 MB            ".
@@ -633,6 +719,74 @@ fn draw_youtube(
         lines.push(Line::default());
         lines.push(Line::from(format!("  {e}").fg(crate::radio::art::REC_RED)));
     }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// Choosing the YouTube profile: the browser profiles found here first.
+fn draw_picker(
+    t: &Theme,
+    frame: &mut Frame,
+    area: Rect,
+    p: &ProfilePicker,
+    current: &str,
+    hits: &mut Vec<(Rect, Hit)>,
+) {
+    let w = area.width as usize;
+    let mut lines = vec![
+        Line::from(" Choose your YouTube profile".fg(t.accent).bold()),
+        Line::from("  The browser profile you're signed in to YouTube with:".fg(t.dim)),
+    ];
+    let mut rows: Vec<(usize, String, bool)> = Vec::new();
+    for (i, f) in p.found.iter().enumerate() {
+        rows.push((i, f.label.clone(), f.profile == current));
+    }
+    let n = p.found.len();
+    if n == 0 {
+        lines.push(Line::from("  (none found on this device)".fg(t.muted)));
+    }
+    let mut row_line = |lines: &mut Vec<Line>, i: usize, label: String, here: bool| {
+        let y = area.y + lines.len() as u16;
+        if y < area.bottom() {
+            hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(i)));
+        }
+        let label = shorten(&label, w.saturating_sub(8));
+        let pad = w.saturating_sub(label.chars().count() + 8);
+        let mut line = Line::from(vec![
+            Span::from(if here { "  ● " } else { "    " }).fg(t.accent),
+            Span::from(label).fg(if here { t.accent } else { t.fg }),
+            Span::raw(" ".repeat(pad)),
+        ]);
+        if p.row == i {
+            line = line.bg(t.surface);
+        }
+        lines.push(line);
+    };
+    for (i, label, here) in rows {
+        row_line(&mut lines, i, label, here);
+    }
+    lines.push(Line::default());
+    lines.push(Line::from("  Or:".fg(t.dim)));
+    let file_here = !current.is_empty() && !p.found.iter().any(|f| f.profile == current) && current.contains('/');
+    row_line(&mut lines, n, "A cookies.txt file…".into(), file_here);
+    row_line(&mut lines, n + 1, "Type it…".into(), false);
+    row_line(&mut lines, n + 2, "No profile".into(), current.is_empty());
+    lines.push(Line::default());
+    let help: &[&str] = match p.pick(p.row) {
+        Pick::Found(_) => &[
+            "  yt-dlp reads that profile's cookies to sign in. Sign in",
+            "  to youtube.com there first. The browser can stay open.",
+        ],
+        Pick::File => &[
+            "  Cookies exported from a browser, for devices without",
+            "  one (Termux). ? in the main screen tells how.",
+        ],
+        Pick::Type => &[
+            "  A browser as yt-dlp takes it (firefox, chrome:Profile 1…)",
+            "  or a file's path.",
+        ],
+        Pick::None => &["  My YouTube stays empty."],
+    };
+    lines.extend(help.iter().map(|&l| Line::from(l.fg(t.dim))));
     frame.render_widget(Paragraph::new(lines), area);
 }
 
