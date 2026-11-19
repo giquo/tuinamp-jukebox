@@ -234,6 +234,57 @@ enum PlButton {
     ClearQueue,
 }
 
+/// A YouTube song as a playlist entry.
+fn song_entry(song: &youtube::Song) -> Entry {
+    Entry {
+        path: youtube::path_for(&song.id),
+        title: song.title.clone(),
+        artist: song.channel.clone(),
+        album: String::new(),
+        duration_ms: song.secs * 1000,
+        bitrate: None,
+        sample_rate: None,
+    }
+}
+
+/// What a `/` filter in the Youtube tab is typed into.
+#[derive(Clone, Copy, PartialEq)]
+enum YtFilter {
+    /// My YouTube's lists, by name.
+    Lists,
+    /// The songs of the list open in the results.
+    Songs,
+}
+
+/// The line showing a Youtube tab filter: being typed (with a cursor),
+/// or kept (Esc clears it).
+fn filter_line(t: &Theme, filter: &str, typing: bool) -> Vec<Span<'static>> {
+    if typing {
+        vec![
+            Span::from(" FILTER ").bg(t.search).fg(t.on_accent).bold(),
+            Span::from(" /").fg(t.search).bold(),
+            Span::from(filter.to_string()).fg(t.fg).bold(),
+            Span::from("█").fg(t.search),
+        ]
+    } else {
+        vec![
+            Span::from(format!(" /{} ", filter)).fg(t.search).bold(),
+            Span::from(" Esc clears").fg(t.dim),
+        ]
+    }
+}
+
+/// `filter`'s words (accents and case aside), each of which a row must
+/// contain to show.
+fn filter_words(filter: &str) -> Vec<String> {
+    library::normalize(filter).split_whitespace().map(String::from).collect()
+}
+
+fn matches_words(words: &[String], text: &str) -> bool {
+    let text = library::normalize(text);
+    words.iter().all(|w| text.contains(w.as_str()))
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum RowList {
     Playlist,
@@ -385,8 +436,23 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("", "seeking works once it's downloaded"),
             ("Ctrl+h l", "My YouTube pane · the results"),
             ("Enter", "My YouTube: show the list's songs"),
+            ("", "Enter on one plays the rest after it"),
+            ("", "(search results: just that one)"),
+            ("/", "My YouTube: filter your lists"),
+            ("", "on a list's songs: filter them"),
+            ("", "(Enter keeps it, Esc clears it)"),
             ("u", "My YouTube: load the lists again"),
             ("P", "My YouTube: next profile used"),
+        ],
+    ),
+    (
+        "YouTube   Space y …",
+        &[
+            ("␣ y s", "search YouTube (from any tab)"),
+            ("␣ y p", "choose your profile"),
+            ("␣ y n", "next profile used (P)"),
+            ("␣ y u", "load My YouTube again"),
+            ("␣ y v", "play the copied link (Ctrl+v)"),
         ],
     ),
     (
@@ -394,10 +460,11 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("1", "sign in to youtube.com in Firefox"),
             ("", "(or Chrome, Brave, Edge…)"),
-            ("2", "Space , then 5: Settings → YouTube"),
-            ("3", "Enter on Profile, pick the browser"),
-            ("", "profile you signed in with, Enter"),
-            ("4", "Esc, then 6: your lists are on the left"),
+            ("2", "Space y p: the profile picker"),
+            ("", "(also in Settings → YouTube)"),
+            ("3", "pick the browser profile you signed"),
+            ("", "in with, Enter"),
+            ("4", "6: your lists are on the left"),
             ("", "several accounts? one browser profile"),
             ("", "each; P in My YouTube switches"),
             ("", ""),
@@ -439,6 +506,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("␣ t b", "bulk edit: select tracks"),
             ("␣ s t", "sort albums by title"),
             ("␣ s y", "sort albums by year"),
+            ("␣ y …", "YouTube (see YouTube   Space y)"),
             ("␣ ,", "settings"),
         ],
     ),
@@ -806,8 +874,15 @@ struct App {
 
     // ── youtube ──
     yt: youtube::Youtube,
-    /// The last search's results, and what was searched for.
+    /// The last search's results (or the open list's songs), and what
+    /// was searched for. `yt_results` are the ones shown: those of
+    /// `yt_all` that match `yt_filter`.
+    yt_all: Vec<youtube::Song>,
     yt_results: Vec<youtube::Song>,
+    /// `/` on an open list: only its songs with these words show.
+    yt_filter: String,
+    /// Typing a filter in the Youtube tab, and into which pane.
+    yt_filtering: Option<YtFilter>,
     yt_state: TableState,
     yt_query: String,
     /// Typing a search in the Youtube tab, and what's typed so far.
@@ -848,7 +923,10 @@ struct App {
     /// Profiles used before, most recent first, for `P`.
     yt_recent: Vec<String>,
     /// My YouTube: the fixed lists, then your playlists once they're in.
+    /// `yt_lists` are the ones shown: those matching `yt_lists_filter`.
+    yt_lists_all: Vec<youtube::List>,
     yt_lists: Vec<youtube::List>,
+    yt_lists_filter: String,
     yt_lists_state: TableState,
     /// Your playlists were asked for (with this profile), are on their
     /// way, or couldn't be had.
@@ -922,7 +1000,9 @@ impl App {
             crossfade: settings.crossfade,
             yt_clean_days: settings.yt_clean_days,
             yt_profile_label: youtube::profile_label(&yt_profile, &browser_profiles),
+            yt_lists_all: if yt_profile.is_empty() { Vec::new() } else { youtube::fixed_lists() },
             yt_lists: if yt_profile.is_empty() { Vec::new() } else { youtube::fixed_lists() },
+            yt_lists_filter: String::new(),
             yt_profile,
             yt_recent: settings.yt_recent.clone(),
             yt_lists_state: TableState::default().with_selected(Some(0)),
@@ -939,7 +1019,10 @@ impl App {
             confirm_delete: None,
             live: None,
             yt: youtube::Youtube::new(),
+            yt_all: Vec::new(),
             yt_results: Vec::new(),
+            yt_filter: String::new(),
+            yt_filtering: None,
             yt_state: TableState::default(),
             yt_query: String::new(),
             yt_typing: false,
@@ -1567,6 +1650,15 @@ impl App {
         };
         // Played now, as far as cleaning up the cache goes.
         youtube::touch(&entry.path, &entry.title, &entry.artist);
+        // The next one, if it's a YouTube song, downloads meanwhile, so it
+        // starts right away (and can crossfade) when this one ends.
+        let q = self.queue();
+        if let Some(next) = q.current.and_then(|c| q.entries.get(c + 1))
+            && let Some(id) = youtube::id_of(&next.path)
+        {
+            let id = id.to_string();
+            self.yt.fetch(&id);
+        }
         if let Some(old) = self.yt_stream.take() {
             self.yt_prev = Some(old.stream);
         }
@@ -2174,9 +2266,10 @@ impl App {
                                 (0, None) => format!("Nothing found for “{query}”"),
                                 (n, None) => format!("{n} results for “{query}”"),
                             };
-                            self.yt_state.select((!songs.is_empty()).then_some(0));
+                            self.yt_state.select(None);
                             *self.yt_state.offset_mut() = 0;
-                            self.yt_results = songs;
+                            self.yt_all = songs;
+                            self.filter_yt_songs();
                             if self.yt_play_found.take().is_some() {
                                 self.play_song();
                             }
@@ -2185,8 +2278,7 @@ impl App {
                             self.status = format!("Can't play that link: {e}")
                         }
                         Err(e) if self.yt_open.is_some() => {
-                            self.yt_results.clear();
-                            self.yt_state.select(None);
+                            self.clear_yt_results();
                             self.status = format!("Couldn't load the list: {e}")
                         }
                         Err(e) => self.status = format!("YouTube search failed: {e}"),
@@ -2213,11 +2305,8 @@ impl App {
                         }
                         Err(e) => self.yt_lists_error = Some(e),
                     }
-                    // Keep the same list selected if it's still there.
-                    let sel = self.yt_lists_state.selected().and_then(|i| self.yt_lists.get(i)).map(|l| l.id.clone());
-                    let at = sel.and_then(|id| lists.iter().position(|l| l.id == id)).unwrap_or(0);
-                    self.yt_lists = lists;
-                    self.yt_lists_state.select(Some(at));
+                    self.yt_lists_all = lists;
+                    self.filter_yt_lists();
                 }
                 youtube::Event::Fetched { id, result } => match result {
                     // The waveform couldn't be read while the file wasn't
@@ -2303,16 +2392,7 @@ impl App {
 
     /// The result selected in the Youtube tab, as a playlist entry.
     fn selected_song_entry(&self) -> Option<Entry> {
-        let song = self.yt_results.get(self.yt_state.selected()?)?;
-        Some(Entry {
-            path: youtube::path_for(&song.id),
-            title: song.title.clone(),
-            artist: song.channel.clone(),
-            album: String::new(),
-            duration_ms: song.secs * 1000,
-            bitrate: None,
-            sample_rate: None,
-        })
+        self.yt_results.get(self.yt_state.selected()?).map(song_entry)
     }
 
     /// The YouTube songs that mustn't be deleted from the cache: the one
@@ -2435,8 +2515,10 @@ impl App {
 
     /// The profile changed: start My YouTube over.
     fn reset_yt_lists(&mut self) {
-        self.yt_lists = if self.yt_profile.is_empty() { Vec::new() } else { youtube::fixed_lists() };
+        self.yt_lists_all = if self.yt_profile.is_empty() { Vec::new() } else { youtube::fixed_lists() };
+        self.yt_lists_filter.clear();
         self.yt_lists_state.select(Some(0));
+        self.filter_yt_lists();
         self.yt_lists_asked = false;
         self.yt_lists_loading = false;
         self.yt_lists_error = None;
@@ -2450,7 +2532,7 @@ impl App {
     /// The title of the list the results come from, if they do.
     fn open_list_title(&self) -> Option<String> {
         let id = self.yt_open.as_ref()?;
-        Some(self.yt_lists.iter().find(|l| &l.id == id).map_or_else(|| id.clone(), |l| l.title.clone()))
+        Some(self.yt_lists_all.iter().find(|l| &l.id == id).map_or_else(|| id.clone(), |l| l.title.clone()))
     }
 
     /// Enter in My YouTube: show the selected list's songs in the results.
@@ -2463,8 +2545,7 @@ impl App {
         // told apart.
         self.yt_query = format!("list:{}", list.id);
         self.yt_searching = true;
-        self.yt_results.clear();
-        self.yt_state.select(None);
+        self.clear_yt_results();
         self.status = format!("Loading “{}”…", list.title);
         self.yt.open_list(&self.yt_profile, &self.yt_query, &list.id);
     }
@@ -2498,8 +2579,8 @@ impl App {
     /// `P` in My YouTube: the next of the profiles used, round and round.
     fn next_yt_profile(&mut self) {
         if self.yt_recent.is_empty() {
-            self.status = "Only one YouTube profile so far: choose another in Settings → YouTube \
-                           (Space , then 5) and P switches between them"
+            self.status = "Only one YouTube profile so far: choose another with ␣ y p \
+                           and P switches between them"
                 .into();
             return;
         }
@@ -2536,11 +2617,125 @@ impl App {
     /// Empty the results of the list shown from My YouTube.
     fn close_yt_list(&mut self) {
         self.yt_open = None;
-        self.yt_results.clear();
-        self.yt_state.select(None);
+        self.clear_yt_results();
         self.yt_query.clear();
         self.yt_searching = false;
         self.yt_failed = None;
+    }
+
+    /// No results (and no filter on them).
+    fn clear_yt_results(&mut self) {
+        self.yt_all.clear();
+        self.yt_results.clear();
+        self.yt_filter.clear();
+        self.yt_state.select(None);
+    }
+
+    /// Show the lists matching the filter, keeping the same one selected
+    /// if it's still there.
+    fn filter_yt_lists(&mut self) {
+        let sel = self.selected_yt_list().map(|l| l.id.clone());
+        let words = filter_words(&self.yt_lists_filter);
+        self.yt_lists = self.yt_lists_all.iter().filter(|l| matches_words(&words, &l.title)).cloned().collect();
+        let at = sel.and_then(|id| self.yt_lists.iter().position(|l| l.id == id)).unwrap_or(0);
+        self.yt_lists_state.select(Some(at));
+    }
+
+    /// Show the songs matching the filter, keeping the same one selected
+    /// if it's still there.
+    fn filter_yt_songs(&mut self) {
+        let sel = self.yt_state.selected().and_then(|i| self.yt_results.get(i)).map(|s| s.id.clone());
+        let words = filter_words(&self.yt_filter);
+        self.yt_results = self
+            .yt_all
+            .iter()
+            .filter(|s| matches_words(&words, &format!("{} {}", s.title, s.channel)))
+            .cloned()
+            .collect();
+        let at = sel.and_then(|id| self.yt_results.iter().position(|s| s.id == id)).unwrap_or(0);
+        self.yt_state.select((!self.yt_results.is_empty()).then_some(at));
+    }
+
+    /// `/` in the Youtube tab: in My YouTube, filter your lists; on an
+    /// open list's songs, filter them; otherwise search YouTube.
+    fn start_yt_filter(&mut self) {
+        if self.yt_side && !self.yt_lists_all.is_empty() {
+            self.yt_filtering = Some(YtFilter::Lists);
+        } else if self.yt_open.is_some() && !self.yt_searching {
+            self.yt_filtering = Some(YtFilter::Songs);
+        } else {
+            self.start_yt_search();
+        }
+    }
+
+    /// Keys while typing a Youtube tab filter: it filters as you type,
+    /// Enter keeps it, Esc clears it.
+    fn on_yt_filter_key(&mut self, code: KeyCode) {
+        let Some(pane) = self.yt_filtering else { return };
+        let filter = match pane {
+            YtFilter::Lists => &mut self.yt_lists_filter,
+            YtFilter::Songs => &mut self.yt_filter,
+        };
+        match code {
+            KeyCode::Enter => self.yt_filtering = None,
+            KeyCode::Esc => {
+                self.yt_filtering = None;
+                filter.clear();
+            }
+            KeyCode::Backspace => {
+                filter.pop();
+            }
+            KeyCode::Char(c) => filter.push(c),
+            _ => return,
+        }
+        self.refilter_yt(pane);
+    }
+
+    fn refilter_yt(&mut self, pane: YtFilter) {
+        match pane {
+            YtFilter::Lists => self.filter_yt_lists(),
+            YtFilter::Songs => self.filter_yt_songs(),
+        }
+    }
+
+    /// Esc in the Youtube tab: drop the focused pane's filter.
+    fn clear_yt_filter(&mut self) {
+        let (filter, pane) = if self.yt_side {
+            (&mut self.yt_lists_filter, YtFilter::Lists)
+        } else {
+            (&mut self.yt_filter, YtFilter::Songs)
+        };
+        if !filter.is_empty() {
+            filter.clear();
+            self.refilter_yt(pane);
+        }
+    }
+
+    /// `␣ y p`: the profile picker straight away, without the rest of
+    /// Settings: it closes once a profile is chosen.
+    fn quick_yt_profile(&mut self) {
+        let mut d = SettingsDialog::new(self.theme);
+        d.tab = settings_dialog::YOUTUBE;
+        d.picker = Some(settings_dialog::ProfilePicker::new(&self.yt_profile));
+        d.quick = true;
+        self.settings_dialog = Some(d);
+    }
+
+    /// The Settings dialog opened by `␣ y p` is done with: close it.
+    fn end_quick_settings(&mut self) {
+        if self.settings_dialog.as_ref().is_some_and(|d| d.quick && d.picker.is_none() && d.adding.is_none()) {
+            self.settings_dialog = None;
+        }
+    }
+
+    /// `␣ y u`: load My YouTube's lists again, from any tab.
+    fn reload_yt_lists(&mut self) {
+        if self.yt_profile.is_empty() {
+            self.status = "No YouTube profile: ␣ y p chooses one".into();
+            return;
+        }
+        self.load_yt_lists();
+        self.status = "Loading your YouTube lists again…".into();
     }
 
     /// Enter in the profile picker.
@@ -2586,6 +2781,7 @@ impl App {
                 }
                 self.yt_play_found = None;
                 self.yt_open = None;
+                self.yt_filter.clear();
                 self.yt_query = q;
                 self.yt_searching = true;
                 self.status = format!("Searching YouTube for “{}”…", self.yt_query);
@@ -2608,7 +2804,9 @@ impl App {
         self.focus = Focus::Library(self.last_lib_pane);
         self.yt_side = false;
         self.yt_typing = false;
+        self.yt_filtering = None;
         self.yt_open = None;
+        self.yt_filter.clear();
         self.yt_query = youtube::link(id);
         self.yt_searching = true;
         self.yt_play_found = Some(self.yt_query.clone());
@@ -2673,15 +2871,24 @@ impl App {
 
     /// Enter on a result: play it now, like a track from the library
     /// (it stops after it; the playlist doesn't follow on).
+    /// Enter on a result: play it. On one of your lists' songs, the rest
+    /// of the list (the songs shown, if filtered) follows, like the
+    /// Tracks pane; a search's result plays alone.
     fn play_song(&mut self) {
         let Some(entry) = self.selected_song_entry() else { return };
         if self.loaded.as_ref() == Some(&entry.path) {
             return self.toggle_play();
         }
         let mut q = Playlist::default();
-        self.library_order = vec![entry.path.clone()];
-        q.add([entry]);
+        if self.yt_open.is_some() {
+            q.add(self.yt_results.iter().map(song_entry));
+            q.current = self.yt_state.selected().filter(|&i| i < q.len());
+        } else {
+            q.add([entry]);
+        }
+        self.library_order = q.entries.iter().map(|e| e.path.clone()).collect();
         self.play_from = PlayFrom::Library(q);
+        self.mix_library();
         self.load_current(true);
     }
 
@@ -2882,6 +3089,13 @@ impl App {
         }
         if self.yt_typing {
             self.yt_input.push_str(text.trim());
+        }
+        if let Some(pane) = self.yt_filtering {
+            match pane {
+                YtFilter::Lists => self.yt_lists_filter.push_str(text.trim()),
+                YtFilter::Songs => self.yt_filter.push_str(text.trim()),
+            }
+            self.refilter_yt(pane);
         }
         if let Some(SettingsDialog { adding: Some(field), .. }) = &mut self.settings_dialog {
             field.insert(text.trim());
@@ -3148,7 +3362,12 @@ impl App {
         seq.push(c);
         match seq.as_str() {
             // Space leader: sort albums by title / year.
-            " s" | " p" | " t" | " q" => self.pending = Some(seq),
+            " s" | " p" | " t" | " q" | " y" => self.pending = Some(seq),
+            " ys" => self.start_yt_search(),
+            " yp" => self.quick_yt_profile(),
+            " yn" => self.next_yt_profile(),
+            " yu" => self.reload_yt_lists(),
+            " yv" => self.play_clipboard(),
             " qc" => self.clear_queue(),
             " ," => self.open_settings(),
             " ti" => self.open_tags(),
@@ -3243,9 +3462,15 @@ impl App {
         if let Some(field) = &mut d.adding {
             let len = field.text.chars().count();
             match key.code {
-                KeyCode::Esc => d.adding = None,
+                KeyCode::Esc => {
+                    d.adding = None;
+                    self.end_quick_settings();
+                }
                 KeyCode::Enter if d.tab == RADIO => self.set_record_dir(),
-                KeyCode::Enter if d.tab == YOUTUBE => self.set_yt_profile(),
+                KeyCode::Enter if d.tab == YOUTUBE => {
+                    self.set_yt_profile();
+                    self.end_quick_settings();
+                }
                 KeyCode::Enter => self.add_music_dir(),
                 KeyCode::Tab => {
                     let files = d.tab == YOUTUBE;
@@ -3278,7 +3503,7 @@ impl App {
                 KeyCode::Esc | KeyCode::Char('q' | 'h') | KeyCode::Left => d.picker = None,
                 _ => {}
             }
-            return;
+            return self.end_quick_settings();
         }
         // "Delete the whole YouTube cache?"
         if d.confirm_clear {
@@ -3522,6 +3747,7 @@ impl App {
             if i < picker.rows() {
                 if picker.row == i {
                     self.choose_yt_profile();
+                    self.end_quick_settings();
                 } else {
                     picker.row = i;
                 }
@@ -4629,6 +4855,7 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 // A tap anywhere ends typing a search, keeping the filter.
                 self.searching = false;
+                self.yt_filtering = None;
                 self.on_tap(hit, rect, pos);
             }
             // Dragging along the seek or volume bar.
@@ -4647,7 +4874,11 @@ impl App {
         match hit {
             Hit::Panel(f) => self.focus = f,
             Hit::Tab(n) => self.go_to_tab(n),
-            Hit::Search if self.main_tab == 2 => self.start_yt_search(),
+            Hit::Search if self.main_tab == 2 => {
+                self.yt_side = false;
+                self.focus = Focus::Library(self.last_lib_pane);
+                self.start_yt_filter()
+            }
             Hit::Search => self.start_search(),
             Hit::Rows { list, first } => self.tap_row(list, first + (pos.y - rect.y) as usize),
             Hit::Button(b) => {
@@ -4846,6 +5077,7 @@ impl App {
             || self.confirm_delete.is_some()
             || self.searching
             || self.yt_typing
+            || self.yt_filtering.is_some()
             || self.pl_searching.is_some()
     }
 
@@ -4879,6 +5111,9 @@ impl App {
         }
         if self.yt_typing {
             return self.on_yt_search_key(key.code);
+        }
+        if self.yt_filtering.is_some() {
+            return self.on_yt_filter_key(key.code);
         }
         if self.pl_searching.is_some() {
             return self.on_pl_search_key(key.code);
@@ -4946,11 +5181,11 @@ impl App {
             KeyCode::Enter if in_yt_lists => self.open_yt_list(),
             KeyCode::Char('u') if in_yt_lists => self.load_yt_lists(),
             KeyCode::Char('P') if in_yt_lists => self.next_yt_profile(),
-            KeyCode::Char('/') if in_yt_lists => self.start_yt_search(),
+            KeyCode::Char('/') if in_yt_lists || in_youtube => self.start_yt_filter(),
+            KeyCode::Esc if in_yt_lists || in_youtube => self.clear_yt_filter(),
             KeyCode::Char('p' | 'e' | 'i' | 'v' | 'V' | 'a') if in_yt_lists => {}
             KeyCode::Enter if in_youtube => self.play_song(),
             KeyCode::Char('p') if in_youtube => self.add_song(),
-            KeyCode::Char('/') if in_youtube => self.start_yt_search(),
             KeyCode::Char('i' | 'v' | 'V' | 'a') if in_youtube => {}
             KeyCode::Char('a') if in_radio => self.open_station_edit(None),
             KeyCode::Char('e') if in_radio => {
@@ -5560,9 +5795,9 @@ impl App {
                 Line::from(" To see your likes and playlists:".fg(t.dim)),
                 Line::default(),
                 step(" 1 ", "Sign in to youtube.com in Firefox (or Chrome, Brave…)"),
-                step(" 2 ", "Press Space then , and 5 (Settings → YouTube)"),
-                step(" 3 ", "Enter on Profile, pick your browser, Enter"),
-                step(" 4 ", "Esc: your lists show up here"),
+                step(" 2 ", "Press Space, then y, then p"),
+                step(" 3 ", "Pick your browser's profile, Enter"),
+                step(" 4 ", "Your lists show up here"),
                 Line::default(),
                 Line::from(" No browser on this device (Termux)? Type the path".fg(t.dim)),
                 Line::from(" of a cookies.txt instead. ? tells how to get one.".fg(t.dim)),
@@ -5582,8 +5817,18 @@ impl App {
         let note_height =
             note.as_ref().map_or(0, |l| (wrapped_height(std::slice::from_ref(l), body.width) + 1).min(body.height / 2));
         let note = note.map(|l| Paragraph::new(l).wrap(Wrap { trim: true }));
-        let [list_area, note_area] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(note_height)]).areas(body);
+        let typing = self.yt_filtering == Some(YtFilter::Lists);
+        let filter_height = u16::from(typing || !self.yt_lists_filter.is_empty());
+        let [filter_area, list_area, note_area] = Layout::vertical([
+            Constraint::Length(filter_height),
+            Constraint::Fill(1),
+            Constraint::Length(note_height),
+        ])
+        .areas(body);
+        frame.render_widget(Line::from(filter_line(t, &self.yt_lists_filter, typing)), filter_area);
+        if n == 0 && filter_height > 0 {
+            centered_message(t, frame, list_area, "No list matches.");
+        }
         if let Some(note) = note {
             let [_, line] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(note_area);
             frame.render_widget(note, line);
@@ -5610,15 +5855,35 @@ impl App {
 
     /// The search's results, or the songs of the list opened in My YouTube.
     fn draw_yt_results(&mut self, frame: &mut Frame, area: Rect) {
-        let t = self.t();
+        // A search, typed or its results (where Enter plays one song), is
+        // drawn in the search color: the accent and the titles take it,
+        // so the border, title, selection and icons all do. One of your
+        // lists (Enter plays on to its end) keeps the usual accent.
+        let searching = self.yt_typing || (self.yt_open.is_none() && !self.yt_query.is_empty());
+        let search_theme;
+        let t: &Theme = if searching {
+            let base = self.t();
+            search_theme = Theme { accent: base.search, title: base.search, ..base.clone() };
+            &search_theme
+        } else {
+            self.t()
+        };
         let focused = matches!(self.focus, Focus::Library(_)) && !self.yt_side;
         let n = self.yt_results.len();
         let sel = self.yt_state.selected();
+        // The border too, focused or not (thick while typing, as in the
+        // library).
+        let mut block = panel(t, "", focused);
+        if self.yt_typing {
+            block = block.border_type(BorderType::Thick).border_style(Style::new().fg(t.search));
+        } else if searching {
+            block = block.border_style(Style::new().fg(t.search));
+        }
         let body = titled_pane(
             t,
             frame,
             area,
-            panel(t, "", focused),
+            block,
             TITLE_YOUTUBE,
             &position(sel.map_or(0, |i| i + 1), n),
         );
@@ -5632,11 +5897,20 @@ impl App {
                 Span::from("█").fg(t.search),
             ])
         } else if let Some(list) = self.open_list_title() {
-            Line::from(vec![
+            let mut spans = vec![
                 Span::from(format!(" {ICON_YT_PLAYLIST} ")).fg(t.accent),
                 Span::from(list).fg(t.search).bold(),
-                Span::from(if self.yt_searching { "  loading…" } else { "  / search" }).fg(t.dim),
-            ])
+            ];
+            let typing = self.yt_filtering == Some(YtFilter::Songs);
+            if self.yt_searching {
+                spans.push(Span::from("  loading…").fg(t.dim));
+            } else if typing || !self.yt_filter.is_empty() {
+                spans.push(Span::raw(" "));
+                spans.extend(filter_line(t, &self.yt_filter, typing));
+            } else {
+                spans.push(Span::from("  / filter · ␣ y s search").fg(t.dim));
+            }
+            Line::from(spans)
         } else if self.yt_query.is_empty() {
             Line::from(" Press / to search YouTube".fg(t.dim))
         } else {
@@ -5658,6 +5932,8 @@ impl App {
                 "Loading the list…"
             } else if self.yt_searching {
                 "Searching…"
+            } else if self.yt_open.is_some() && !self.yt_all.is_empty() {
+                "No song in this list matches."
             } else if self.yt_open.is_some() {
                 "Nothing playable in this list."
             } else if self.yt_query.is_empty() {
@@ -6496,10 +6772,13 @@ impl App {
                 ("R", "record from back"),
             ],
             Focus::Library(_) if self.main_tab == 2 && self.yt_side && self.yt_profile.is_empty() => {
-                &[("␣,", "settings: set a profile"), ("^l", "results"), ("/", "search YouTube")]
+                &[("␣yp", "set a profile"), ("^l", "results"), ("/", "search YouTube")]
             }
             Focus::Library(_) if self.main_tab == 2 && self.yt_side => {
-                &[("⏎", "show songs"), ("P", "next profile"), ("u", "reload lists"), ("y", "copy link"), ("^l", "results")]
+                &[("⏎", "show songs"), ("/", "filter"), ("P", "next profile"), ("u", "reload lists"), ("y", "copy link"), ("^l", "results")]
+            }
+            Focus::Library(_) if self.main_tab == 2 && self.yt_open.is_some() => {
+                &[("/", "filter"), ("␣ys", "search"), ("⏎", "play"), ("p", "add to playlist"), ("e", "queue"), ("y", "copy link")]
             }
             Focus::Library(_) if self.main_tab == 2 => {
                 &[("/", "search YouTube"), ("⏎", "play"), ("p", "add to playlist"), ("e", "queue"), ("y", "copy link"), ("^v", "play link")]
@@ -6538,6 +6817,7 @@ impl App {
             Some(d) if d.adding.is_some() => &[("Tab", "complete"), ("⏎", "add"), ("^u", "clear"), ("Esc", "cancel")],
             Some(d) if d.confirm_remove.is_some() => &[("y", "remove"), ("n", "keep")],
             Some(d) if d.confirm_clear => &[("y", "delete all"), ("n", "keep")],
+            Some(d) if d.picker.is_some() && d.quick => &[("jk", "move"), ("⏎", "choose"), ("Esc", "close")],
             Some(d) if d.picker.is_some() => &[("jk", "move"), ("⏎", "choose"), ("Esc", "back")],
             Some(d) if d.tab == settings_dialog::YOUTUBE && d.yt_row == settings_dialog::PROFILE => &[
                 ("jk", "move"),
@@ -6622,7 +6902,28 @@ impl App {
             (
                 " LEADER ",
                 t.search,
-                &[("p", "playlist…"), ("q", "queue…"), ("s", "sort albums…"), ("t", "tags…"), ("Esc", "cancel")],
+                &[
+                    ("p", "playlist…"),
+                    ("q", "queue…"),
+                    ("s", "sort albums…"),
+                    ("t", "tags…"),
+                    ("y", "YouTube…"),
+                    (",", "settings"),
+                    ("Esc", "cancel"),
+                ],
+            )
+        } else if pending == Some(" y") {
+            (
+                " YOUTUBE ",
+                t.search,
+                &[
+                    ("s", "search"),
+                    ("p", "profile"),
+                    ("n", "next profile"),
+                    ("u", "reload lists"),
+                    ("v", "play copied link"),
+                    ("Esc", "cancel"),
+                ],
             )
         } else if pending == Some(" q") {
             (" QUEUE ", t.search, &[("c", "clear"), ("Esc", "cancel")])
@@ -6700,6 +7001,12 @@ impl App {
                     ("Esc", "cancel"),
                 ],
             )
+        } else if self.yt_filtering.is_some() {
+            (
+                " FILTER ",
+                t.search,
+                &[("type", "words to match"), ("⏎", "keep filter"), ("Esc", "clear")],
+            )
         } else if self.searching {
             (
                 " SEARCH ",
@@ -6745,6 +7052,7 @@ impl App {
             Span::raw(" "),
         ];
         let keys = if self.searching
+            || self.yt_filtering.is_some()
             || self.tag_edit.is_some()
             || self.name_dialog.is_some()
             || self.confirm.is_some()
@@ -7594,6 +7902,15 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn youtube_filter_words() {
+        let words = filter_words("  Café  JAZZ ");
+        assert_eq!(words, ["cafe", "jazz"]);
+        assert!(matches_words(&words, "Late night jazz at the Café"));
+        assert!(!matches_words(&words, "Jazz classics"));
+        assert!(matches_words(&filter_words(""), "anything"));
+    }
 
     #[test]
     fn braille_bars_grow_up() {

@@ -67,6 +67,23 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   among the reloaded ones is cleared. Only the lists use the profile:
   searches and downloads stay signed out, so private videos in a list are
   left out.
+- Enter on a song of one of your lists plays the rest of the list after
+  it, like the Tracks pane (filtered: the songs shown; shuffle mixes
+  them); a search's result still plays alone. The next YouTube song
+  downloads while one plays, so it starts right away. While it shows a
+  search (typed, or its results) the results pane takes the search color
+  for everything the accent colors elsewhere: border (thick while typing,
+  as in the library), title, icons and selection. Your lists keep the
+  usual accent.
+- `/` filters in the Youtube tab, as it does in the library: in My
+  YouTube it filters your lists by name, and on a list's songs it filters
+  them by title or channel, as you type (Enter keeps the filter, Esc
+  clears it). With no list open, `/` searches YouTube as before.
+- `Space y …` holds the YouTube commands, from any tab: `s` search
+  YouTube (also from a list's songs, where `/` now filters), `p` the
+  profile picker on its own (it closes once a profile is chosen), `n` the
+  next profile used (`P`), `u` load My YouTube again, `v` play the copied
+  link (`Ctrl+v`).
 
 ### Changed
 - Playing from the library and from the playlist no longer mix. Enter on

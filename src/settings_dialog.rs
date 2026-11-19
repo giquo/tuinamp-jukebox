@@ -78,6 +78,8 @@ pub struct SettingsDialog {
     pub confirm_clear: bool,
     /// Choosing the YouTube profile.
     pub picker: Option<ProfilePicker>,
+    /// Opened by `␣ y p` for the picker alone: closes once it's done.
+    pub quick: bool,
 }
 
 /// Settings → YouTube → Profile: the browser profiles found here, then
@@ -139,6 +141,7 @@ impl SettingsDialog {
             yt_cache: None,
             confirm_clear: false,
             picker: None,
+            quick: false,
         }
     }
 

@@ -6,6 +6,7 @@
 
 use ratatui::style::Color;
 
+#[derive(Clone)]
 pub struct Theme {
     pub name: &'static str,
     /// A light background (dark text). `T` stays within light or dark
