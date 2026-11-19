@@ -37,7 +37,7 @@
 //! channel, which `App` polls every frame, like the library scan.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     fs::File,
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -236,11 +236,17 @@ impl Read for Growing {
     }
 }
 
+/// How many songs download at once. More wait their turn (queueing a
+/// long list would otherwise start a yt-dlp for every song).
+const MAX_FETCHES: usize = 3;
+
 /// Runs searches and downloads, and tracks which downloads are underway.
 pub struct Youtube {
     tx: Sender<Event>,
     rx: Receiver<Event>,
     fetching: HashMap<String, Arc<Download>>,
+    /// Songs to download once fewer than `MAX_FETCHES` are, in order.
+    waiting: VecDeque<String>,
     /// Cached songs whose titles were looked up (or are being), so each
     /// is asked about once per run, even if the lookup fails.
     named: HashSet<String>,
@@ -252,7 +258,14 @@ pub struct Youtube {
 impl Youtube {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { tx, rx, fetching: HashMap::new(), named: HashSet::new(), signed_in: Arc::default() }
+        Self {
+            tx,
+            rx,
+            fetching: HashMap::new(),
+            waiting: VecDeque::new(),
+            named: HashSet::new(),
+            signed_in: Arc::default(),
+        }
     }
 
     /// List your playlists (signed in with `profile`). They come back as
@@ -325,10 +338,19 @@ impl Youtube {
     }
 
     /// Start downloading `id`, unless it's on disk or already on its way.
+    /// With `MAX_FETCHES` underway already, it waits its turn.
     pub fn fetch(&mut self, id: &str) {
-        if path_for(id).exists() || self.fetching.contains_key(id) {
+        if path_for(id).exists() || self.is_fetching(id) {
             return;
         }
+        if self.fetching.len() >= MAX_FETCHES {
+            self.waiting.push_back(id.to_string());
+        } else {
+            self.start_fetch(id);
+        }
+    }
+
+    fn start_fetch(&mut self, id: &str) {
         let download = Arc::new(Download::new(path_for(id)));
         self.fetching.insert(id.to_string(), download.clone());
         let (tx, id) = (self.tx.clone(), id.to_string());
@@ -344,8 +366,12 @@ impl Youtube {
 
     /// Read `id` as it downloads (starting the download if needed), from
     /// the start. `None` if it's on disk already: play the file.
+    /// It's wanted now, so it doesn't wait its turn.
     pub fn stream(&mut self, id: &str) -> Option<Growing> {
-        self.fetch(id);
+        if !self.fetching.contains_key(id) && !path_for(id).exists() {
+            self.waiting.retain(|w| w != id);
+            self.start_fetch(id);
+        }
         let download = self.fetching.get(id)?.clone();
         Some(Growing::new(download))
     }
@@ -355,13 +381,14 @@ impl Youtube {
         !self.fetching.is_empty()
     }
 
+    /// Downloading, or waiting to.
     pub fn is_fetching(&self, id: &str) -> bool {
-        self.fetching.contains_key(id)
+        self.fetching.contains_key(id) || self.waiting.iter().any(|w| w == id)
     }
 
-    /// The songs downloading now.
+    /// The songs downloading now, or waiting to.
     pub fn fetching_ids(&self) -> impl Iterator<Item = String> + '_ {
-        self.fetching.keys().cloned()
+        self.fetching.keys().chain(&self.waiting).cloned()
     }
 
     /// What has come in since the last call.
@@ -370,6 +397,14 @@ impl Youtube {
         for e in &events {
             if let Event::Fetched { id, .. } = e {
                 self.fetching.remove(id);
+            }
+        }
+        // Their turn: as many as there's room for.
+        while self.fetching.len() < MAX_FETCHES
+            && let Some(id) = self.waiting.pop_front()
+        {
+            if !path_for(&id).exists() {
+                self.start_fetch(&id);
             }
         }
         events

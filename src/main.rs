@@ -340,7 +340,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("a", "artist / album artist"),
             ("u", "rescan library"),
             ("T", "next theme (light or dark)"),
-            ("␣ ,  S", "settings: folders, theme, radio, fades"),
+            ("␣ ,", "settings: folders, theme, fades, radio, YouTube"),
             ("?", "this cheatsheet (/ filters it)"),
             ("q", "quit"),
         ],
@@ -1651,9 +1651,16 @@ impl App {
         // Played now, as far as cleaning up the cache goes.
         youtube::touch(&entry.path, &entry.title, &entry.artist);
         // The next one, if it's a YouTube song, downloads meanwhile, so it
-        // starts right away (and can crossfade) when this one ends.
+        // starts right away (and can crossfade) when this one ends. Only
+        // when the next one is the entry after this: not when shuffle
+        // picks it, repeat plays this one again, or queued songs (already
+        // downloading since they were queued) come first.
         let q = self.queue();
-        if let Some(next) = q.current.and_then(|c| q.entries.get(c + 1))
+        let in_order = !self.shuffling()
+            && self.repeat != Repeat::Single
+            && (self.queue_playing() || self.play_queue.is_empty());
+        if in_order
+            && let Some(next) = q.current.and_then(|c| q.entries.get(c + 1))
             && let Some(id) = youtube::id_of(&next.path)
         {
             let id = id.to_string();
@@ -3248,7 +3255,7 @@ impl App {
     fn cycle_theme(&mut self) {
         self.theme = theme::next_alike(self.theme);
         let kind = if self.t().light { "light" } else { "dark" };
-        self.status = format!("Theme: {} · {kind} themes · S for all", self.t().name);
+        self.status = format!("Theme: {} · {kind} themes · ␣ , for all", self.t().name);
     }
 
     // ───────────────────────────── input ─────────────────────────────

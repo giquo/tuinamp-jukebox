@@ -106,8 +106,18 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   second all the time. Keys respond as fast as before, and whatever moves
   (playback, spectrum bars falling, a long title sliding, the radio's
   needle) still moves smoothly.
+- Moving through the Album pane is much faster (about 5 ms a step to
+  0.03 ms, with ~7,800 tracks): it only works out the Track pane again,
+  and the panes sort by the names the library already keeps normalized
+  instead of normalizing every name again on each step. Searching gains
+  too.
+- At most 3 YouTube songs download at once; the rest wait their turn.
+  Queueing a long list of YouTube songs started a yt-dlp for each of
+  them. The song about to play never waits.
 
 ### Fixed
+- The cheatsheet and the `T` message still pointed to `S` for Settings,
+  which is `␣ ,` now.
 - Termux: the media notification has its buttons again (previous,
   play/pause, next), in the notification shade and on the lock screen.
   It showed only the title, as Termux:API leaves the buttons out unless

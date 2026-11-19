@@ -125,7 +125,7 @@ fn run(db_path: &Path, roots: &[PathBuf], have: usize, tx: &Sender<ScanEvent>) -
             .map(|f| {
                 let result = read_track(f, now);
                 let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if n % 50 == 0 || n == total {
+                if n.is_multiple_of(50) || n == total {
                     let _ = tx.send(ScanEvent::Progress { done: n, total });
                 }
                 result

@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Library, normalize, query};
+use super::{Library, query};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ArtistMode {
@@ -102,8 +102,12 @@ impl Browser {
         for p in pane + 1..3 {
             self.sel[p] = 0;
         }
-        if pane < 2 {
-            self.rebuild(lib);
+        // A new artist changes the albums and tracks; a new album, only
+        // the tracks.
+        match pane {
+            0 => self.rebuild(lib),
+            1 => self.rebuild_tracks(lib),
+            _ => {}
         }
     }
 
@@ -153,22 +157,18 @@ impl Browser {
         let track = self.sel[2];
         self.sel = [0; 3];
         self.rebuild(lib);
-        if let Some(name) = artist {
-            if let Some(i) = self.artists.iter().position(|a| *a == name) {
-                self.sel[0] = i + 1;
-                self.rebuild(lib);
-            }
+        if let Some(name) = artist
+            && let Some(i) = self.artists.iter().position(|a| *a == name)
+        {
+            self.sel[0] = i + 1;
+            self.rebuild(lib);
         }
-        if let Some((aa, name)) = album {
-            if let Some(i) = self
-                .albums
-                .iter()
-                .position(|a| a.album_artist == aa && a.name == name)
-            {
-                self.sel[1] = i + 1;
-                self.rebuild(lib);
-                self.sel[2] = track.min(self.tracks.len().saturating_sub(1));
-            }
+        if let Some((aa, name)) = album
+            && let Some(i) = self.albums.iter().position(|a| a.album_artist == aa && a.name == name)
+        {
+            self.sel[1] = i + 1;
+            self.rebuild(lib);
+            self.sel[2] = track.min(self.tracks.len().saturating_sub(1));
         }
     }
 
@@ -231,12 +231,18 @@ impl Browser {
             ArtistMode::AlbumArtist => &lib.items[i].album_artist,
             ArtistMode::Artist => &lib.items[i].artist,
         };
-        let mut artists: Vec<(String, &String)> = Vec::new();
+        // Sorted by the keys the library already holds, normalized once,
+        // not on every rebuild.
+        let key_of = |i: usize| match self.mode {
+            ArtistMode::AlbumArtist => &lib.items[i].album_artist_key,
+            ArtistMode::Artist => &lib.items[i].artist_key,
+        };
+        let mut artists: Vec<(&String, &String)> = Vec::new();
         let mut seen = HashSet::new();
         for &i in &matching {
             let a = artist_of(i);
             if seen.insert(a) {
-                artists.push((normalize(a), a));
+                artists.push((key_of(i), a));
             }
         }
         artists.sort();
@@ -252,36 +258,39 @@ impl Browser {
                 .collect(),
             None => matching,
         };
-        let mut albums: Vec<AlbumEntry> = Vec::new();
+        // Each album with its sort keys (album, album artist), taken from
+        // its first track.
+        let mut albums: Vec<(AlbumEntry, &str, &str)> = Vec::new();
         let mut index: HashMap<(&str, &str), usize> = HashMap::new();
         for &i in &by_artist {
             let it = &lib.items[i];
             let key = (it.album_artist.as_str(), it.album.as_str());
             match index.get(&key) {
                 Some(&n) => {
-                    albums[n].tracks += 1;
-                    albums[n].year = albums[n].year.or(it.track.year);
+                    let a = &mut albums[n].0;
+                    a.tracks += 1;
+                    a.year = a.year.or(it.track.year);
                 }
                 None => {
                     index.insert(key, albums.len());
-                    albums.push(AlbumEntry {
+                    let entry = AlbumEntry {
                         name: it.album.clone(),
                         album_artist: it.album_artist.clone(),
                         year: it.track.year,
                         tracks: 1,
-                    });
+                    };
+                    albums.push((entry, &it.album_key, &it.album_artist_key));
                 }
             }
         }
         match self.album_sort {
-            AlbumSort::Title => albums
-                .sort_by_cached_key(|a| (normalize(&a.name), normalize(&a.album_artist))),
-            AlbumSort::Year => albums.sort_by_cached_key(|a| {
-                // Albums with no year go last.
-                (a.year.is_none(), a.year, normalize(&a.name), normalize(&a.album_artist))
+            AlbumSort::Title => albums.sort_by(|a, b| (a.1, a.2).cmp(&(b.1, b.2))),
+            // Albums with no year go last.
+            AlbumSort::Year => albums.sort_by(|a, b| {
+                (a.0.year.is_none(), a.0.year, a.1, a.2).cmp(&(b.0.year.is_none(), b.0.year, b.1, b.2))
             }),
         }
-        self.albums = albums;
+        self.albums = albums.into_iter().map(|(a, _, _)| a).collect();
         self.sel[1] = self.sel[1].min(self.albums.len());
 
         // 4. Track pane: tracks of the selected album, already in play order
@@ -296,5 +305,104 @@ impl Browser {
             None => by_artist,
         };
         self.sel[2] = self.sel[2].min(self.tracks.len().saturating_sub(1));
+    }
+
+    /// Just the Track pane, for a new album: the artist and album panes
+    /// stay as they are. The same tracks `rebuild` would pick.
+    fn rebuild_tracks(&mut self, lib: &Library) {
+        let terms = query::parse(&self.query);
+        let artist = self.selected_artist();
+        let album = self.selected_album();
+        let tracks = (0..lib.items.len())
+            .filter(|&i| {
+                let it = &lib.items[i];
+                let artist_ok = artist.is_none_or(|a| match self.mode {
+                    ArtistMode::AlbumArtist => it.album_artist == a,
+                    ArtistMode::Artist => it.artist == a,
+                });
+                artist_ok
+                    && album.is_none_or(|al| it.album_artist == al.album_artist && it.album == al.name)
+                    && terms.iter().all(|t| t.matches(it))
+            })
+            .collect();
+        self.tracks = tracks;
+        self.sel[2] = self.sel[2].min(self.tracks.len().saturating_sub(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::{model::Track, normalize};
+
+    fn library() -> Library {
+        let tracks = (0..300u32)
+            .map(|i| Track {
+                path: format!("/m/{i}.flac").into(),
+                mtime: 0,
+                size: 0,
+                title: Some(format!("Canción {i}")),
+                artist: Some(["Björk", "bjork", "Ólafur", "Abba", "zz"][i as usize % 5].into()),
+                album_artist: Some(["Sigur Rós", "sigur ros", "Air", "Émilie"][i as usize % 4].into()),
+                album: Some(format!("Álbum {}", i % 13)),
+                genre: None,
+                year: (i % 7 != 0).then_some(1990 + (i % 9) as u16),
+                disc: None,
+                track_no: Some(i),
+                compilation: false,
+                duration_ms: 0,
+                bitrate: None,
+                sample_rate: None,
+                date_added: 0,
+                play_count: 0,
+                last_played: None,
+            })
+            .collect();
+        Library::new(tracks)
+    }
+
+    /// Picking an album only rebuilds the Track pane: the same tracks a
+    /// full rebuild picks, in every mode and with a search.
+    #[test]
+    fn album_move_matches_full_rebuild() {
+        let lib = library();
+        for mode in [ArtistMode::AlbumArtist, ArtistMode::Artist] {
+            for query in ["", "1", "al:4"] {
+                let mut b = Browser::new();
+                b.mode = mode;
+                b.set_query(&lib, query.into());
+                for artist in 0..b.pane_len(0) {
+                    b.select(&lib, 0, artist);
+                    for album in 0..b.pane_len(1) {
+                        b.select(&lib, 1, album);
+                        let quick = b.tracks.clone();
+                        b.rebuild(&lib);
+                        assert_eq!(quick, b.tracks);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The panes sort ignoring case and accents, as by `normalize`.
+    #[test]
+    fn sorted_by_normalized_names() {
+        let lib = library();
+        for sort in [AlbumSort::Title, AlbumSort::Year] {
+            let mut b = Browser::new();
+            b.album_sort = sort;
+            b.rebuild(&lib);
+            let keys: Vec<String> = b.artists.iter().map(|a| normalize(a)).collect();
+            assert!(keys.is_sorted(), "{:?}", b.artists);
+            let albums: Vec<_> = b
+                .albums
+                .iter()
+                .map(|a| {
+                    let year = if sort == AlbumSort::Year { (a.year.is_none(), a.year) } else { (false, None) };
+                    (year, normalize(&a.name), normalize(&a.album_artist))
+                })
+                .collect();
+            assert!(albums.is_sorted());
+        }
     }
 }
