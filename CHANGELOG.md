@@ -10,6 +10,32 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-19
+
+### Added
+- Playback speed: `[` / `]` step through 0.25×, 0.5×, 0.75×, 1×, 1.25×,
+  1.5×, 1.75× and 2×, keeping the pitch (time-stretching); `Backspace`
+  goes back to 1×. The head unit shows the speed in the accent color when
+  it isn't 1×. Not on live radio.
+- A-B repeat: `b` sets A, then B, then turns it off; `B` opens a dialog
+  to type both times (`1:23`, `1:23.5` or `83`). A and B are marked over
+  the seek bar, and loading another track clears them. Crossfade waits
+  while a part loops.
+- More visualizer looks, cycled with `␣ v` or by clicking the visualizer,
+  and kept in settings.conf (`visualizer`): bars with peak caps, mirrored
+  bars, a line, an oscilloscope, a VU meter (RMS and peak, in dB), LED
+  bars and continuous dot bars (both in braille), and luminance bars. All
+  of them take the theme's colors.
+- `g c` on a YouTube song goes to it in the Youtube tab's results.
+- Settings → YouTube: the cache is a table (song, size, played), sorted
+  with `s` (title → size → played) and `S` (reverse); `h` / `l` scroll a
+  long name. The Settings dialog takes three quarters of the screen.
+- `shortcuts.md`: every key, by area.
+
+### Fixed
+- Settings → YouTube: titles with wide characters (CJK) pushed the size
+  and played columns out of line.
+
 ## [0.4.0] - 2026-11-19
 
 ### Added
@@ -311,20 +337,21 @@ and internet radio, usable on desktop Linux and on Android (Termux).
 ## Road to 1.0.0
 
 Planned milestones, ordered by what builds on what. Each one is a minor
-release; fixes in between bump the patch number (0.4.1, 0.4.2, ...).
+release; fixes in between bump the patch number (0.5.1, 0.5.2, ...).
 
 Saved playlists, restoring the session (0.2.0) and the play queue with
 shuffle (0.2.0, 0.3.0) were milestones of their own and are done. YouTube,
 fades and crossfade, and the memory and CPU work came first and made
-0.4.0, so the milestones after it each moved one number later (the tag
-editor from 0.4.0 to 0.5.0, and so on).
+0.4.0; speed, A-B repeat and the visualizer looks made 0.5.0. So the tag
+editor and config each moved one number later again, and the equalizer
+stays as a milestone of its own.
 
-### 0.5.0 - Tag editor
+### 0.6.0 - Tag editor
 - The single-track form and bulk editing are in (in 0.2.0). Still to
   come: fill tags from the file name (`%track% - %title%`) and the other way
   round.
 
-### 0.6.0 - Config
+### 0.7.0 - Config
 - A TOML config file (music folders, theme, glyph mode) that replaces
   `settings.conf`, migrating existing settings.
 - Remappable keys, done once the key map has settled.
@@ -340,19 +367,15 @@ editor from 0.4.0 to 0.5.0, and so on).
   in Settings, saved in the config file. Every UI string goes through one
   lookup, so adding a language later is one more file.
 
-### 0.7.0 - Speed, A-B repeat and equalizer
-- Playback speed in steps: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×,
-  keeping the pitch (time-stretching). The head unit already shows the
-  speed (always 1× for now).
-- A-B repeat: loop a part of the track, with a start and an end time typed
-  in two fields.
-- Equalizer: 10 bands, with presets.
+### 0.8.0 - Equalizer
+- 10 bands, with presets. Speed and A-B repeat, once part of this
+  milestone, are in (in 0.5.0).
 
-### 0.8.0 - More radio formats
+### 0.9.0 - More radio formats
 - HLS (`.m3u8`) streams, HE-AAC and Opus. Likely needs decoders outside
   Symphonia, so it may slip without holding up the rest.
 
-### 0.9.0 - Release candidate
+### 0.10.0 - Release candidate
 - Polish, documentation and fixes from everyday use, then 1.0.0.
 - A TUInamp mascot: a sheep drawn in block characters (art by giquo).
 
@@ -378,7 +401,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.1.0...v0.2.0

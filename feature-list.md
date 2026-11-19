@@ -21,7 +21,7 @@ Displays the track currently playing.
 #### Head unit
 - Show the current time of the playing track. Clicking it (or a key) cycles between **elapsed time** and **remaining time** (shown negative, e.g. `-02:47`).
 - Show the quality: bitrate in kbps (plus sample rate, e.g. `320 kbps · 44.1 kHz`; mark VBR).
-- Show a bar visualization (spectrum analyzer via FFT), plus other views if feasible (oscilloscope, VU meter).
+- Show a bar visualization (spectrum analyzer via FFT), plus other views: peak caps, mirror, line, oscilloscope, VU meter, LED, dots, luminance. (done, `␣ v` cycles them)
 - Show the track name (scroll/marquee if too long, Winamp style).
 
 #### Control Buttons
@@ -36,16 +36,16 @@ Displays the track currently playing.
 - **Volume bar**, with a clickable speaker button to mute/unmute.
 - **Shuffle** button.
 - **Repeat** button, cycles through: `repeat playlist` → `repeat single track` → `off`.
-- **Playback speed**: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×, shown next to the seek bar. (planned, 0.7.0)
+- **Playback speed**: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×, shown next to the seek bar. (done, 0.5.0: `[` / `]`, `Backspace` for 1×)
   - Keeps the pitch (time-stretching), so voices don't sound higher or lower.
 - **A-B repeat**: loop part of a track between a start time and an end time, typed in two
-  fields (`mm:ss`). (planned, 0.7.0)
+  fields (`mm:ss`). (done, 0.5.0: `b` marks A and B, `B` types them)
 
 #### Playback engine (later)
 - Gapless playback.
 - ReplayGain (track/album).
 - Crossfade (done: Settings → Playback, 0-5 s).
-- **Equalizer** (10-band, Winamp style) with presets.
+- **Equalizer** (10-band, Winamp style) with presets. (planned, 0.8.0)
 
 ---
 
@@ -140,7 +140,7 @@ and fix them here.
   Fields with the same value on every selected track show that value; fields that differ
   show `<multiple values>` and are left untouched unless the user types something.
   Typical uses: fix the album artist or year of a whole album, mark an album as a compilation.
-- Bulk helpers (planned, 0.5.0): auto-number tracks in the current order; fill tags from the
+- Bulk helpers (planned, 0.6.0): auto-number tracks in the current order; fill tags from the
   file name (`%track% - %title%`) and vice versa.
 - Before saving, show a summary ("Change album artist on 14 files?") and ask to confirm.
 - Writing uses `lofty` (it writes ID3v2, Vorbis comments, MP4 atoms...). After a save, update
@@ -182,7 +182,7 @@ and fix them here.
 ### UI / UX
 - Album art display (`ratatui-image`: Kitty / Sixel / halfblocks fallback). (later)
 - Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). Persisting the choice comes with the config file.
-- **User themes** (planned, 0.6.0): create a theme in Settings → Theme (from scratch or
+- **User themes** (planned, 0.7.0): create a theme in Settings → Theme (from scratch or
   starting from a copy of any theme), and edit or delete it later. Only user themes can be
   edited; built-in ones stay as they are. Each is a file in `~/.config/tuinamp/themes/`.
   - The editor shows the theme file's path in a read-only field. In it, vim `v` selects
@@ -267,7 +267,7 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 4. Queue + saved playlists.
 5. Vim motions, config file, MPRIS.
 6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5).
-7. Visualizer, EQ, playback speed, A-B repeat. (done: visualizer)
+7. Visualizer, EQ, playback speed, A-B repeat. (done: visualizer, speed, A-B repeat)
 8. Radio. (done: streams, titles, station list, recording)
 9. YouTube Music. (done for 0.4.0: search, links, cache, My YouTube; YouTube Music's own search later)
 10. Distribution: deb, rpm, Linux binaries, Termux, Windows, macOS (for 1.0.0).
