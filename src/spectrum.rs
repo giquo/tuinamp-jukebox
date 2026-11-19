@@ -26,8 +26,8 @@ pub const FFT_SIZE: usize = 2048;
 
 /// Frequency range shown. Below 40 Hz is mostly rumble; above 16 kHz is
 /// mostly empty (and missing entirely from many MP3s).
-const F_MIN: f32 = 40.0;
-const F_MAX: f32 = 16_000.0;
+pub const F_MIN: f32 = 40.0;
+pub const F_MAX: f32 = 16_000.0;
 
 /// Loudness range mapped to empty..full bars.
 const DB_FLOOR: f32 = -70.0;

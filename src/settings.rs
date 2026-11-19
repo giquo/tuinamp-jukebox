@@ -212,7 +212,7 @@ impl Settings {
              shuffle = {}\n\
              repeat = {repeat}\n\
              show_remaining = {}\n\
-             # The visualizer: bars, mirror, line, scope or meter.\n\
+             # The visualizer: bars, mirror, line, scope, meter, led, dots or lumi.\n\
              visualizer = {}\n\
              # Seconds (0-5, in steps of 0.1): fade out on pause and stop,\n\
              # and crossfade between tracks (0 = off).\n\

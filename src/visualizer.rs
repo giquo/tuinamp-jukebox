@@ -7,6 +7,13 @@
 //! - **Line**: the spectrum as a line, in braille dots.
 //! - **Scope**: the sound wave itself, like an oscilloscope.
 //! - **Meter**: how loud it is (RMS), with the latest peak held.
+//! - **LED**: bars of lit segments in braille dots, two to a row, in
+//!   green, yellow and red zones like a hardware analyzer's, the unlit
+//!   ones faint behind.
+//! - **Dots**: the same, without the gaps: solid braille bars, a dot row
+//!   at a time.
+//! - **Lumi**: every bar full height, only as bright as it's loud, over
+//!   the theme's colors; frequencies along the bottom if there's room.
 //!
 //! The spectrum looks are colored by height, from the theme's `playing`
 //! color through `volume` to `search` (green, yellow, orange in most
@@ -24,7 +31,10 @@ use ratatui::{
     style::{Color, Modifier},
 };
 
-use crate::theme::Theme;
+use crate::{
+    spectrum::{F_MAX, F_MIN},
+    theme::Theme,
+};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
@@ -33,10 +43,14 @@ pub enum Mode {
     Line,
     Scope,
     Meter,
+    Led,
+    Dots,
+    Lumi,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 5] = [Mode::Bars, Mode::Mirror, Mode::Line, Mode::Scope, Mode::Meter];
+    pub const ALL: [Mode; 8] =
+        [Mode::Bars, Mode::Mirror, Mode::Line, Mode::Scope, Mode::Meter, Mode::Led, Mode::Dots, Mode::Lumi];
 
     pub fn next(self) -> Self {
         let at = Self::ALL.iter().position(|&m| m == self).unwrap_or(0);
@@ -51,6 +65,9 @@ impl Mode {
             Mode::Line => "line",
             Mode::Scope => "scope",
             Mode::Meter => "meter",
+            Mode::Led => "led",
+            Mode::Dots => "dots",
+            Mode::Lumi => "lumi",
         }
     }
 
@@ -66,14 +83,19 @@ impl Mode {
             Mode::Line => "spectrum line",
             Mode::Scope => "oscilloscope",
             Mode::Meter => "loudness meter",
+            Mode::Led => "LED bars",
+            Mode::Dots => "dot bars",
+            Mode::Lumi => "luminance bars",
         }
     }
 
     /// How many spectrum bars it wants for `width` columns: the line has
-    /// two dots per column.
+    /// two dots per column, Lumi two bars, and an LED bar takes two
+    /// columns (three dots and a gap).
     pub fn bars_for(self, width: u16) -> usize {
         match self {
-            Mode::Line => width as usize * 2,
+            Mode::Line | Mode::Lumi => width as usize * 2,
+            Mode::Led | Mode::Dots => width as usize / 2,
             _ => width as usize,
         }
     }
@@ -140,6 +162,11 @@ impl Visualizer {
             Mode::Line => draw_line(t, buf, area, bars),
             Mode::Scope => draw_scope(t, buf, area, samples),
             Mode::Meter => self.draw_meter(t, buf, area),
+            // Segments on dot rows 2 and 4 (the others are the gaps), or
+            // on all four.
+            Mode::Led => self.draw_dot_bars(t, buf, area, bars, &[1, 3]),
+            Mode::Dots => self.draw_dot_bars(t, buf, area, bars, &[0, 1, 2, 3]),
+            Mode::Lumi => draw_lumi(t, buf, area, bars),
         }
         moving
     }
@@ -243,6 +270,46 @@ impl Visualizer {
         }
     }
 
+    /// Bars of segments in braille, lit from the bottom: one on each of
+    /// `dot_rows` (the braille dot rows, 0 the top), so `[1, 3]` makes LED
+    /// segments with gaps and `[0, 1, 2, 3]` solid bars. Three dots wide
+    /// and a dot apart, so a bar takes two columns. A row of text has one
+    /// color, so where a bar's top shares a row with unlit segments, those
+    /// aren't drawn.
+    fn draw_dot_bars(&self, t: &Theme, buf: &mut Buffer, area: Rect, bars: &[f32], dot_rows: &[usize]) {
+        let rows = area.height as usize;
+        let per = dot_rows.len();
+        let segments = rows * per;
+        let n = bars.len().min(area.width as usize / 2);
+        let left = area.x + (area.width - (n * 2) as u16) / 2;
+        for (i, (&v, &peak)) in bars.iter().zip(&self.peaks).enumerate().take(n) {
+            let lit = (v.clamp(0.0, 1.0) * segments as f32).round() as usize;
+            let top = (peak.clamp(0.0, 1.0) * segments as f32).round() as usize;
+            let on = |k: usize| k < lit || (k + 1 == top && top > lit);
+            for row in 0..rows {
+                // This row's segments, counted from the bottom, with their
+                // dot rows; the top one first.
+                let bottom = (rows - 1 - row) * per;
+                let here: Vec<(usize, usize)> = dot_rows.iter().enumerate().map(|(j, &d)| (bottom + per - 1 - j, d)).collect();
+                let lit_here: Vec<_> = here.iter().copied().filter(|&(k, _)| on(k)).collect();
+                let (shown, color) = match lit_here.first() {
+                    // The row's color is its top lit segment's zone.
+                    Some(&(k, _)) => (lit_here, led_zone(t, (k as f32 + 0.5) / segments as f32)),
+                    None => (here, t.border),
+                };
+                let (full, half) = shown.iter().fold((0u8, 0u8), |(f, h), &(_, d)| {
+                    let (l, r) = DOTS[d];
+                    (f | l | r, h | l)
+                });
+                let (x, y) = (left + (i * 2) as u16, area.y + row as u16);
+                // Three dots wide: both halves of the first column, the
+                // left half of the second; its right half is the gap.
+                put(buf, x, y, braille(full), color);
+                put(buf, x + 1, y, braille(half), color);
+            }
+        }
+    }
+
     /// A horizontal bar of the loudness, two rows thick, with the peak
     /// mark, the numbers above and a dB scale below.
     fn draw_meter(&self, t: &Theme, buf: &mut Buffer, area: Rect) {
@@ -285,6 +352,84 @@ impl Visualizer {
                 }
             }
         }
+    }
+}
+
+/// An LED's color by its height (0 bottom .. 1 top): the theme's green-ish
+/// `playing`, then `volume`, then `search` at the top, in zones.
+fn led_zone(t: &Theme, f: f32) -> Color {
+    if f < 0.6 {
+        t.playing
+    } else if f < 0.85 {
+        t.volume
+    } else {
+        t.search
+    }
+}
+
+/// Luminance bars: two per column (`▌`, its left half in the text color,
+/// the right in the background's), each full height in the theme's
+/// gradient, faded toward the background the quieter it is. Below, the
+/// frequencies, if there are rows enough. The Terminal theme's colors
+/// can't be faded: there it's one bar per column, in shades (`░▒▓█`).
+fn draw_lumi(t: &Theme, buf: &mut Buffer, area: Rect, bars: &[f32]) {
+    let labels = area.height >= 4;
+    let rows = area.height - u16::from(labels);
+    // Quiet bars stay faintly there; the curve keeps the middle dimmer.
+    let bright = |v: f32| 0.08 + 0.92 * v.clamp(0.0, 1.0).powf(1.4);
+    let bar = |i: usize| bars.get(i).copied().unwrap_or(0.0);
+    for c in 0..area.width {
+        let (a, b) = (bar(c as usize * 2), bar(c as usize * 2 + 1));
+        for r in 0..rows {
+            let base = gradient(t, 1.0 - (r as f32 + 0.5) / rows as f32);
+            let (x, y) = (area.x + c, area.y + r);
+            match (fade(t.bg, base, bright(a)), fade(t.bg, base, bright(b))) {
+                (Some(left), Some(right)) => {
+                    put(buf, x, y, '▌', left);
+                    buf[(x, y)].set_bg(right);
+                }
+                _ => {
+                    let shade = [' ', '░', '▒', '▓', '█'][((a.max(b) * 4.0).round() as usize).min(4)];
+                    put(buf, x, y, shade, base);
+                }
+            }
+        }
+    }
+    if labels {
+        let y = area.bottom() - 1;
+        let w = area.width as usize;
+        let octaves = (F_MAX / F_MIN).log2();
+        let mut free = 0;
+        for (hz, label) in [
+            (63.0, "63"),
+            (125.0, "125"),
+            (250.0, "250"),
+            (500.0, "500"),
+            (1000.0, "1k"),
+            (2000.0, "2k"),
+            (4000.0, "4k"),
+            (8000.0, "8k"),
+            (16000.0, "16k"),
+        ] {
+            let at = ((hz / F_MIN).log2() / octaves * w as f32) as usize;
+            let x = at.saturating_sub(label.len() / 2).min(w.saturating_sub(label.len()));
+            if x >= free {
+                write(buf, area.x + x as u16, y, label, (w - x) as u16, t.dim);
+                free = x + label.len() + 1;
+            }
+        }
+    }
+}
+
+/// `color` faded toward the background `bg`: all of it at `k` 1, none at
+/// 0. None if either isn't RGB (the Terminal theme).
+fn fade(bg: Color, color: Color, k: f32) -> Option<Color> {
+    match (bg, color) {
+        (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => {
+            let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * k).round() as u8;
+            Some(Color::Rgb(m(r1, r2), m(g1, g2), m(b1, b2)))
+        }
+        _ => None,
     }
 }
 
@@ -379,10 +524,8 @@ impl Braille {
         if x >= self.width() || y >= self.height() {
             return;
         }
-        // Braille's dot numbering: 1-3 and 7 down the left, 4-6 and 8
-        // down the right.
-        const BITS: [[u8; 4]; 2] = [[0x01, 0x02, 0x04, 0x40], [0x08, 0x10, 0x20, 0x80]];
-        self.cells[(y / 4) * self.area.width as usize + x / 2] |= BITS[x % 2][y % 4];
+        let (l, r) = DOTS[y % 4];
+        self.cells[(y / 4) * self.area.width as usize + x / 2] |= if x.is_multiple_of(2) { l } else { r };
     }
 
     /// Dots from `a` to `b` (either way round) in column `x`.
@@ -399,10 +542,17 @@ impl Braille {
                 continue;
             }
             let (col, row) = ((i % self.area.width as usize) as u16, (i / self.area.width as usize) as u16);
-            let c = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
-            put(buf, self.area.x + col, self.area.y + row, c, color(col, row));
+            put(buf, self.area.x + col, self.area.y + row, braille(bits), color(col, row));
         }
     }
+}
+
+/// Braille's dots on each dot row (0 the top), left and right: dots 1-3
+/// and 7 down the left, 4-6 and 8 down the right.
+const DOTS: [(u8, u8); 4] = [(0x01, 0x08), (0x02, 0x10), (0x04, 0x20), (0x40, 0x80)];
+
+fn braille(bits: u8) -> char {
+    char::from_u32(0x2800 + bits as u32).unwrap_or(' ')
 }
 
 /// How many eighths of `rows` cells `v` (0..1) fills.
@@ -451,7 +601,10 @@ mod tests {
         for m in Mode::ALL {
             assert_eq!(Mode::parse(m.name()), Some(m));
         }
-        assert_eq!(Mode::Meter.next(), Mode::Bars);
+        assert_eq!(Mode::Lumi.next(), Mode::Bars);
+        // Two columns a bar.
+        assert_eq!(Mode::Led.bars_for(29), 14);
+        assert_eq!(Mode::Led.bars_for(30), 15);
     }
 
     #[test]
