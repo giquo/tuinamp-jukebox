@@ -47,6 +47,8 @@ pub struct Settings {
     /// The profiles used before, most recent first (`P` in My YouTube
     /// switches between these and `yt_profile`).
     pub yt_recent: Vec<String>,
+    /// The visualizer's look (`␣ v` goes to the next).
+    pub visualizer: crate::visualizer::Mode,
 }
 
 /// How many earlier YouTube profiles are kept.
@@ -87,6 +89,7 @@ impl Default for Settings {
             yt_clean_days: 0,
             yt_profile: String::new(),
             yt_recent: Vec::new(),
+            visualizer: crate::visualizer::Mode::Bars,
         }
     }
 }
@@ -156,6 +159,7 @@ impl Settings {
                 "crossfade" => s.crossfade = parse_tenths(value).unwrap_or(s.crossfade),
                 "youtube_clean_days" => s.yt_clean_days = value.parse().unwrap_or(s.yt_clean_days),
                 "youtube_profile" => s.yt_profile = value.to_string(),
+                "visualizer" => s.visualizer = crate::visualizer::Mode::parse(value).unwrap_or(s.visualizer),
                 "youtube_recent_profile" if !value.is_empty() => {
                     if !s.yt_recent.iter().any(|p| p == value) && s.yt_recent.len() < RECENT_PROFILES {
                         s.yt_recent.push(value.to_string());
@@ -208,6 +212,8 @@ impl Settings {
              shuffle = {}\n\
              repeat = {repeat}\n\
              show_remaining = {}\n\
+             # The visualizer: bars, mirror, line, scope or meter.\n\
+             visualizer = {}\n\
              # Seconds (0-5, in steps of 0.1): fade out on pause and stop,\n\
              # and crossfade between tracks (0 = off).\n\
              fade_out = {}\n\
@@ -230,6 +236,7 @@ impl Settings {
             self.volume,
             self.shuffle,
             self.show_remaining,
+            self.visualizer.name(),
             tenths(self.fade_out),
             tenths(self.crossfade),
             self.record_back_minutes,
@@ -275,6 +282,7 @@ mod tests {
             yt_clean_days: 90,
             yt_profile: "chrome:Profile 1".into(),
             yt_recent: vec!["firefox:/home/me/.mozilla/firefox/x.default".into(), "/home/me/cookies.txt".into()],
+            visualizer: crate::visualizer::Mode::Scope,
         };
         assert!(Settings::parse(&s.to_text()) == s);
     }

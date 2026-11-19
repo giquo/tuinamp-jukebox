@@ -24,6 +24,7 @@ mod shuffle;
 mod spectrum;
 mod tag_edit;
 mod theme;
+mod visualizer;
 mod waveform;
 mod youtube;
 
@@ -58,7 +59,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{
         Block, BorderType, Cell, Clear, LineGauge, List, ListItem, ListState, Paragraph, Row,
-        Sparkline, Table, TableState, Wrap,
+        Table, TableState, Wrap,
     },
 };
 use spectrum::Analyzer;
@@ -221,6 +222,8 @@ enum Hit {
     TagRow(usize),
     /// The buttons on the Playlist and Manage tabs' bottom row.
     Button(PlButton),
+    /// The visualizer: its next look.
+    Visualizer,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -340,6 +343,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("a", "artist / album artist"),
             ("u", "rescan library"),
             ("T", "next theme (light or dark)"),
+            ("␣ v", "next visualizer: bars, mirror, line, scope, meter"),
             ("␣ ,", "settings: folders, theme, fades, radio, YouTube"),
             ("?", "this cheatsheet (/ filters it)"),
             ("q", "quit"),
@@ -861,6 +865,8 @@ struct App {
     /// The visualizer's bars of the last frame, 0-100. The radio's grille
     /// lights up with them.
     viz_bars: Vec<u64>,
+    /// The visualizer's look, and what it remembers between frames.
+    vis: visualizer::Visualizer,
 
     // ── radio ──
     stations: radio::Stations,
@@ -1035,6 +1041,7 @@ impl App {
             needle: 0.0,
             animating: false,
             viz_bars: Vec::new(),
+            vis: visualizer::Visualizer::new(settings.visualizer),
             waveform: None,
             wave_job: None,
             wave_failed: None,
@@ -1143,6 +1150,7 @@ impl App {
             yt_clean_days: self.yt_clean_days,
             yt_profile: self.yt_profile.clone(),
             yt_recent: self.yt_recent.clone(),
+            visualizer: self.vis.mode,
         }
     }
 
@@ -3377,6 +3385,7 @@ impl App {
             " yv" => self.play_clipboard(),
             " qc" => self.clear_queue(),
             " ," => self.open_settings(),
+            " v" => self.next_visualizer(),
             " ti" => self.open_tags(),
             " tb" => self.bulk_tags(),
             "dd" if self.focus == Focus::Playlist && self.playlist_tab == 2 => {
@@ -4923,6 +4932,7 @@ impl App {
                 self.focus = Focus::Playlist;
                 self.press(b);
             }
+            Hit::Visualizer => self.next_visualizer(),
             Hit::Prev => self.step(false),
             Hit::PlayPause => self.toggle_play(),
             Hit::Stop => self.stop(),
@@ -5485,8 +5495,10 @@ impl App {
         .areas(head);
 
         // Before `entry` below borrows `self`, since this needs `&mut self`.
-        let bars = self.spectrum_bars(viz.width as usize);
-        self.viz_bars.clone_from(&bars);
+        let bars = self.spectrum_bars(self.vis.mode.bars_for(viz.width));
+        self.viz_bars = bars.iter().map(|&v| (v * 100.0) as u64).collect();
+        self.animating |= self.vis.draw(t, frame.buffer_mut(), viz, &bars, &self.samples);
+        self.hits.push((viz, Hit::Visualizer));
         // On the radio, the player shows the station instead of a track.
         let radio = self.radio_resume.is_some();
         let entry = if radio { None } else { self.queue().current_entry() };
@@ -5498,13 +5510,6 @@ impl App {
             None => draw_placeholder(t, frame, cover, entry.map_or(ICON_MUSIC, |e| track_icon(&e.path))),
         }
 
-        frame.render_widget(
-            Sparkline::default()
-                .data(bars)
-                .max(100)
-                .style(Style::new().fg(t.volume)),
-            viz,
-        );
 
         let (bitrate, rate) = if radio {
             let info = self.live.as_ref().map(|l| l.stream.info()).unwrap_or_default();
@@ -6950,6 +6955,7 @@ impl App {
                     ("s", "sort albums…"),
                     ("t", "tags…"),
                     ("y", "YouTube…"),
+                    ("v", "visualizer"),
                     (",", "settings"),
                     ("Esc", "cancel"),
                 ],
@@ -7130,8 +7136,9 @@ impl App {
         frame.render_widget(right, right_area);
     }
 
-    /// Real spectrum: `n` bars from 0 to 100, for the `Sparkline`.
-    fn spectrum_bars(&mut self, n: usize) -> Vec<u64> {
+    /// Real spectrum: `n` bars from 0 to 1. Leaves the newest samples in
+    /// `samples` (none when nothing plays), for the scope and meter.
+    fn spectrum_bars(&mut self, n: usize) -> Vec<f32> {
         // Paused or stopped: no samples, so the analyzer lets the bars fall.
         let rate = match &self.audio {
             Some(a) if self.playing => a.recent_samples(&mut self.samples),
@@ -7143,7 +7150,13 @@ impl App {
         let bars = self.analyzer.update(&self.samples, rate, n);
         // Still falling after a pause.
         self.animating |= bars.iter().any(|&v| v > 0.0);
-        bars.iter().map(|&v| (v * 100.0) as u64).collect()
+        bars.to_vec()
+    }
+
+    /// `␣ v` or a click on the visualizer: its next look.
+    fn next_visualizer(&mut self) {
+        self.vis.mode = self.vis.mode.next();
+        self.status = format!("Visualizer: {} (␣ v for the next)", self.vis.mode.label());
     }
 }
 
