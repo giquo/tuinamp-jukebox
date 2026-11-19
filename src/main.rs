@@ -22,6 +22,7 @@ mod settings;
 mod settings_dialog;
 mod shuffle;
 mod spectrum;
+mod stretch;
 mod tag_edit;
 mod theme;
 mod visualizer;
@@ -329,6 +330,10 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("x", "stop"),
             ("< >", "previous / next track"),
             ("h l", "Player: seek ∓5 s · Tracks: columns"),
+            ("[ ]", "slower / faster: 0.25× to 2×, same pitch"),
+            ("Backspace", "back to 1×"),
+            ("b", "A-B repeat: set A · set B · off"),
+            ("B", "A-B repeat: type A and B (m:ss)"),
             ("t", "elapsed / remaining time"),
             ("+ -", "volume"),
             ("m", "mute"),
@@ -649,6 +654,18 @@ struct StationEdit {
     error: Option<String>,
 }
 
+/// Playback speeds `[` and `]` step through.
+const SPEEDS: [f32; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+/// `B`: the A-B repeat's start and end, typed.
+struct AbDialog {
+    a: Field,
+    b: Field,
+    /// Typing in B (else A).
+    on_b: bool,
+    error: Option<String>,
+}
+
 /// Typing a playlist's name: Save as, or Rename on the Manage tab.
 struct NameDialog {
     field: Field,
@@ -796,8 +813,14 @@ struct App {
     cover_rx: Option<Receiver<(PathBuf, Option<Cover>)>>,
     /// When the current track came up, to time the title's side scroll.
     marquee_start: Instant,
-    /// Playback speed. Always 1 for now; shown next to the seek bar.
+    /// Playback speed (one of `SPEEDS`), kept for every track; live radio
+    /// plays at 1× anyway. Shown under the sample rate.
     speed: f32,
+    /// A-B repeat: A set, and B once set; between them it loops. Cleared
+    /// when another track loads.
+    ab: Option<(f64, Option<f64>)>,
+    /// `B`: typing A and B.
+    ab_dialog: Option<AbDialog>,
     /// Arrangement used for the last frame (see `Screen`).
     screen: Screen,
     /// Terminal width at the last frame.
@@ -1106,6 +1129,8 @@ impl App {
             cover_rx: None,
             marquee_start: Instant::now(),
             speed: 1.0,
+            ab: None,
+            ab_dialog: None,
             screen: Screen::Wide,
             frame_width: 0,
             last_lib_pane: 0,
@@ -1558,6 +1583,16 @@ impl App {
         self.position = audio.position();
         let finished = audio.finished();
         self.maybe_count_play();
+        if self.playing
+            && let Some((a, Some(b))) = self.ab
+            && self.position >= b
+        {
+            match self.seek_to(a) {
+                Ok(()) => self.position = a,
+                Err(e) => self.status = format!("A-B repeat: {e}"),
+            }
+            return;
+        }
         if self.playing && finished {
             self.track_ended();
         } else if self.playing && self.crossfade_due() {
@@ -1576,7 +1611,9 @@ impl App {
     /// Time to start crossfading into the next track: crossfade is on,
     /// the track is within that much of its end, and something follows it.
     fn crossfade_due(&self) -> bool {
-        if self.crossfade == 0 || self.crossfading || self.live.is_some() {
+        // Looping A-B: it's not ending.
+        let looping = matches!(self.ab, Some((_, Some(_))));
+        if self.crossfade == 0 || self.crossfading || self.live.is_some() || looping {
             return false;
         }
         let secs = self.crossfade as f64 / 10.0;
@@ -1643,6 +1680,7 @@ impl App {
         // A track takes over from the radio.
         self.end_radio();
         self.position = 0.0;
+        self.ab = None;
         self.counted = false;
         self.crossfading = false;
         self.loaded = None;
@@ -2030,6 +2068,131 @@ impl App {
         }
     }
 
+    /// `[` / `]`: the next slower or faster of `SPEEDS`.
+    fn step_speed(&mut self, delta: isize) {
+        let at = SPEEDS.iter().position(|&s| s >= self.speed).unwrap_or(3) as isize;
+        let to = (at + delta).clamp(0, SPEEDS.len() as isize - 1) as usize;
+        self.set_speed(SPEEDS[to]);
+    }
+
+    /// Play at `speed`, keeping the pitch. Not the radio: it's live.
+    fn set_speed(&mut self, speed: f32) {
+        if self.radio_resume.is_some() {
+            self.status = "The radio is live: it plays at 1×".into();
+            return;
+        }
+        self.speed = speed;
+        if let Some(a) = &self.audio {
+            a.set_speed(speed);
+        }
+        self.status = match speed {
+            1.0 => "Speed 1× (normal)".into(),
+            _ => format!("Speed {speed}× · same pitch · [ ] change it, Backspace back to 1×"),
+        };
+    }
+
+    /// `b`: set A where it's playing, then B, then turn A-B repeat off.
+    fn mark_ab(&mut self) {
+        if self.radio_resume.is_some() || self.loaded.is_none() {
+            self.status = "A-B repeat needs a track playing".into();
+            return;
+        }
+        let here = self.position;
+        self.ab = match self.ab {
+            None => {
+                self.status = format!("A at {} · b again sets B", mmss(here));
+                Some((here, None))
+            }
+            Some((a, None)) if here > a + 0.5 => {
+                self.status = format!("Looping {}–{} · b turns it off", mmss(a), mmss(here));
+                Some((a, Some(here)))
+            }
+            Some((a, None)) => {
+                self.status = format!("B has to come after A ({}): seek past it first", mmss(a));
+                Some((a, None))
+            }
+            Some((_, Some(_))) => {
+                self.status = "A-B repeat off".into();
+                None
+            }
+        };
+    }
+
+    /// `B`: type A and B, starting from the ones set (or A here).
+    fn open_ab_dialog(&mut self) {
+        if self.radio_resume.is_some() || self.loaded.is_none() {
+            self.status = "A-B repeat needs a track playing".into();
+            return;
+        }
+        let (a, b) = match self.ab {
+            Some((a, b)) => (mmss(a), b.map(mmss).unwrap_or_default()),
+            None => (mmss(self.position), String::new()),
+        };
+        let on_b = !a.is_empty();
+        self.ab_dialog = Some(AbDialog { a: Field::new(&a), b: Field::new(&b), on_b, error: None });
+    }
+
+    /// Keys while typing A and B.
+    fn on_ab_key(&mut self, key: KeyEvent) {
+        let Some(d) = &mut self.ab_dialog else { return };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        d.error = None;
+        let field = if d.on_b { &mut d.b } else { &mut d.a };
+        let len = field.text.chars().count();
+        match key.code {
+            KeyCode::Esc => self.ab_dialog = None,
+            KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down => d.on_b = !d.on_b,
+            KeyCode::Enter if !d.on_b => d.on_b = true,
+            KeyCode::Enter => self.set_ab_typed(),
+            KeyCode::Char('u') if ctrl => *field = Field::default(),
+            KeyCode::Char(c) if !ctrl => field.insert(c.encode_utf8(&mut [0; 4])),
+            KeyCode::Backspace => field.backspace(),
+            KeyCode::Delete => field.delete(),
+            KeyCode::Left => field.cursor = field.cursor.saturating_sub(1),
+            KeyCode::Right => field.cursor = (field.cursor + 1).min(len),
+            KeyCode::Home => field.cursor = 0,
+            KeyCode::End => field.cursor = len,
+            _ => {}
+        }
+    }
+
+    /// Enter on B: check both times and loop between them. Both empty:
+    /// A-B repeat off.
+    fn set_ab_typed(&mut self) {
+        let Some(d) = &mut self.ab_dialog else { return };
+        let (ta, tb) = (d.a.text.trim().to_string(), d.b.text.trim().to_string());
+        if ta.is_empty() && tb.is_empty() {
+            self.ab_dialog = None;
+            self.ab = None;
+            self.status = "A-B repeat off".into();
+            return;
+        }
+        let len = self.queue().current_entry().map_or(0.0, Entry::secs);
+        let Some(d) = &mut self.ab_dialog else { return };
+        let (a, b) = match (parse_time(&ta), parse_time(&tb)) {
+            (Some(a), Some(b)) => (a, b),
+            (None, _) => return d.error = Some("A: a time like 1:23 (or 83 seconds)".into()),
+            (_, None) => return d.error = Some("B: a time like 1:23 (or 83 seconds)".into()),
+        };
+        if b <= a {
+            return d.error = Some("B has to come after A".into());
+        }
+        if len > 0.0 && a >= len {
+            return d.error = Some(format!("A is past the end ({})", mmss(len)));
+        }
+        let b = if len > 0.0 { b.min(len) } else { b };
+        self.ab_dialog = None;
+        self.ab = Some((a, Some(b)));
+        self.status = format!("Looping {}–{} · b turns it off", mmss(a), mmss(b));
+        // Outside the loop: start it now.
+        if self.position < a || self.position >= b {
+            match self.seek_to(a) {
+                Ok(()) => self.position = a,
+                Err(e) => self.status = format!("A-B repeat: {e}"),
+            }
+        }
+    }
+
     fn apply_volume(&self) {
         if let Some(a) = &self.audio {
             a.set_volume(if self.muted { 0 } else { self.volume });
@@ -2367,7 +2530,7 @@ impl App {
             return;
         }
         let (Some(audio), Some(src)) = (&self.audio, y.stream.source()) else { return };
-        audio.load_live(src);
+        audio.load_song(src);
         if y.start {
             audio.play();
         }
@@ -4842,6 +5005,7 @@ impl App {
             || self.station_edit.is_some()
             || self.confirm_delete.is_some()
             || self.name_dialog.is_some()
+            || self.ab_dialog.is_some()
             || self.confirm.is_some()
         {
             return;
@@ -5122,6 +5286,7 @@ impl App {
             || self.settings_dialog.is_some()
             || self.tag_edit.is_some()
             || self.name_dialog.is_some()
+            || self.ab_dialog.is_some()
             || self.confirm.is_some()
             || self.station_edit.is_some()
             || self.confirm_delete.is_some()
@@ -5146,6 +5311,9 @@ impl App {
         }
         if self.name_dialog.is_some() {
             return self.on_name_key(key);
+        }
+        if self.ab_dialog.is_some() {
+            return self.on_ab_key(key);
         }
         if self.confirm.is_some() {
             return self.on_confirm_key(key.code);
@@ -5267,6 +5435,11 @@ impl App {
             },
             KeyCode::Char('c') => self.toggle_play(),
             KeyCode::Char('x') => self.stop(),
+            KeyCode::Char('[') => self.step_speed(-1),
+            KeyCode::Char(']') => self.step_speed(1),
+            KeyCode::Backspace => self.set_speed(1.0),
+            KeyCode::Char('b') => self.mark_ab(),
+            KeyCode::Char('B') => self.open_ab_dialog(),
             KeyCode::Char('p') => {
                 if let Focus::Library(pane) = self.focus {
                     self.add_to_playlist(pane)
@@ -5405,6 +5578,7 @@ impl App {
             || self.settings_dialog.is_some()
             || self.tag_edit.is_some()
             || self.name_dialog.is_some()
+            || self.ab_dialog.is_some()
             || self.confirm.is_some()
             || self.station_edit.is_some()
             || self.confirm_delete.is_some();
@@ -5447,6 +5621,8 @@ impl App {
             tag_edit::draw(t, frame, area, ed, &mut self.hits);
         } else if let Some(d) = &self.name_dialog {
             draw_name_dialog(t, frame, area, d, self.playlist.len());
+        } else if let Some(d) = &self.ab_dialog {
+            draw_ab_dialog(t, frame, area, d);
         } else if let Some(c) = &self.confirm {
             draw_confirm(t, frame, area, c, self.playlist_name.as_deref());
         } else if let Some(ed) = &self.station_edit {
@@ -5536,7 +5712,17 @@ impl App {
                 Line::from(""),
                 Line::from(bitrate.bold()),
                 Line::from(rate.fg(t.dim)),
-                Line::from(format!("{}x", self.speed).fg(t.dim)),
+                Line::from(vec![
+                    Span::from(format!("{}x", if radio { 1.0 } else { self.speed }))
+                        .fg(if self.speed != 1.0 && !radio { t.accent } else { t.dim }),
+                    Span::from(match self.ab {
+                        _ if radio => "",
+                        Some((_, Some(_))) => " A-B",
+                        Some((_, None)) => " A-",
+                        None => "",
+                    })
+                    .fg(t.search),
+                ]),
             ]),
             quality,
         );
@@ -5633,6 +5819,18 @@ impl App {
                 // they've downloaded here instead.
                 let bar = seek_bar(t, width, self.position, len, len);
                 frame.render_widget(Line::from(bar.to_vec()), bar_row(bottom));
+            }
+        }
+        // A-B repeat: A and B over the bar, where they are.
+        if let Some((a, b)) = self.ab
+            && len > 0.0
+            && width > 0
+        {
+            let row = bar_row(top);
+            let buf = frame.buffer_mut();
+            for (secs, mark) in std::iter::once((a, 'A')).chain(b.map(|b| (b, 'B'))) {
+                let x = row.x + ((secs / len).clamp(0.0, 1.0) * (width - 1) as f64).round() as u16;
+                buf[(x, row.y)].set_char(mark).set_fg(t.search).modifier.insert(Modifier::BOLD);
             }
         }
     }
@@ -7057,6 +7255,23 @@ impl App {
                 t.search,
                 &[("type", "words to match"), ("⏎", "keep filter"), ("Esc", "clear")],
             )
+        } else if self.focus == Focus::Player && !self.searching {
+            (
+                " NORMAL ",
+                t.accent,
+                &[
+                    ("c", "play/pause"),
+                    ("hl", "seek"),
+                    ("<>", "prev/next"),
+                    ("[]", "speed"),
+                    ("⌫", "1×"),
+                    ("b", "A-B"),
+                    ("B", "type A-B"),
+                    ("+-", "vol"),
+                    ("␣v", "visualizer"),
+                    ("^hjkl", "panel"),
+                ],
+            )
         } else if self.searching {
             (
                 " SEARCH ",
@@ -7105,6 +7320,7 @@ impl App {
             || self.yt_filtering.is_some()
             || self.tag_edit.is_some()
             || self.name_dialog.is_some()
+            || self.ab_dialog.is_some()
             || self.confirm.is_some()
             || self.visual.is_some()
             || self.pl_visual.is_some()
@@ -7638,6 +7854,16 @@ fn mmss(secs: f64) -> String {
     format!("{:02}:{:02}", s / 60, s % 60)
 }
 
+/// "1:23", "01:23.5", "1:02:03" or plain seconds ("83") → seconds.
+fn parse_time(text: &str) -> Option<f64> {
+    let mut secs = 0.0;
+    for part in text.trim().split(':') {
+        let n: f64 = part.trim().parse().ok().filter(|n: &f64| *n >= 0.0)?;
+        secs = secs * 60.0 + n;
+    }
+    Some(secs)
+}
+
 fn hmmss(s: u32) -> String {
     format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
 }
@@ -7717,6 +7943,32 @@ fn draw_station_edit(t: &Theme, frame: &mut Frame, area: Rect, ed: &StationEdit)
         None => Line::from("  Paste works too".fg(t.dim)),
     };
     frame.render_widget(hint, err);
+}
+
+/// `B`: A-B repeat's start and end.
+fn draw_ab_dialog(t: &Theme, frame: &mut Frame, area: Rect, d: &AbDialog) {
+    let width = area.width.min(52);
+    let [row] = Layout::vertical([Constraint::Length(8)]).flex(Flex::Center).areas(area);
+    let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
+    frame.render_widget(Clear, dialog);
+    let block = panel(t, " A-B repeat ", true)
+        .title_bottom(Line::from(" Tab next · Enter loop · Esc cancel ".fg(t.dim)).right_aligned())
+        .style(Style::new().bg(t.bg).fg(t.fg));
+    let inner = block.inner(dialog);
+    frame.render_widget(block, dialog);
+    let [_, a, b, _, msg, msg2] = Layout::vertical([Constraint::Length(1); 6]).areas(inner);
+    let w = inner.width.saturating_sub(12) as usize;
+    frame.render_widget(field_line(t, "From (A)", 9, &d.a, !d.on_b, w), a);
+    frame.render_widget(field_line(t, "To (B)", 9, &d.b, d.on_b, w), b);
+    let (line, line2) = match &d.error {
+        Some(e) => (Line::from(format!("  {e}").fg(radio::art::REC_RED)), Line::default()),
+        None => (
+            Line::from("  Times like 1:23, 1:23.5 or 83 (seconds).".fg(t.dim)),
+            Line::from("  Both empty: A-B repeat off.".fg(t.dim)),
+        ),
+    };
+    frame.render_widget(line, msg);
+    frame.render_widget(line2, msg2);
 }
 
 /// Save as / Rename: the playlist's name.
@@ -7958,6 +8210,17 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn times_parse() {
+        assert_eq!(parse_time("83"), Some(83.0));
+        assert_eq!(parse_time("1:23"), Some(83.0));
+        assert_eq!(parse_time(" 01:23.5 "), Some(83.5));
+        assert_eq!(parse_time("1:02:03"), Some(3723.0));
+        assert_eq!(parse_time("1:x"), None);
+        assert_eq!(parse_time(""), None);
+        assert_eq!(parse_time("-3"), None);
+    }
 
 
     #[test]

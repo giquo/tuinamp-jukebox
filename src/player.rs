@@ -17,6 +17,9 @@
 //! old track of a crossfade) is set aside in `outgoing` while a fresh one
 //! takes over, and dropped once its fade is done.
 //!
+//! Files (and YouTube songs) go through `Stretch` first, which plays them
+//! faster or slower without changing the pitch; live radio doesn't.
+//!
 //! It also *taps* the audio for the spectrum analyzer: each file's samples
 //! pass through `Tap` on their way to the speakers, which keeps a copy of
 //! the newest ones for the UI thread to read.
@@ -40,7 +43,10 @@ use rodio::{
     ChannelCount, Decoder, Player, Sample, SampleRate, Source, mixer::Mixer, source::SeekError,
 };
 
-use crate::spectrum::FFT_SIZE;
+use crate::{
+    spectrum::FFT_SIZE,
+    stretch::{Position, Speed, Stretch},
+};
 
 pub struct Audio {
     // Rust drops fields top to bottom, so the players go before the
@@ -50,6 +56,8 @@ pub struct Audio {
     mixer: Mixer,
     _device: Output,
     tapped: Arc<Tapped>,
+    /// Playback speed, for every file loaded.
+    speed: Arc<Speed>,
 }
 
 struct State {
@@ -65,6 +73,10 @@ struct State {
     fade_in: Option<f32>,
     /// Player volume (already squared), for new players too.
     volume: f32,
+    /// How far into the loaded file playback is, in its own time (with a
+    /// speed other than 1×, rodio's own count is in real time). None for
+    /// live radio, which uses rodio's.
+    position: Option<Arc<Position>>,
 }
 
 impl State {
@@ -75,6 +87,7 @@ impl State {
         fresh.pause();
         fresh.set_volume(self.volume);
         let old = std::mem::replace(&mut self.player, fresh);
+        self.position = None;
         self.gain.fade_to(0.0, secs);
         // Only the new one feeds the spectrum.
         self.gain.tap.store(false, Ordering::Relaxed);
@@ -141,10 +154,12 @@ impl Audio {
                 pause_at: None,
                 fade_in: None,
                 volume: 1.0,
+                position: None,
             }),
             mixer,
             _device: device,
             tapped: Arc::default(),
+            speed: Arc::new(Speed::new()),
         })
     }
 
@@ -177,17 +192,38 @@ impl Audio {
             builder = builder.with_hint(ext);
         }
         let decoder = builder.build().map_err(|e| e.to_string())?;
-        let mut st = self.state.borrow_mut();
-        let fade_in = st.fade_in.take();
-        st.replace(decoder, &self.tapped, fade_in);
+        let fade_in = self.state.borrow_mut().fade_in.take();
+        self.load_stretched(decoder, fade_in);
         Ok(())
     }
 
-    /// Replace whatever is loaded with a live stream (radio), paused.
+    /// Replace whatever is loaded with a song still downloading (YouTube),
+    /// paused. Unlike the radio, it plays at the speed set.
+    pub fn load_song<S: Source + Send + 'static>(&self, source: S) {
+        let fade_in = self.state.borrow_mut().fade_in.take();
+        self.load_stretched(source, fade_in);
+    }
+
+    fn load_stretched<S: Source + Send + 'static>(&self, source: S, fade_in: Option<f32>) {
+        let position = Arc::new(Position::default());
+        let mut st = self.state.borrow_mut();
+        st.replace(Stretch::new(source, self.speed.clone(), position.clone()), &self.tapped, fade_in);
+        st.position = Some(position);
+    }
+
+    /// Replace whatever is loaded with a live stream (radio), paused. It
+    /// always plays at 1×.
     pub fn load_live<S: Source + Send + 'static>(&self, source: S) {
         let mut st = self.state.borrow_mut();
         st.fade_in = None;
         st.replace(source, &self.tapped, None);
+        st.position = None;
+    }
+
+    /// Play files faster or slower (1.0: as they are), keeping the pitch.
+    /// Takes effect at once, also on what's playing.
+    pub fn set_speed(&self, speed: f32) {
+        self.speed.set(speed);
     }
 
     /// Play (or resume) right away at full volume: no fade in, and a
@@ -273,7 +309,11 @@ impl Audio {
 
     /// Seconds into the loaded track.
     pub fn position(&self) -> f64 {
-        self.state.borrow().player.get_pos().as_secs_f64()
+        let st = self.state.borrow();
+        match &st.position {
+            Some(p) => p.get(),
+            None => st.player.get_pos().as_secs_f64(),
+        }
     }
 
     /// True once the loaded track has played to the end (or nothing is
