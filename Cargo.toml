@@ -21,6 +21,9 @@ ureq = { version = "2.12", default-features = false, features = ["tls"] }
 # Reading Chrome-type browsers' profile list (Local State), for the
 # YouTube profile picker.
 serde_json = "1.0.154"
+# Display width of titles (CJK letters take two columns), already
+# ratatui's.
+unicode-width = "0.2"
 
 # malloc_trim (glibc Linux) and local time for recording file names.
 [target.'cfg(unix)'.dependencies]

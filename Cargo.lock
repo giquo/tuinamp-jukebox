@@ -3391,6 +3391,7 @@ dependencies = [
  "rustfft",
  "serde_json",
  "souvlaki",
+ "unicode-width",
  "ureq",
  "walkdir",
 ]

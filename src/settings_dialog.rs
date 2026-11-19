@@ -5,8 +5,9 @@
 //! to the app (rescanning, switching themes) lives in `App` in main.rs,
 //! because that's where the app's state is.
 //!
-//! The dialog has a fixed size, whatever tab is shown, so it doesn't jump
-//! around while you use it.
+//! The dialog has the same size whatever tab is shown, so it doesn't jump
+//! around while you use it: three quarters of the screen's width (for the
+//! YouTube cache's long titles), never narrower than `WIDTH`.
 
 use std::path::{Path, PathBuf};
 
@@ -17,6 +18,8 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Clear, Paragraph},
 };
+
+use unicode_width::UnicodeWidthChar;
 
 use crate::{
     Field, Hit, field_line, line_hits, panel, tabs,
@@ -41,7 +44,7 @@ pub const PROFILE: usize = 0;
 pub const CLEAN: usize = 1;
 const YT_ROWS: usize = 2;
 
-/// Largest size of the dialog; smaller only on a small terminal.
+/// Narrowest the dialog gets (unless the terminal is), and its height.
 const WIDTH: u16 = 68;
 const HEIGHT: u16 = 24;
 
@@ -74,12 +77,40 @@ pub struct SettingsDialog {
     /// What's in the cache, read when the tab is shown (`None`: read it
     /// again).
     pub yt_cache: Option<Vec<Cached>>,
+    /// How the cached songs are sorted, and the other way round.
+    pub yt_sort: CacheSort,
+    pub yt_desc: bool,
+    /// `h` / `l` on a song too long to show: columns of its name skipped.
+    pub yt_scroll: usize,
     /// Asking whether to empty the whole cache.
     pub confirm_clear: bool,
     /// Choosing the YouTube profile.
     pub picker: Option<ProfilePicker>,
     /// Opened by `␣ y p` for the picker alone: closes once it's done.
     pub quick: bool,
+}
+
+/// The column the cached songs are sorted by (`s` goes to the next).
+#[derive(Clone, Copy, PartialEq)]
+pub enum CacheSort {
+    Title,
+    Size,
+    Played,
+}
+
+impl CacheSort {
+    fn next(self) -> Self {
+        match self {
+            Self::Title => Self::Size,
+            Self::Size => Self::Played,
+            Self::Played => Self::Title,
+        }
+    }
+
+    /// Which way it sorts at first: A to Z, the biggest or the latest first.
+    fn desc(self) -> bool {
+        self != Self::Title
+    }
 }
 
 /// Settings → YouTube → Profile: the browser profiles found here, then
@@ -139,6 +170,9 @@ impl SettingsDialog {
             yt_row: 0,
             yt_top: 0,
             yt_cache: None,
+            yt_sort: CacheSort::Played,
+            yt_desc: true,
+            yt_scroll: 0,
             confirm_clear: false,
             picker: None,
             quick: false,
@@ -154,7 +188,50 @@ impl SettingsDialog {
     pub fn move_yt(&mut self, delta: isize) {
         let n = self.yt_cache.as_ref().map_or(0, Vec::len);
         let last = (n + YT_ROWS - 1) as isize;
-        self.yt_row = (self.yt_row as isize).saturating_add(delta).clamp(0, last) as usize;
+        let row = (self.yt_row as isize).saturating_add(delta).clamp(0, last) as usize;
+        if row != self.yt_row {
+            self.yt_scroll = 0;
+        }
+        self.yt_row = row;
+    }
+
+    /// `s`: sort the cached songs by the next column.
+    pub fn next_yt_sort(&mut self) {
+        self.yt_sort = self.yt_sort.next();
+        self.yt_desc = self.yt_sort.desc();
+        self.sort_yt();
+    }
+
+    /// `S`: sort them the other way round.
+    pub fn flip_yt_sort(&mut self) {
+        self.yt_desc = !self.yt_desc;
+        self.sort_yt();
+    }
+
+    /// Sort the cached songs as chosen, the selected one staying selected.
+    pub fn sort_yt(&mut self) {
+        let sel = self.yt_selected().map(|s| s.id.clone());
+        let (by, desc) = (self.yt_sort, self.yt_desc);
+        let Some(songs) = &mut self.yt_cache else { return };
+        songs.sort_by(|a, b| {
+            let o = match by {
+                CacheSort::Title => song_name(a).to_lowercase().cmp(&song_name(b).to_lowercase()),
+                CacheSort::Size => a.bytes.cmp(&b.bytes),
+                CacheSort::Played => a.played.cmp(&b.played),
+            };
+            let o = if desc { o.reverse() } else { o };
+            o.then_with(|| a.id.cmp(&b.id))
+        });
+        if let Some(at) = sel.and_then(|id| songs.iter().position(|s| s.id == id)) {
+            self.yt_row = at + YT_ROWS;
+        }
+    }
+
+    /// `h` / `l` on a song: show more of the left or right of its name.
+    pub fn scroll_yt(&mut self, delta: isize) {
+        if self.yt_selected().is_some() {
+            self.yt_scroll = (self.yt_scroll as isize).saturating_add(delta).max(0) as usize;
+        }
     }
 
     /// Move the theme selection by `delta` rows, in the order they're
@@ -303,7 +380,7 @@ pub fn draw(
     view: &View,
     hits: &mut Vec<(Rect, Hit)>,
 ) {
-    let width = WIDTH.min(area.width);
+    let width = (area.width * 3 / 4).max(WIDTH).min(area.width);
     let height = HEIGHT.min(area.height.saturating_sub(2).max(5));
     let [row] = Layout::vertical([Constraint::Length(height)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
@@ -329,7 +406,7 @@ pub fn draw(
     } else if d.tab == YOUTUBE && d.yt_row == CLEAN {
         " - + days · D delete all · Esc close "
     } else if d.tab == YOUTUBE {
-        " d delete · D delete all · Esc close "
+        " s sort · S reverse · h l scroll · d delete · D delete all · Esc close "
     } else {
         " Enter apply · Tab next · Esc close "
     };
@@ -643,6 +720,19 @@ fn draw_youtube(
         Span::from(dir).fg(t.dim),
         Span::raw("  "),
     ]));
+    if !songs.is_empty() && !d.confirm_clear {
+        let arrow = |by: CacheSort| match (d.yt_sort == by, d.yt_desc) {
+            (false, _) => " ",
+            (true, true) => "▼",
+            (true, false) => "▲",
+        };
+        let name = format!("Song {}", arrow(CacheSort::Title));
+        let pad = w.saturating_sub(SONG_RIGHT + 4 + cols(&name));
+        let size = format!("{} Size", arrow(CacheSort::Size));
+        let played = format!("{} Played", arrow(CacheSort::Played));
+        let line = format!("  {name}{}  {size:>7}  {played:>9}  ", " ".repeat(pad));
+        lines.push(Line::from(line.fg(t.muted)));
+    }
 
     if d.confirm_clear {
         lines.push(Line::default());
@@ -678,28 +768,29 @@ fn draw_youtube(
         }
     }
     d.yt_top = d.yt_top.min(songs.len().saturating_sub(room));
+    let name_cols = w.saturating_sub(SONG_RIGHT + 4);
     for (i, song) in songs.iter().enumerate().skip(d.yt_top).take(room) {
-        let right = format!("{:>7}  {:>9}", youtube::size(song.bytes), ago(song.played));
-        let name = match (song.title.as_str(), song.channel.as_str()) {
-            ("", _) => song.id.clone(),
-            (title, "") => title.to_string(),
-            (title, channel) => format!("{title} · {channel}"),
-        };
-        let room = w.saturating_sub(right.chars().count() + 6);
-        let name: String = if name.chars().count() > room {
-            name.chars().take(room.saturating_sub(1)).chain(std::iter::once('…')).collect()
+        let selected = d.yt_row == i + YT_ROWS;
+        let name = song_name(song);
+        // The selected one scrolls sideways (`h` / `l`), up to its end.
+        let skip = if selected {
+            let w = cols(&name);
+            let most = if w <= name_cols { 0 } else { w - name_cols.saturating_sub(1) };
+            d.yt_scroll = d.yt_scroll.min(most);
+            d.yt_scroll
         } else {
-            name
+            0
         };
-        let pad = w.saturating_sub(name.chars().count() + right.chars().count() + 4);
+        let shown = fit(&skip_cols(&name, skip), name_cols, skip > 0);
+        let pad = name_cols.saturating_sub(cols(&shown));
         let mut line = Line::from(vec![
             Span::raw("  "),
-            Span::from(name).fg(t.fg),
+            Span::from(shown).fg(t.fg),
             Span::raw(" ".repeat(pad)),
-            Span::from(right).fg(t.dim),
+            Span::from(format!("  {:>7}  {:>9}", youtube::size(song.bytes), ago(song.played))).fg(t.dim),
             Span::raw("  "),
         ]);
-        if d.yt_row == i + YT_ROWS {
+        if selected {
             line = line.bg(t.surface);
         }
         let y = list_y + (i - d.yt_top) as u16;
@@ -709,7 +800,7 @@ fn draw_youtube(
     // The total, under the sizes: "  Total ─────── 84 MB            ".
     if !songs.is_empty() {
         let size = format!("{:>7}", youtube::size(total));
-        let rule = w.saturating_sub(size.chars().count() + 11 + 13);
+        let rule = w.saturating_sub(size.chars().count() + 9 + 13);
         lines.push(Line::from(vec![
             Span::from("  Total ").fg(t.accent).bold(),
             Span::from("─".repeat(rule)).fg(t.dim),
@@ -861,6 +952,61 @@ fn swatch(th: &Theme) -> Vec<Span<'static>> {
     ]
 }
 
+/// Columns the size and played columns take, with the gaps before them.
+const SONG_RIGHT: usize = 2 + 7 + 2 + 9;
+
+/// A cached song as listed: "Title · Channel", or its id.
+fn song_name(song: &Cached) -> String {
+    match (song.title.as_str(), song.channel.as_str()) {
+        ("", _) => song.id.clone(),
+        (title, "") => title.to_string(),
+        (title, channel) => format!("{title} · {channel}"),
+    }
+}
+
+/// How many columns `s` takes on screen (CJK letters take two).
+fn cols(s: &str) -> usize {
+    s.chars().map(|c| c.width().unwrap_or(0)).sum()
+}
+
+/// `s` without its first `n` columns (a wide letter cut in half goes).
+fn skip_cols(s: &str, n: usize) -> String {
+    let mut at = 0;
+    s.chars()
+        .skip_while(|c| {
+            let skip = at < n;
+            at += c.width().unwrap_or(0);
+            skip
+        })
+        .collect()
+}
+
+/// `s` in at most `max` columns, with "…" where it's cut (and at the
+/// start, if `cut_start`: it was scrolled).
+fn fit(s: &str, max: usize, cut_start: bool) -> String {
+    let mut out = String::new();
+    let mut used = 0;
+    if cut_start && max > 1 {
+        out.push('…');
+        used = 1;
+    }
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        let cw = c.width().unwrap_or(0);
+        // Room for this one, and for "…" after it unless it's the last.
+        let need = if chars.peek().is_some() { cw + 1 } else { cw };
+        if used + need > max {
+            if used < max {
+                out.push('…');
+            }
+            break;
+        }
+        out.push(c);
+        used += cw;
+    }
+    out
+}
+
 /// 7771 → "7,771".
 fn thousands(n: usize) -> String {
     let s = n.to_string();
@@ -888,6 +1034,17 @@ pub fn shorten(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fit_counts_wide_letters_twice() {
+        assert_eq!(fit("abc", 3, false), "abc");
+        assert_eq!(fit("abcdef", 4, false), "abc…");
+        assert_eq!(fit("ナーヴ・イ", 5, false), "ナー…");
+        assert_eq!(cols(&fit("ナーヴ・イ", 6, false)), 5);
+        assert_eq!(fit("abcdef", 4, true), "…ab…");
+        assert_eq!(skip_cols("ナーヴ", 2), "ーヴ");
+        assert_eq!(skip_cols("ナーヴ", 1), "ーヴ");
+    }
 
     #[test]
     fn thousands_separators() {

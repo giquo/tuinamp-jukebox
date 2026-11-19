@@ -3537,6 +3537,10 @@ impl App {
         let folders = self.music_dirs.len();
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => self.settings_dialog = None,
+            // On a cached song, h / l scroll its name instead (Tab still
+            // goes to the next tab).
+            KeyCode::Char('h') | KeyCode::Left if d.tab == YOUTUBE && d.yt_selected().is_some() => d.scroll_yt(-4),
+            KeyCode::Char('l') | KeyCode::Right if d.tab == YOUTUBE && d.yt_selected().is_some() => d.scroll_yt(4),
             KeyCode::Tab | KeyCode::Char('l') | KeyCode::Right => d.tab = (d.tab + 1) % TABS.len(),
             KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => {
                 d.tab = (d.tab + TABS.len() - 1) % TABS.len()
@@ -3562,6 +3566,8 @@ impl App {
                 KeyCode::Char('d') | KeyCode::Delete if d.yt_row > CLEAN => self.delete_cached(),
                 KeyCode::Char('D') if d.yt_cache.as_ref().is_some_and(|c| !c.is_empty()) => d.confirm_clear = true,
                 KeyCode::Char('u') => d.yt_cache = None,
+                KeyCode::Char('s') => d.next_yt_sort(),
+                KeyCode::Char('S') => d.flip_yt_sort(),
                 _ => {}
             },
             _ if d.tab == PLAYBACK => match key.code {
@@ -5419,6 +5425,7 @@ impl App {
                 self.yt.name(cache.iter().filter(|s| s.title.is_empty()).map(|s| s.id.clone()));
                 if let Some(d) = &mut self.settings_dialog {
                     d.yt_cache = Some(cache);
+                    d.sort_yt();
                 }
             }
             if let Some(d) = &mut self.settings_dialog {
@@ -6867,6 +6874,9 @@ impl App {
             ],
             Some(d) if d.tab == settings_dialog::YOUTUBE => &[
                 ("jk", "move"),
+                ("hl", "scroll name"),
+                ("s", "sort by"),
+                ("S", "reverse"),
                 ("d", "delete"),
                 ("D", "delete all"),
                 ("u", "refresh"),
