@@ -4,10 +4,13 @@ All notable changes to TUInamp Jukebox. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-**1.0.0** is the feature set in [`feature-list.md`](feature-list.md), except
-YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100).
+**1.0.0** is the feature set in [`feature-list.md`](feature-list.md). YouTube
+(through yt-dlp) is in since 0.4.0 and stays optional: everything else works
+without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-11-19
 
 ### Added
 - Fade out on pause and stop, 0.5 s by default; set it (0 to 5 s, in
@@ -116,8 +119,6 @@ YouTube Music. What's still missing is listed under [Road to 1.0.0](#road-to-100
   them. The song about to play never waits.
 
 ### Fixed
-- The cheatsheet and the `T` message still pointed to `S` for Settings,
-  which is `␣ ,` now.
 - Termux: the media notification has its buttons again (previous,
   play/pause, next), in the notification shade and on the lock screen.
   It showed only the title, as Termux:API leaves the buttons out unless
@@ -310,19 +311,20 @@ and internet radio, usable on desktop Linux and on Android (Termux).
 ## Road to 1.0.0
 
 Planned milestones, ordered by what builds on what. Each one is a minor
-release; fixes in between bump the patch number (0.3.1, 0.3.2, ...).
+release; fixes in between bump the patch number (0.4.1, 0.4.2, ...).
 
 Saved playlists, restoring the session (0.2.0) and the play queue with
-shuffle (0.2.0, 0.3.0) were milestones of their own and are done, so the
-ones after them each moved one number earlier (the tag editor from 0.5.0
-to 0.4.0, and so on).
+shuffle (0.2.0, 0.3.0) were milestones of their own and are done. YouTube,
+fades and crossfade, and the memory and CPU work came first and made
+0.4.0, so the milestones after it each moved one number later (the tag
+editor from 0.4.0 to 0.5.0, and so on).
 
-### 0.4.0 - Tag editor
+### 0.5.0 - Tag editor
 - The single-track form and bulk editing are in (in 0.2.0). Still to
   come: fill tags from the file name (`%track% - %title%`) and the other way
   round.
 
-### 0.5.0 - Config
+### 0.6.0 - Config
 - A TOML config file (music folders, theme, glyph mode) that replaces
   `settings.conf`, migrating existing settings.
 - Remappable keys, done once the key map has settled.
@@ -338,7 +340,7 @@ to 0.4.0, and so on).
   in Settings, saved in the config file. Every UI string goes through one
   lookup, so adding a language later is one more file.
 
-### 0.6.0 - Speed, A-B repeat and equalizer
+### 0.7.0 - Speed, A-B repeat and equalizer
 - Playback speed in steps: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×,
   keeping the pitch (time-stretching). The head unit already shows the
   speed (always 1× for now).
@@ -346,11 +348,11 @@ to 0.4.0, and so on).
   in two fields.
 - Equalizer: 10 bands, with presets.
 
-### 0.7.0 - More radio formats
+### 0.8.0 - More radio formats
 - HLS (`.m3u8`) streams, HE-AAC and Opus. Likely needs decoders outside
   Symphonia, so it may slip without holding up the rest.
 
-### 0.8.0 - Release candidate
+### 0.9.0 - Release candidate
 - Polish, documentation and fixes from everyday use, then 1.0.0.
 - A TUInamp mascot: a sheep drawn in block characters (art by giquo).
 
@@ -376,7 +378,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/giquo/tuinamp-jukebox/releases/tag/v0.1.0

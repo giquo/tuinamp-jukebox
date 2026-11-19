@@ -36,10 +36,10 @@ Displays the track currently playing.
 - **Volume bar**, with a clickable speaker button to mute/unmute.
 - **Shuffle** button.
 - **Repeat** button, cycles through: `repeat playlist` → `repeat single track` → `off`.
-- **Playback speed**: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×, shown next to the seek bar. (planned, 0.6.0)
+- **Playback speed**: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2×, shown next to the seek bar. (planned, 0.7.0)
   - Keeps the pitch (time-stretching), so voices don't sound higher or lower.
 - **A-B repeat**: loop part of a track between a start time and an end time, typed in two
-  fields (`mm:ss`). (planned, 0.6.0)
+  fields (`mm:ss`). (planned, 0.7.0)
 
 #### Playback engine (later)
 - Gapless playback.
@@ -140,7 +140,7 @@ and fix them here.
   Fields with the same value on every selected track show that value; fields that differ
   show `<multiple values>` and are left untouched unless the user types something.
   Typical uses: fix the album artist or year of a whole album, mark an album as a compilation.
-- Bulk helpers (nice to have): auto-number tracks in the current order; fill tags from the
+- Bulk helpers (planned, 0.5.0): auto-number tracks in the current order; fill tags from the
   file name (`%track% - %title%`) and vice versa.
 - Before saving, show a summary ("Change album artist on 14 files?") and ask to confirm.
 - Writing uses `lofty` (it writes ID3v2, Vorbis comments, MP4 atoms...). After a save, update
@@ -159,7 +159,7 @@ and fix them here.
 - Not yet: HLS (`.m3u8`) streams, HE-AAC and Opus (the decoder doesn't do them).
 - Later: station discovery via the radio-browser.info API; favorites.
 
-#### YouTube Music (later, optional)
+#### YouTube Music (optional, since 0.4.0)
 - No official API: would rely on yt-dlp or an unofficial client (like a port of `ytmusicapi`).
 - These break often and are in a terms-of-service gray area, so keep this as the last, optional feature.
 - Draft (done): search YouTube's public catalogue through `yt-dlp` (`ytsearch`), play a
@@ -182,7 +182,7 @@ and fix them here.
 ### UI / UX
 - Album art display (`ratatui-image`: Kitty / Sixel / halfblocks fallback). (later)
 - Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). Persisting the choice comes with the config file.
-- **User themes** (planned, 0.5.0): create a theme in Settings → Theme (from scratch or
+- **User themes** (planned, 0.6.0): create a theme in Settings → Theme (from scratch or
   starting from a copy of any theme), and edit or delete it later. Only user themes can be
   edited; built-in ones stay as they are. Each is a file in `~/.config/tuinamp/themes/`.
   - The editor shows the theme file's path in a read-only field. In it, vim `v` selects
@@ -269,5 +269,5 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5).
 7. Visualizer, EQ, playback speed, A-B repeat. (done: visualizer)
 8. Radio. (done: streams, titles, station list, recording)
-9. YouTube Music.
+9. YouTube Music. (done for 0.4.0: search, links, cache, My YouTube; YouTube Music's own search later)
 10. Distribution: deb, rpm, Linux binaries, Termux, Windows, macOS (for 1.0.0).
