@@ -350,7 +350,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("T", "next theme (light or dark)"),
             ("␣ v", "next visualizer: bars, mirror, line, scope, meter, LED, dots, lumi"),
             ("␣ ,", "settings: folders, theme, fades, radio, YouTube"),
-            ("?", "this cheatsheet (/ filters it)"),
+            ("?", "this cheatsheet (type to filter it)"),
             ("q", "quit"),
         ],
     ),
@@ -3587,25 +3587,34 @@ impl App {
         }
     }
 
-    /// Keys while the cheatsheet is open: scroll it, or close it.
-    /// `/` filters it, like the library search: Enter keeps the filter,
-    /// Esc clears it (and a second Esc closes the cheatsheet).
+    /// Keys while the cheatsheet is open. It opens filtering: what you
+    /// type narrows it straight away, the arrows scroll, Enter keeps the
+    /// filter (then j/k scroll and `/` types again), and Esc clears it,
+    /// or closes the cheatsheet when there's nothing to clear. `?` with
+    /// nothing typed closes it too.
     fn on_help_key(&mut self, code: KeyCode) {
         let Some(h) = &mut self.help else { return };
         if h.typing {
             match code {
-                KeyCode::Enter => h.typing = false,
-                KeyCode::Esc => {
-                    h.typing = false;
-                    h.filter.clear();
+                KeyCode::Esc | KeyCode::Char('?') if h.filter.is_empty() => {
+                    self.help = None;
+                    return;
                 }
+                KeyCode::Enter => h.typing = false,
+                KeyCode::Esc => h.filter.clear(),
                 KeyCode::Backspace => {
                     h.filter.pop();
                 }
                 KeyCode::Char(c) => h.filter.push(c),
-                _ => return,
+                KeyCode::Down => h.top += 1,
+                KeyCode::Up => h.top = h.top.saturating_sub(1),
+                KeyCode::PageDown => h.top += 10,
+                KeyCode::PageUp => h.top = h.top.saturating_sub(10),
+                _ => {}
             }
-            h.top = 0;
+            if matches!(code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Esc) {
+                h.top = 0;
+            }
             return;
         }
         match code {
@@ -5423,7 +5432,7 @@ impl App {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Esc => self.browser.clear_query(&self.lib),
             KeyCode::Char('/') => self.start_search(),
-            KeyCode::Char('?') => self.help = Some(Help::default()),
+            KeyCode::Char('?') => self.help = Some(Help { typing: true, ..Help::default() }),
             KeyCode::Char('u') => self.rescan(),
             KeyCode::Char('T') => self.cycle_theme(),
             KeyCode::Char('y') => self.copy_link(),
@@ -7537,7 +7546,9 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help) {
         .areas(row);
     frame.render_widget(Clear, dialog);
     h.top = h.top.min(tallest.saturating_sub(visible));
-    let hint = if h.typing {
+    let hint = if h.typing && h.filter.is_empty() {
+        " type to filter · ↑↓ scroll · Esc close "
+    } else if h.typing {
         " Enter keep · Esc clear "
     } else if tallest > visible {
         " / filter · j/k scroll · Esc close "

@@ -54,7 +54,7 @@ unless a row says otherwise.
 | `T` | Next theme (stays light or dark) | |
 | `␣ s t` / `␣ s y` | Sort albums by title / year | |
 | `␣ ,` | Settings | |
-| `?` | Cheatsheet (`/` filters it) | |
+| `?` | Cheatsheet, filtering as you type (Enter keeps the filter, then `j`/`k` scroll and `/` types again) | |
 | `q` | Quit | Asks while playing |
 
 Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:` album,
