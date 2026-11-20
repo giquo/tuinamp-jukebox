@@ -982,8 +982,12 @@ fn info_path(dir: &Path, id: &str) -> PathBuf {
 }
 
 /// The song at `path` was just loaded (or added): remember its title, and
-/// that it played now, so cleaning up keeps it.
+/// that it played now, so cleaning up keeps it. Anything else (your own
+/// files) is left alone: its modified time is the library's to read.
 pub fn touch(path: &Path, title: &str, channel: &str) {
+    if !is_youtube(path) {
+        return;
+    }
     remember(path, title, channel);
     if let Ok(f) = File::options().write(true).open(path) {
         let _ = f.set_modified(SystemTime::now());
