@@ -9,6 +9,10 @@
 //! alone unless you type in it (or clear it on purpose with Ctrl+u). Title
 //! and track number are locked in bulk, because one value for all of them
 //! is almost always a mistake; "Number tracks" sets 1…N instead.
+//!
+//! Two rows at the bottom work from the file names (see `tag_pattern`):
+//! "From file name" reads tags out of each name, and "Rename files" names
+//! each file after its tags (the new ones, once saved).
 
 use std::{
     borrow::Cow,
@@ -36,6 +40,7 @@ use crate::{
     Field, Hit, field_line, panel,
     radio::art::REC_RED,
     settings_dialog::{shorten, tilde},
+    tag_pattern::{self, Pattern},
     theme::Theme,
 };
 
@@ -68,6 +73,12 @@ pub const DISC_TOTAL: usize = 9;
 pub const COMPILATION: usize = 10;
 /// Number of tag fields.
 pub const N: usize = 11;
+/// The rows after the fields: "Number tracks" (bulk only), then the two
+/// file-name helpers.
+pub const RENUMBER: usize = N;
+pub const FROM_NAME: usize = N + 1;
+pub const RENAME: usize = N + 2;
+const ROWS: usize = N + 3;
 
 const fn def(label: &'static str, kind: Kind, bulk: bool) -> Def {
     Def { label, kind, bulk }
@@ -277,10 +288,30 @@ pub enum Ask {
     Discard,
 }
 
+/// What to do to one file.
+#[derive(Debug, PartialEq)]
+pub struct Job {
+    pub path: PathBuf,
+    /// Tags to write: field, new value ("" removes it).
+    pub changes: Vec<(usize, String)>,
+    /// Rename it to this; or why it can't be.
+    pub to: Option<Result<PathBuf, String>>,
+}
+
+/// How one file's save went.
+pub struct Done {
+    pub path: PathBuf,
+    /// Its tags were written.
+    pub written: bool,
+    /// It was renamed to this.
+    pub moved: Option<PathBuf>,
+    pub error: Option<String>,
+}
+
 pub enum SaveMsg {
     /// Files written so far.
     Progress(usize),
-    Done(Vec<(PathBuf, Result<(), String>)>),
+    Done(Vec<Done>),
 }
 
 pub struct Saving {
@@ -296,8 +327,12 @@ pub struct TagEditor {
     /// Files whose tags couldn't be read; they're left out.
     pub unreadable: Vec<(PathBuf, String)>,
     pub rows: Vec<Row>,
-    /// Focused row: a field, or `N` for "Number tracks" (bulk only).
+    /// Focused row: a field, `RENUMBER`, `FROM_NAME` or `RENAME`.
     pub focus: usize,
+    /// "From file name": a pattern like `%track% - %title%`; empty is off.
+    pub from_name: Field,
+    /// "Rename files": a pattern for the new names; empty is off.
+    pub rename: Field,
     /// Bulk: set the track numbers to 1…N in list order.
     pub renumber: bool,
     pub ask: Option<Ask>,
@@ -341,6 +376,8 @@ impl TagEditor {
             unreadable,
             rows,
             focus: 0,
+            from_name: Field::default(),
+            rename: Field::default(),
             renumber: false,
             ask: None,
             saving: None,
@@ -359,28 +396,34 @@ impl TagEditor {
         self.files.len() > 1
     }
 
-    /// Fields, plus "Number tracks" in bulk.
-    fn row_count(&self) -> usize {
-        N + self.bulk() as usize
+    /// The rows shown, top to bottom; `None` is a blank line.
+    pub fn lines(&self) -> Vec<Option<usize>> {
+        let mut out: Vec<Option<usize>> = (0..N).map(Some).collect();
+        if self.bulk() {
+            out.push(Some(RENUMBER));
+        }
+        out.extend([None, Some(FROM_NAME), Some(RENAME)]);
+        out
     }
 
     /// The last row that can take the focus: Enter there saves.
     pub fn last_row(&self) -> usize {
-        (0..self.row_count()).rev().find(|&i| self.editable(i)).unwrap_or(0)
+        RENAME
     }
 
     /// Can row `i` take the focus?
     pub fn editable(&self, i: usize) -> bool {
         match i {
-            N => self.bulk(),
-            i if i < N => !self.bulk() || FIELDS[i].bulk,
+            RENUMBER => self.bulk(),
+            FROM_NAME | RENAME => true,
+            i if i < N => (!self.bulk() || FIELDS[i].bulk) && !self.from_name_sets(i),
             _ => false,
         }
     }
 
     /// Tab / Shift+Tab: the next row that can be edited, going round.
     pub fn move_focus(&mut self, delta: isize) {
-        let n = self.row_count() as isize;
+        let n = ROWS as isize;
         let mut i = self.focus as isize;
         for _ in 0..n {
             i = (i + delta).rem_euclid(n);
@@ -401,15 +444,59 @@ impl TagEditor {
         }
     }
 
+    // ── the file-name helpers ──
+
+    /// The "From file name" pattern: `None` while it's empty.
+    pub fn reading(&self) -> Option<Result<Pattern, String>> {
+        let s = self.from_name.text.trim();
+        (!s.is_empty()).then(|| Pattern::parse(s))
+    }
+
+    /// The "Rename files" pattern: `None` while it's empty.
+    pub fn naming(&self) -> Option<Result<Pattern, String>> {
+        let s = self.rename.text.trim();
+        (!s.is_empty()).then(|| Pattern::parse(s).and_then(|p| p.check_for_rename().map(|()| p)))
+    }
+
+    /// Field `i` comes from the file names (a valid "From file name"
+    /// pattern has it), so it can't be typed in.
+    pub fn from_name_sets(&self, i: usize) -> bool {
+        matches!(self.reading(), Some(Ok(p)) if p.fields().contains(&i))
+    }
+
+    /// Files whose name doesn't fit the "From file name" pattern.
+    pub fn unmatched(&self) -> usize {
+        match self.reading() {
+            Some(Ok(p)) => self.files.iter().filter(|f| p.read(&f.path).is_none()).count(),
+            _ => 0,
+        }
+    }
+
+    // ── typing ──
+
     fn kind(&self) -> Option<Kind> {
-        FIELDS.get(self.focus).map(|d| d.kind)
+        match self.focus {
+            FROM_NAME | RENAME => Some(Kind::Text),
+            i => FIELDS.get(i).map(|d| d.kind),
+        }
     }
 
     /// The focused field, if it takes text.
-    fn field(&mut self) -> Option<&mut Row> {
-        match self.kind() {
-            Some(Kind::Text | Kind::Number(_)) => self.rows.get_mut(self.focus),
-            _ => None,
+    fn field(&mut self) -> Option<&mut Field> {
+        match self.focus {
+            FROM_NAME => Some(&mut self.from_name),
+            RENAME => Some(&mut self.rename),
+            i => match FIELDS.get(i).map(|d| d.kind) {
+                Some(Kind::Text | Kind::Number(_)) => Some(&mut self.rows[i].text),
+                _ => None,
+            },
+        }
+    }
+
+    /// The focused tag field was edited.
+    fn touch(&mut self) {
+        if let Some(row) = self.rows.get_mut(self.focus) {
+            row.touched = true;
         }
     }
 
@@ -417,19 +504,19 @@ impl TagEditor {
     pub fn insert(&mut self, s: &str) {
         match self.kind() {
             Some(Kind::Number(max)) => {
-                let Some(row) = self.field() else { return };
+                let Some(f) = self.field() else { return };
                 let digits: String = s.chars().filter(char::is_ascii_digit).collect();
-                let room = max.saturating_sub(row.text.text.chars().count());
+                let room = max.saturating_sub(f.text.chars().count());
                 if digits.is_empty() || room == 0 {
                     return;
                 }
-                row.text.insert(&digits.chars().take(room).collect::<String>());
-                row.touched = true;
+                f.insert(&digits.chars().take(room).collect::<String>());
+                self.touch();
             }
             Some(Kind::Text) => {
-                let Some(row) = self.field() else { return };
-                row.text.insert(s);
-                row.touched = true;
+                let Some(f) = self.field() else { return };
+                f.insert(s);
+                self.touch();
             }
             _ if s == " " => self.toggle(),
             _ => {}
@@ -438,7 +525,7 @@ impl TagEditor {
 
     /// Space / Enter on a flag or on "Number tracks".
     pub fn toggle(&mut self) {
-        if self.focus == N {
+        if self.focus == RENUMBER {
             self.renumber = !self.renumber;
             return;
         }
@@ -452,47 +539,57 @@ impl TagEditor {
     }
 
     pub fn backspace(&mut self) {
-        if let Some(row) = self.field()
-            && row.text.cursor > 0
+        if let Some(f) = self.field()
+            && f.cursor > 0
         {
-            row.text.backspace();
-            row.touched = true;
+            f.backspace();
+            self.touch();
         }
     }
 
     pub fn delete(&mut self) {
-        if let Some(row) = self.field()
-            && row.text.cursor < row.text.text.chars().count()
+        if let Some(f) = self.field()
+            && f.cursor < f.text.chars().count()
         {
-            row.text.delete();
-            row.touched = true;
+            f.delete();
+            self.touch();
         }
     }
 
     /// Ctrl+u: empty the field. On a field that differs per track, that
     /// clears it on all of them.
     pub fn clear(&mut self) {
-        if let Some(row) = self.rows.get_mut(self.focus) {
-            row.text = Field::default();
-            row.touched = true;
+        match self.focus {
+            FROM_NAME => self.from_name = Field::default(),
+            RENAME => self.rename = Field::default(),
+            i => {
+                if let Some(row) = self.rows.get_mut(i) {
+                    row.text = Field::default();
+                    row.touched = true;
+                }
+            }
         }
     }
 
     /// Ctrl+r: back to what the file has.
     pub fn revert(&mut self) {
-        if self.focus == N {
-            self.renumber = false;
-        } else if let Some(row) = self.rows.get_mut(self.focus) {
-            row.text = Field::new(row.orig.as_deref().unwrap_or(""));
-            row.touched = false;
+        match self.focus {
+            RENUMBER => self.renumber = false,
+            FROM_NAME | RENAME => self.clear(),
+            i => {
+                if let Some(row) = self.rows.get_mut(i) {
+                    row.text = Field::new(row.orig.as_deref().unwrap_or(""));
+                    row.touched = false;
+                }
+            }
         }
     }
 
     /// Move the cursor: -1 / +1, or to the start / end.
     pub fn cursor(&mut self, to: CursorMove) {
-        if let Some(row) = self.field() {
-            let len = row.text.text.chars().count();
-            let c = &mut row.text.cursor;
+        if let Some(f) = self.field() {
+            let len = f.text.chars().count();
+            let c = &mut f.cursor;
             *c = match to {
                 CursorMove::Left => c.saturating_sub(1),
                 CursorMove::Right => (*c + 1).min(len),
@@ -502,44 +599,111 @@ impl TagEditor {
         }
     }
 
+    // ── saving ──
+
     /// Labels of the fields that will change, for the confirmation.
-    pub fn changed_labels(&self) -> Vec<&'static str> {
-        let mut out: Vec<_> = (0..N)
-            .filter(|&i| self.rows[i].changed())
-            .map(|i| FIELDS[i].label)
+    pub fn changed_labels(&self) -> Vec<String> {
+        let mut out: Vec<String> = (0..N)
+            .filter(|&i| self.rows[i].changed() && !self.from_name_sets(i))
+            .map(|i| FIELDS[i].label.to_lowercase())
             .collect();
         if self.renumber {
-            out.push("track numbers");
+            out.push("track numbers".into());
+        }
+        if let Some(Ok(p)) = self.reading() {
+            let fields: Vec<String> = p.fields().iter().map(|&i| FIELDS[i].label.to_lowercase()).collect();
+            out.push(format!("{} from the file names", join_labels(&fields)));
+        }
+        if let Some(Ok(_)) = self.naming() {
+            out.push("renaming the files".into());
         }
         out
     }
 
     pub fn dirty(&self) -> bool {
-        self.renumber || self.rows.iter().any(Row::changed)
+        self.renumber
+            || self.rows.iter().any(Row::changed)
+            || !self.from_name.text.trim().is_empty()
+            || !self.rename.text.trim().is_empty()
+    }
+
+    /// A pattern that can't be used, as the error to show.
+    pub fn pattern_error(&self) -> Option<String> {
+        if let Some(Err(e)) = self.reading() {
+            return Some(format!("From file name: {e}"));
+        }
+        if let Some(Err(e)) = self.naming() {
+            return Some(format!("Rename files: {e}"));
+        }
+        None
     }
 
     /// What to write to each file: only the fields that really differ
-    /// from what that file has, and only files with something to change.
-    pub fn plan(&self) -> Vec<(PathBuf, Vec<(usize, String)>)> {
-        self.files
+    /// from what that file has, a new name if it gets one, and only files
+    /// with something to do.
+    pub fn plan(&self) -> Vec<Job> {
+        let reading = self.reading().and_then(Result::ok);
+        let naming = self.naming().and_then(Result::ok);
+        let mut jobs: Vec<Job> = self
+            .files
             .iter()
             .enumerate()
             .filter_map(|(k, f)| {
-                let mut changes: Vec<(usize, String)> = (0..N)
-                    .filter(|&i| self.rows[i].changed())
-                    .map(|i| (i, self.rows[i].text.text.trim().to_string()))
-                    .filter(|(i, v)| f.values[*i] != *v)
-                    .collect();
-                if self.renumber && f.values[TRACK] != (k + 1).to_string() {
-                    changes.push((TRACK, (k + 1).to_string()));
+                // What each field should be: typed, numbered, then read
+                // from the name (that wins, for the fields it has).
+                let mut want: [Option<String>; N] = Default::default();
+                for (i, row) in self.rows.iter().enumerate() {
+                    if row.changed() {
+                        want[i] = Some(row.text.text.trim().to_string());
+                    }
                 }
-                (!changes.is_empty()).then(|| (f.path.clone(), changes))
+                if self.renumber {
+                    want[TRACK] = Some((k + 1).to_string());
+                }
+                if let Some(read) = reading.as_ref().and_then(|p| p.read(&f.path)) {
+                    for (i, v) in read {
+                        want[i] = Some(v);
+                    }
+                }
+                let changes: Vec<(usize, String)> = want
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(i, v)| v.filter(|v| f.values[i] != *v).map(|v| (i, v)))
+                    .collect();
+                let to = naming.as_ref().and_then(|p| {
+                    let mut values = f.values.clone();
+                    for (i, v) in &changes {
+                        values[*i] = v.clone();
+                    }
+                    match p.name(&f.path, &values) {
+                        Ok(to) if to == f.path => None,
+                        r => Some(r),
+                    }
+                });
+                (!changes.is_empty() || to.is_some()).then(|| Job { path: f.path.clone(), changes, to })
             })
-            .collect()
+            .collect();
+        // Two files can't take the same name.
+        let mut seen = std::collections::HashMap::new();
+        for to in jobs.iter().filter_map(|j| j.to.as_ref()?.as_ref().ok()) {
+            *seen.entry(to.clone()).or_insert(0) += 1;
+        }
+        for j in &mut jobs {
+            if let Some(Ok(to)) = &j.to
+                && seen[to] > 1
+            {
+                j.to = Some(Err(format!("another file would be named {} too", crate::file_name(to))));
+            }
+        }
+        jobs
     }
 
     /// Write the files on a background thread; `poll` picks up the result.
     pub fn start_save(&mut self) {
+        if let Some(e) = self.pattern_error() {
+            self.error = Some(e);
+            return;
+        }
         let plan = self.plan();
         if plan.is_empty() {
             self.error = Some("Nothing to change: the files already have these values".into());
@@ -549,9 +713,8 @@ impl TagEditor {
         let total = plan.len();
         thread::spawn(move || {
             let mut results = Vec::with_capacity(plan.len());
-            for (n, (path, changes)) in plan.into_iter().enumerate() {
-                let r = write(&path, &changes);
-                results.push((path, r));
+            for (n, job) in plan.into_iter().enumerate() {
+                results.push(run(job));
                 let _ = tx.send(SaveMsg::Progress(n + 1));
             }
             let _ = tx.send(SaveMsg::Done(results));
@@ -560,7 +723,7 @@ impl TagEditor {
     }
 
     /// The save's result, once it has finished.
-    pub fn poll(&mut self) -> Option<Vec<(PathBuf, Result<(), String>)>> {
+    pub fn poll(&mut self) -> Option<Vec<Done>> {
         let saving = self.saving.as_mut()?;
         loop {
             match saving.rx.try_recv() {
@@ -578,6 +741,31 @@ impl TagEditor {
             }
         }
     }
+}
+
+/// Do one job: the tags first, then the rename (not if the tags failed).
+fn run(job: Job) -> Done {
+    let mut done = Done { path: job.path, written: false, moved: None, error: None };
+    if !job.changes.is_empty() {
+        if let Err(e) = write(&done.path, &job.changes) {
+            done.error = Some(e);
+            return done;
+        }
+        done.written = true;
+    }
+    match job.to {
+        None => {}
+        Some(Err(why)) => done.error = Some(format!("not renamed: {why}")),
+        // Never over another file. (`rename` would replace it.)
+        Some(Ok(to)) if to.exists() => {
+            done.error = Some(format!("not renamed: {} is already there", crate::file_name(&to)));
+        }
+        Some(Ok(to)) => match std::fs::rename(&done.path, &to) {
+            Ok(()) => done.moved = Some(to),
+            Err(e) => done.error = Some(format!("not renamed: {e}")),
+        },
+    }
+    done
 }
 
 pub enum CursorMove {
@@ -598,9 +786,13 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, ed: &mut TagEditor, hits: 
     // Room for "  label" before the box and two spaces after it.
     let box_w = inner_w.saturating_sub(LABEL + 4);
 
+    let rows = ed.lines();
     let mut lines = Vec::new();
-    for i in 0..ed.row_count() {
-        lines.push(row_line(t, ed, i, box_w));
+    for &row in &rows {
+        lines.push(match row {
+            Some(i) => row_line(t, ed, i, box_w),
+            None => Line::default(),
+        });
     }
     lines.push(Line::default());
     lines.extend(info_lines(t, ed, inner_w));
@@ -634,15 +826,18 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, ed: &mut TagEditor, hits: 
 
     // Short screen: scroll so the focused row is in view.
     let shown = inner.height as usize;
-    if ed.focus < ed.top {
-        ed.top = ed.focus;
-    } else if ed.focus >= ed.top + shown {
-        ed.top = ed.focus + 1 - shown;
+    let at = rows.iter().position(|&r| r == Some(ed.focus)).unwrap_or(0);
+    if at < ed.top {
+        ed.top = at;
+    } else if at >= ed.top + shown {
+        ed.top = at + 1 - shown;
     }
     ed.top = ed.top.min(lines.len().saturating_sub(shown));
-    for i in ed.top..ed.row_count().min(ed.top + shown) {
-        let y = inner.y + (i - ed.top) as u16;
-        hits.push((Rect { y, height: 1, ..inner }, Hit::TagRow(i)));
+    for (line, &row) in rows.iter().enumerate().skip(ed.top).take(shown) {
+        if let Some(i) = row {
+            let y = inner.y + (line - ed.top) as u16;
+            hits.push((Rect { y, height: 1, ..inner }, Hit::TagRow(i)));
+        }
     }
     frame.render_widget(Paragraph::new(lines).scroll((ed.top as u16, 0)), inner);
 }
@@ -671,7 +866,26 @@ fn row_line(t: &Theme, ed: &TagEditor, i: usize, box_w: usize) -> Line<'static> 
     };
     let boxed = |text: String, style: Style| boxed_in(text, style, box_w);
 
-    if i == N {
+    if i == FROM_NAME || i == RENAME {
+        let (name, f, p) = if i == FROM_NAME {
+            ("From filename", &ed.from_name, ed.reading())
+        } else {
+            ("Rename files", &ed.rename, ed.naming())
+        };
+        let bad = matches!(p, Some(Err(_)));
+        if f.text.is_empty() && !focused {
+            let mut spans = vec![label(name, false)];
+            spans.extend(boxed("e.g. %track% - %title%".into(), base.fg(t.dim)));
+            return Line::from(spans);
+        }
+        let mut line = field_line(t, "", 0, f, focused, box_w);
+        line.spans[0] = label(name, p.is_some());
+        if bad {
+            line.spans[0].style = line.spans[0].style.fg(REC_RED);
+        }
+        return line;
+    }
+    if i == RENUMBER {
         let n = ed.files.len();
         let mut spans = vec![label("Number tracks", ed.renumber)];
         let check = if ed.renumber { "[x]" } else { "[ ]" };
@@ -683,6 +897,25 @@ fn row_line(t: &Theme, ed: &TagEditor, i: usize, box_w: usize) -> Line<'static> 
     let def = &FIELDS[i];
     let row = &ed.rows[i];
     let changed = row.changed();
+
+    // Read from the file names: the value from this one's, or a note.
+    if ed.from_name_sets(i) {
+        let read = match (&ed.files[..], ed.reading()) {
+            ([f], Some(Ok(p))) => Some(p.read(&f.path)),
+            _ => None,
+        };
+        let text = match read {
+            None => "from each file name".to_string(),
+            Some(None) => "the name doesn't fit".to_string(),
+            Some(Some(vals)) => match vals.into_iter().find(|(k, _)| *k == i) {
+                Some((_, v)) => v,
+                None => "(empty in the name: kept)".to_string(),
+            },
+        };
+        let mut spans = vec![label(def.label, true)];
+        spans.extend(boxed(text, Style::new().bg(t.bg).fg(t.search)));
+        return Line::from(spans);
+    }
 
     // Locked in bulk: title, and track unless numbered.
     if !ed.editable(i) {
@@ -828,7 +1061,8 @@ fn message_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
         Some(Ask::Save) => {
             let n = ed.plan().len();
             let what = join_labels(&ed.changed_labels());
-            let what = format!("{}{}", what[..1].to_uppercase(), &what[1..]);
+            let mut chars = what.chars();
+            let what: String = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
             return vec![
                 Line::from(format!("  Save the changes to {n} file{}?", if n == 1 { "" } else { "s" }).fg(t.fg).bold()),
                 Line::from(shorten_end(&format!("  {what}"), w).fg(t.muted)),
@@ -848,8 +1082,11 @@ fn message_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
     }
     // What the focused row does.
     let n = ed.files.len();
+    if ed.focus == FROM_NAME || ed.focus == RENAME {
+        return pattern_lines(t, ed, w);
+    }
     let hint = match ed.rows.get(ed.focus) {
-        _ if ed.focus == N => "Space toggles; the track total is a field of its own".to_string(),
+        _ if ed.focus == RENUMBER => "Space toggles; the track total is a field of its own".to_string(),
         Some(r) if r.orig.is_none() && !r.touched => {
             if FIELDS[ed.focus].kind == Kind::Flag {
                 format!("Differs per track · Space sets it on all {n}")
@@ -867,10 +1104,67 @@ fn message_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
     vec![Line::from(format!("  {hint}").fg(t.dim))]
 }
 
+/// The hint under a file-name pattern: what it does, or what it would do
+/// to the first file, or why it can't be used.
+fn pattern_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
+    let dim = |s: String| Line::from(shorten_end(&format!("  {s}"), w).fg(t.dim));
+    let fields = dim(format!("{} %skip%", tag_pattern::HELP));
+    let reading = ed.focus == FROM_NAME;
+    let p = if reading { ed.reading().map(|r| r.map(|_| ())) } else { ed.naming().map(|r| r.map(|_| ())) };
+    match p {
+        None if reading => vec![
+            dim("Tags from each file's name; a / takes folders too".into()),
+            fields,
+        ],
+        None => vec![
+            dim("Names each file after its tags (as saved), in its folder".into()),
+            Line::from(shorten_end(&format!("  {}", tag_pattern::HELP), w).fg(t.dim)),
+        ],
+        Some(Err(e)) => vec![Line::from(shorten_end(&format!("  {e}"), w).fg(REC_RED)), fields],
+        Some(Ok(())) => {
+            let f = &ed.files[0];
+            let name = crate::file_name(&f.path);
+            let n = ed.files.len();
+            let mut out = Vec::new();
+            if reading {
+                let Some(Ok(p)) = ed.reading() else { return out };
+                let first = match p.read(&f.path) {
+                    None => format!("{name}: doesn't fit"),
+                    Some(vals) => {
+                        let parts: Vec<String> =
+                            vals.iter().map(|(i, v)| format!("{} {v}", FIELDS[*i].label)).collect();
+                        format!("{name} → {}", parts.join(" · "))
+                    }
+                };
+                out.push(Line::from(shorten_end(&format!("  {first}"), w).fg(t.fg)));
+                match ed.unmatched() {
+                    0 => out.push(dim("^u turns it off".into())),
+                    m => out.push(Line::from(
+                        format!("  {m} of {n} names don't fit: those tracks keep their tags").fg(t.search),
+                    )),
+                }
+            } else {
+                let plan = ed.plan();
+                let first = match plan.iter().find(|j| j.path == f.path).and_then(|j| j.to.as_ref()) {
+                    None => format!("{name} keeps its name"),
+                    Some(Ok(to)) => format!("{name} → {}", crate::file_name(to)),
+                    Some(Err(why)) => format!("{name}: {why}"),
+                };
+                out.push(Line::from(shorten_end(&format!("  {first}"), w).fg(t.fg)));
+                let bad = plan.iter().filter(|j| matches!(j.to, Some(Err(_)))).count();
+                match bad {
+                    0 => out.push(dim("Tracks numbered 01, 02…; ^u turns it off".into())),
+                    m => out.push(Line::from(format!("  {m} of {n} files can't be renamed").fg(t.search))),
+                }
+            }
+            out
+        }
+    }
+}
+
 /// "album artist, year and genre"
-fn join_labels(labels: &[&str]) -> String {
-    let lower: Vec<String> = labels.iter().map(|l| l.to_lowercase()).collect();
-    match lower.as_slice() {
+fn join_labels(labels: &[String]) -> String {
+    match labels {
         [] => String::new(),
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
@@ -960,7 +1254,7 @@ mod tests {
         ed.insert("1999");
         let plan = ed.plan();
         assert_eq!(plan.len(), 2);
-        assert_eq!(plan[0].1, vec![(YEAR, "1999".to_string())]);
+        assert_eq!(plan[0].changes, vec![(YEAR, "1999".to_string())]);
     }
 
     #[test]
@@ -973,7 +1267,7 @@ mod tests {
         ed.insert("Rock");
         let plan = ed.plan();
         assert_eq!(plan.len(), 1);
-        assert_eq!(plan[0].0, PathBuf::from("b.mp3"));
+        assert_eq!(plan[0].path, PathBuf::from("b.mp3"));
     }
 
     #[test]
@@ -993,7 +1287,10 @@ mod tests {
         ed.focus = N;
         ed.toggle();
         let plan = ed.plan();
-        assert_eq!(plan, vec![(PathBuf::from("b.mp3"), vec![(TRACK, "2".to_string())])]);
+        assert_eq!(
+            plan,
+            vec![Job { path: "b.mp3".into(), changes: vec![(TRACK, "2".to_string())], to: None }]
+        );
     }
 
     #[test]
@@ -1015,10 +1312,79 @@ mod tests {
         ed.focus = ARTIST;
         ed.move_focus(-1);
         // Title (0) is locked, so Shift+Tab from Artist wraps to the end.
-        assert_eq!(ed.focus, N);
+        assert_eq!(ed.focus, RENAME);
         ed.focus = YEAR;
         ed.move_focus(1); // Genre
         ed.move_focus(1); // Track is locked: Track total
         assert_eq!(ed.focus, TRACK_TOTAL);
+    }
+
+    #[test]
+    fn tags_come_from_each_file_name() {
+        let mut ed = editor(vec![
+            file("/m/01 - One.mp3", &[(TITLE, "x")]),
+            file("/m/02 - Two.mp3", &[]),
+            file("/m/bonus.mp3", &[]),
+        ]);
+        ed.focus = FROM_NAME;
+        ed.insert("%track% - %title%");
+        assert!(!ed.editable(TITLE) && !ed.editable(TRACK));
+        assert_eq!(ed.unmatched(), 1);
+        let plan = ed.plan();
+        assert_eq!(plan.len(), 2);
+        assert_eq!(plan[0].changes, vec![(TITLE, "One".to_string()), (TRACK, "1".to_string())]);
+        assert_eq!(plan[1].changes, vec![(TITLE, "Two".to_string()), (TRACK, "2".to_string())]);
+    }
+
+    #[test]
+    fn rename_uses_the_new_tags() {
+        let mut ed = editor(vec![
+            file("/m/a.mp3", &[(TITLE, "One"), (TRACK, "1")]),
+            file("/m/b.mp3", &[(TITLE, "Two"), (TRACK, "2")]),
+        ]);
+        ed.focus = ARTIST;
+        ed.insert("Band");
+        ed.focus = RENAME;
+        ed.insert("%track% %artist% - %title%");
+        let plan = ed.plan();
+        assert_eq!(plan[0].to, Some(Ok(PathBuf::from("/m/01 Band - One.mp3"))));
+        assert_eq!(plan[1].to, Some(Ok(PathBuf::from("/m/02 Band - Two.mp3"))));
+    }
+
+    #[test]
+    fn two_files_cant_take_one_name() {
+        let mut ed = editor(vec![
+            file("/m/a.mp3", &[(ALBUM, "X")]),
+            file("/m/b.mp3", &[(ALBUM, "X")]),
+        ]);
+        ed.focus = RENAME;
+        ed.insert("%album%");
+        assert!(ed.plan().iter().all(|j| matches!(j.to, Some(Err(_)))));
+    }
+
+    #[test]
+    fn a_bad_pattern_blocks_the_save() {
+        let mut ed = editor(vec![file("/m/a.mp3", &[])]);
+        ed.focus = RENAME;
+        ed.insert("%artist%/%title%");
+        assert!(ed.pattern_error().unwrap().starts_with("Rename files"));
+        ed.start_save();
+        assert!(ed.saving.is_none() && ed.error.is_some());
+    }
+
+    #[test]
+    fn saving_renames_on_disk_and_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("tuinamp-rename-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b, taken) = (dir.join("a.mp3"), dir.join("b.mp3"), dir.join("Taken.mp3"));
+        for p in [&a, &b, &taken] {
+            std::fs::write(p, b"x").unwrap();
+        }
+        let ok = run(Job { path: a.clone(), changes: vec![], to: Some(Ok(dir.join("New.mp3"))) });
+        assert_eq!(ok.moved, Some(dir.join("New.mp3")));
+        assert!(!a.exists() && dir.join("New.mp3").exists());
+        let no = run(Job { path: b.clone(), changes: vec![], to: Some(Ok(taken.clone())) });
+        assert!(no.moved.is_none() && no.error.is_some() && b.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

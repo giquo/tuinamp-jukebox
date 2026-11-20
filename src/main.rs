@@ -24,6 +24,7 @@ mod shuffle;
 mod spectrum;
 mod stretch;
 mod tag_edit;
+mod tag_pattern;
 mod theme;
 mod visualizer;
 mod waveform;
@@ -4870,6 +4871,8 @@ impl App {
         let Some(ed) = &mut self.tag_edit else { return };
         if !ed.dirty() {
             ed.error = Some("Nothing changed yet".into());
+        } else if let Some(e) = ed.pattern_error() {
+            ed.error = Some(e);
         } else if !ed.bulk() {
             ed.start_save();
         } else if ed.plan().is_empty() {
@@ -4879,41 +4882,69 @@ impl App {
         }
     }
 
-    /// A save finished: refresh everything that shows those tags. Files
-    /// that failed stay listed in the dialog.
+    /// A save finished: refresh everything that shows those tags, and
+    /// follow the files that were renamed. Files that failed stay listed
+    /// in the dialog.
     fn poll_tag_save(&mut self) {
         let Some(results) = self.tag_edit.as_mut().and_then(TagEditor::poll) else {
             return;
         };
-        let mut ok = Vec::new();
+        let mut written = Vec::new();
+        let mut moves = Vec::new();
         let mut failed = Vec::new();
-        for (path, r) in results {
-            match r {
-                Ok(()) => ok.push(path),
-                Err(e) => failed.push((path, e)),
+        for d in results {
+            let now = d.moved.clone().unwrap_or_else(|| d.path.clone());
+            if d.written {
+                written.push(now);
+            }
+            if let Some(to) = d.moved {
+                moves.push((d.path.clone(), to));
+            }
+            if let Some(e) = d.error {
+                failed.push((d.path, e));
             }
         }
-        self.apply_saved_tags(&ok);
-        let n = ok.len();
-        let s = if n == 1 { "" } else { "s" };
+        self.apply_saved_tags(&written, &moves);
+        let plural = |n: usize| if n == 1 { "" } else { "s" };
+        let (n, m) = (written.len(), moves.len());
+        let mut done = match (n, m) {
+            (0, 0) => "Nothing saved".to_string(),
+            (n, 0) => format!("Saved the tags of {n} file{}", plural(n)),
+            (0, m) => format!("Renamed {m} file{}", plural(m)),
+            (n, m) => format!("Saved the tags of {n} file{}, renamed {m}", plural(n)),
+        };
         if failed.is_empty() {
             self.tag_edit = None;
-            self.status = format!("Saved the tags of {n} file{s}");
         } else {
-            self.status = format!("Saved {n} file{s}, {} failed", failed.len());
+            done = format!("{done}; {} failed", failed.len());
             if let Some(ed) = &mut self.tag_edit {
                 ed.failed = failed;
             }
         }
+        self.status = done;
     }
 
-    /// Re-read the files just written, and update the database, the
-    /// library, the playlist and the player with what they say now.
-    fn apply_saved_tags(&mut self, paths: &[PathBuf]) {
-        if paths.is_empty() {
+    /// Files were saved (`written`, at their new names) and renamed
+    /// (`moves`: old, new): update the database, the library, the lists
+    /// and the player with what they are now.
+    fn apply_saved_tags(&mut self, written: &[PathBuf], moves: &[(PathBuf, PathBuf)]) {
+        if written.is_empty() && moves.is_empty() {
             return;
         }
-        let changed: HashSet<&PathBuf> = paths.iter().collect();
+        let moved: HashMap<PathBuf, PathBuf> = moves.iter().cloned().collect();
+        let mv = |p: &mut PathBuf| {
+            if let Some(to) = moved.get(p) {
+                *p = to.clone();
+            }
+        };
+        if !moves.is_empty()
+            && let Some(db) = &mut self.db
+            && let Err(e) = library::db::rename_paths(db, moves)
+        {
+            self.status = format!("Couldn't update the library database: {e}");
+        }
+        let changed: HashSet<PathBuf> = written.iter().chain(moved.values()).cloned().collect();
+        let rewritten: HashSet<&PathBuf> = written.iter().collect();
         let now = library::scan::unix_now();
         let mut upserts = Vec::new();
         let tracks: Vec<_> = self
@@ -4921,9 +4952,10 @@ impl App {
             .items
             .iter()
             .map(|it| {
-                let old = &it.track;
-                if !changed.contains(&old.path) {
-                    return old.clone();
+                let mut old = it.track.clone();
+                mv(&mut old.path);
+                if !rewritten.contains(&old.path) {
+                    return old;
                 }
                 match library::scan::read_path(&old.path, now) {
                     Some(mut t) => {
@@ -4934,7 +4966,7 @@ impl App {
                         upserts.push(t.clone());
                         t
                     }
-                    None => old.clone(),
+                    None => old,
                 }
             })
             .collect();
@@ -4946,12 +4978,15 @@ impl App {
         }
 
         // Swap in the new library, keeping the cursor on the same track
-        // even if its album or artist changed.
-        let selected = self
+        // even if its album or artist (or its name) changed.
+        let mut selected = self
             .browser
             .tracks
             .get(self.browser.sel[2])
             .map(|&i| self.lib.items[i].track.path.clone());
+        if let Some(p) = &mut selected {
+            mv(p);
+        }
         self.lib = Library::new(tracks);
         self.browser.reload(&self.lib);
         self.visual = None;
@@ -4962,7 +4997,7 @@ impl App {
             self.browser.reveal(&self.lib, i);
         }
 
-        // The playlist keeps its own copy of titles and artists.
+        // The lists keep their own copy of paths, titles and artists.
         let by_path: HashMap<&PathBuf, &library::Item> = self
             .lib
             .items
@@ -4971,13 +5006,36 @@ impl App {
             .map(|it| (&it.track.path, it))
             .collect();
         let refresh = |e: &mut Entry| {
+            mv(&mut e.path);
             if let Some(it) = by_path.get(&e.path) {
                 *e = Entry::from_item(it);
             }
         };
         self.playlist.entries.iter_mut().for_each(refresh);
-        if let PlayFrom::Library(q) = &mut self.play_from {
-            q.entries.iter_mut().for_each(refresh);
+        self.play_queue.entries.iter_mut().for_each(refresh);
+        self.cut.iter_mut().for_each(refresh);
+        for from in [Some(&mut self.play_from), self.resume_from.as_mut()].into_iter().flatten() {
+            if let PlayFrom::Library(q) = from {
+                q.entries.iter_mut().for_each(refresh);
+            }
+        }
+        if !moved.is_empty() {
+            self.playlist_saved.iter_mut().for_each(mv);
+            self.library_order.iter_mut().for_each(mv);
+            self.shuffled.rename(&moved);
+            for p in [&mut self.cover_for, &mut self.wave_failed].into_iter().flatten() {
+                mv(p);
+            }
+            if let Some((p, _)) = &mut self.waveform {
+                mv(p);
+            }
+            if let Some(p) = &mut self.loaded {
+                mv(p);
+            }
+            // Saved playlists on disk, so they still find the tracks.
+            if saved::rename_paths(&self.playlists_dir, &moved) > 0 {
+                self.refresh_saved(None);
+            }
         }
         // Resend the title to the desktop and the notification.
         self.notified = None;
@@ -4987,9 +5045,9 @@ impl App {
         }
 
         // The file playing was rewritten under the decoder: reopen it
-        // where it was.
+        // where it was. (Only renamed, it plays on from the open file.)
         if let Some(path) = self.loaded.clone()
-            && changed.contains(&path)
+            && rewritten.contains(&path)
             && let Some(audio) = &self.audio
             && audio.load(&path).is_ok()
         {

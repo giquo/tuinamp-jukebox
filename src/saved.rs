@@ -8,6 +8,7 @@
 //! library when the track is in it, and from the `#EXTINF` line otherwise.
 
 use std::{
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -123,6 +124,45 @@ pub fn write(dir: &Path, name: &str, entries: &[Entry]) -> io::Result<PathBuf> {
     fs::write(&tmp, text)?;
     fs::rename(&tmp, &path)?;
     Ok(path)
+}
+
+/// Files were renamed: point the saved playlists that have them at the new
+/// names. Returns how many playlists changed.
+pub fn rename_paths(dir: &Path, moves: &HashMap<PathBuf, PathBuf>) -> usize {
+    let mut changed = 0;
+    for list in list(dir) {
+        let Ok(text) = fs::read_to_string(&list.path) else { continue };
+        let base = list.path.parent().unwrap_or(dir);
+        let mut hit = false;
+        let lines: Vec<String> = text
+            .lines()
+            .map(|line| {
+                let l = line.trim().trim_start_matches('\u{feff}');
+                if l.is_empty() || l.starts_with('#') || l.contains("://") && !l.starts_with("file://") {
+                    return line.to_string();
+                }
+                let path = PathBuf::from(l.strip_prefix("file://").unwrap_or(l));
+                let path = if path.is_absolute() { path } else { base.join(path) };
+                match moves.get(&path) {
+                    Some(to) => {
+                        hit = true;
+                        to.to_string_lossy().into_owned()
+                    }
+                    None => line.to_string(),
+                }
+            })
+            .collect();
+        if !hit {
+            continue;
+        }
+        let tmp = base.join(format!(".{}.{EXT}.tmp", list.name));
+        let mut out = lines.join("\n");
+        out.push('\n');
+        if fs::write(&tmp, out).and_then(|()| fs::rename(&tmp, &list.path)).is_ok() {
+            changed += 1;
+        }
+    }
+    changed
 }
 
 pub fn file_for(dir: &Path, name: &str) -> PathBuf {

@@ -140,15 +140,17 @@ and fix them here.
   Fields with the same value on every selected track show that value; fields that differ
   show `<multiple values>` and are left untouched unless the user types something.
   Typical uses: fix the album artist or year of a whole album, mark an album as a compilation.
-- Bulk helpers (planned, 0.6.0): auto-number tracks in the current order; fill tags from the
-  file name (`%track% - %title%`) and vice versa.
+- Bulk helpers: auto-number tracks in the current order (done, 0.2.0); fill tags from the
+  file name (`%track% - %title%`) and vice versa (done, 0.6.0: the "From filename" and
+  "Rename files" rows, for one track or many). Renamed files keep their play counts and
+  waveforms, and the playlist, queue, session and saved playlists follow them.
 - Before saving, show a summary ("Change album artist on 14 files?") and ask to confirm.
 - Writing uses `lofty` (it writes ID3v2, Vorbis comments, MP4 atoms...). After a save, update
   the SQLite row straight away so the library refreshes without a rescan.
 - Files that can't be written (WMA, unreadable tags, read-only folders) are listed with the reason.
 - Keys: `i` (or `␣ t i`) opens the editor on the selection; `␣ t b` starts a VISUAL
   selection in the Tracks pane; `Space` picks single tracks in VISUAL. `e` is kept
-  for enqueue, as in cmus. (done, except the file-name helpers)
+  for enqueue, as in cmus. (done)
 
 #### Radio Station
 - Play Icecast/Shoutcast HTTP streams (MP3, AAC-LC, Ogg Vorbis), also through `.m3u` / `.pls` links. (done)
@@ -181,7 +183,7 @@ and fix them here.
 
 ### UI / UX
 - Album art display (`ratatui-image`: Kitty / Sixel / halfblocks fallback). (later)
-- Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). Persisting the choice comes with the config file.
+- Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). The choice is kept in `settings.conf` (done); it moves to the TOML config in 0.7.0.
 - **User themes** (planned, 0.7.0): create a theme in Settings → Theme (from scratch or
   starting from a copy of any theme), and edit or delete it later. Only user themes can be
   edited; built-in ones stay as they are. Each is a file in `~/.config/tuinamp/themes/`.
@@ -204,7 +206,7 @@ and fix them here.
 - ❓ Modes: just Normal + Search, or also Visual/Command (`:save name`, `:q`)?
 
 ### System integration
-- **MPRIS** (`mpris-server` crate): media keys, desktop widgets, `playerctl`.
+- **MPRIS** (done, through `souvlaki`): media keys, desktop widgets, `playerctl`.
 - Desktop notification on track change (optional).
 - Last.fm / ListenBrainz scrobbling. (later)
 - Lyrics (`.lrc` files, synced). (later)
@@ -261,13 +263,13 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 ---
 
 ## Roadmap
-1. Play a single local file: play/pause/stop/seek/volume, head unit with time + kbps.
-2. Playlist: next/previous, shuffle, repeat.
-3. Library: scan, 3-pane browser, SQLite cache. (done: scan, cache, browser, search, themes)
-4. Queue + saved playlists.
-5. Vim motions, config file, MPRIS.
-6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5).
-7. Visualizer, EQ, playback speed, A-B repeat. (done: visualizer, speed, A-B repeat)
-8. Radio. (done: streams, titles, station list, recording)
+1. Play a single local file: play/pause/stop/seek/volume, head unit with time + kbps. (done, 0.1.0)
+2. Playlist: next/previous, shuffle, repeat. (done: 0.1.0, shuffle in 0.3.0)
+3. Library: scan, 3-pane browser, SQLite cache. (done, 0.1.0: scan, cache, browser, search, themes; file watching later)
+4. Queue + saved playlists. (done, 0.2.0 and 0.3.0)
+5. Vim motions, config file, MPRIS. (done: vim motions, MPRIS; the config file is 0.7.0)
+6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5). (done, 0.2.0; file-name helpers in 0.6.0)
+7. Visualizer, EQ, playback speed, A-B repeat. (done, 0.5.0: visualizer, speed, A-B repeat; the EQ is 0.8.0)
+8. Radio. (done: streams, titles, station list, recording; HLS, HE-AAC and Opus are 0.9.0)
 9. YouTube Music. (done for 0.4.0: search, links, cache, My YouTube; YouTube Music's own search later)
 10. Distribution: deb, rpm, Linux binaries, Termux, Windows, macOS (for 1.0.0).

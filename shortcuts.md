@@ -148,8 +148,15 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `Enter` | Next field · save on the last |
 | `Space` | Toggle a checkbox |
 | `Ctrl+s` | Save (several tracks: asks first) |
-| `Ctrl+u` | Clear the field (fields that differ: on all) |
+| `Ctrl+u` | Clear the field (fields that differ: on all) · on From filename / Rename files: turn it off |
 | `Ctrl+r` | Undo the field |
+
+The last two rows take a pattern such as `%track% - %title%`. **From filename**
+reads tags out of each file's name (a `/` takes folders too:
+`%artist%/%album%/%track% - %title%`; `%skip%` skips a part). **Rename files**
+names each file after its tags as saved, in the same folder, with the track as
+01, 02… Fields: `%title%` `%artist%` `%albumartist%` `%album%` `%year%`
+`%genre%` `%track%` `%tracktotal%` `%disc%` `%disctotal%`.
 | `␣ t i` / `␣ t b` | Edit tags · bulk edit (select tracks first) |
 | `Esc` | Close |
 

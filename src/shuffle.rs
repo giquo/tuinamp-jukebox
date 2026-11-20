@@ -36,6 +36,15 @@ impl Shuffle {
         Self { history: Vec::new(), pos: 0, rng: seed | 1 }
     }
 
+    /// Files were renamed: follow them.
+    pub fn rename(&mut self, moves: &std::collections::HashMap<PathBuf, PathBuf>) {
+        for p in &mut self.history {
+            if let Some(to) = moves.get(p) {
+                *p = to.clone();
+            }
+        }
+    }
+
     /// Forget what played: a fresh round (shuffle turned on or off).
     pub fn reset(&mut self) {
         self.history.clear();

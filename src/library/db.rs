@@ -188,6 +188,22 @@ pub fn apply_changes(conn: &mut Connection, upserts: &[Track], removed: &[PathBu
 }
 
 // Linux file names are raw bytes and don't have to be valid UTF-8, so the
+/// Files renamed (old path, new path): their rows, play counts and cached
+/// waveforms go with them.
+pub fn rename_paths(conn: &mut Connection, moves: &[(PathBuf, PathBuf)]) -> Result<()> {
+    let tx = conn.transaction()?;
+    {
+        let mut tracks = tx.prepare("UPDATE tracks SET path = ?2 WHERE path = ?1")?;
+        let mut waves = tx.prepare("UPDATE waveforms SET path = ?2 WHERE path = ?1")?;
+        for (from, to) in moves {
+            tracks.execute([path_to_bytes(from), path_to_bytes(to)])?;
+            waves.execute([path_to_bytes(from), path_to_bytes(to)])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// The cached waveform of `path`, if it was made from the file as it is
 /// now (same `mtime` and `size`).
 pub fn load_waveform(conn: &Connection, path: &Path, mtime: i64, size: i64) -> Option<Vec<u8>> {
