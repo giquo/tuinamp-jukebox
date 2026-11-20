@@ -10,6 +10,33 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-20
+
+### Changed
+- `?` opens the cheatsheet already filtering: type straight away, no `/`
+  first. The arrows scroll meanwhile; Enter keeps the filter (then `j` / `k`
+  scroll and `/` types again); Esc clears it, or closes the cheatsheet when
+  nothing is typed, and so does `?`.
+
+### Added
+- Tag editor: two rows for file names, on one track or many. **From
+  filename** reads tags out of each file's name with a pattern like
+  `%track% - %title%`; a `/` in it reads folders too
+  (`%artist%/%album% (%year%)/%track% - %title%`), and `%skip%` skips a
+  part. The fields it reads come from each name and can't be typed in
+  meanwhile; files whose name doesn't fit keep their tags. **Rename
+  files** names each file after its tags (the new ones), in its folder,
+  with the track as 01, 02… (001 on albums of 100 tracks or more).
+  Characters a file name can't have (`/ \ : * ? " < > |`) become `_`.
+  Under each one, a preview of the first file, and how many don't fit.
+- Renamed files keep their play count, date added and waveform, and the
+  library, playlist, queue, session and saved playlists follow them. A
+  file is never renamed over another one, nor two to the same name.
+
+### Fixed
+- Loading one of your own files changed its modified time (since 0.4.0,
+  meant only for YouTube songs), so the next start read it again.
+
 ## [0.5.1] - 2026-11-20
 
 ### Fixed
@@ -352,14 +379,9 @@ release; fixes in between bump the patch number (0.5.1, 0.5.2, ...).
 Saved playlists, restoring the session (0.2.0) and the play queue with
 shuffle (0.2.0, 0.3.0) were milestones of their own and are done. YouTube,
 fades and crossfade, and the memory and CPU work came first and made
-0.4.0; speed, A-B repeat and the visualizer looks made 0.5.0. So the tag
-editor and config each moved one number later again, and the equalizer
-stays as a milestone of its own.
-
-### 0.6.0 - Tag editor
-- The single-track form and bulk editing are in (in 0.2.0). Still to
-  come: fill tags from the file name (`%track% - %title%`) and the other way
-  round.
+0.4.0; speed, A-B repeat and the visualizer looks made 0.5.0. The tag
+editor was finished in 0.6.0 with the file-name helpers (the form and bulk
+editing came in 0.2.0). The equalizer stays as a milestone of its own.
 
 ### 0.7.0 - Config
 - A TOML config file (music folders, theme, glyph mode) that replaces
@@ -411,7 +433,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.3.0...v0.4.0
