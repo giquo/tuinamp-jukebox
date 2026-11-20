@@ -634,4 +634,48 @@ mod tests {
         fade.fade_to(1.0, 0.0);
         assert!(tap(&fade, 0.0).all(|s| (s - 1.0).abs() < 1e-4));
     }
+
+    /// `secs` of a 440 Hz stereo sine at `rate`, the way a file is played.
+    fn sine(rate: u32, secs: f32) -> Tap<Stretch<SamplesBuffer>> {
+        let n = (secs * rate as f32) as usize;
+        let samples: Vec<f32> = (0..n)
+            .flat_map(|i| {
+                let s = (std::f32::consts::TAU * 440.0 * i as f32 / rate as f32).sin();
+                [s, s]
+            })
+            .collect();
+        let src = SamplesBuffer::new(ChannelCount::new(2).unwrap(), SampleRate::new(rate).unwrap(), samples);
+        let stretched = Stretch::new(src, Arc::new(Speed::new()), Arc::default());
+        Tap::new(stretched, Arc::default(), Arc::new(Gain::new(1.0)), 1.0)
+    }
+
+    #[test]
+    fn next_track_at_another_rate_keeps_its_pitch() {
+        // A 44.1 kHz track, then a 48 kHz one in the same player, as when
+        // one file replaces another. The mixer must notice the new rate,
+        // or the second plays slow and low.
+        let (mixer, mut out) = rodio::mixer::mixer(ChannelCount::new(2).unwrap(), SampleRate::new(48_000).unwrap());
+        let player = Player::connect_new(&mixer);
+        player.append(sine(44_100, 5.0));
+        player.play();
+        out.by_ref().take(48_000).for_each(drop);
+        // `clear` waits for the audio thread, so switch on another one,
+        // as the UI does, while this one plays.
+        let switch = std::thread::spawn(move || {
+            player.clear();
+            player.append(sine(48_000, 5.0));
+            player.play();
+            player
+        });
+        while !switch.is_finished() {
+            out.by_ref().take(480).for_each(drop);
+        }
+        let _player = switch.join().unwrap();
+        // Skip the switch, then count the left channel's zero crossings
+        // over a second: 880 for 440 Hz.
+        out.by_ref().take(48_000).for_each(drop);
+        let left: Vec<f32> = out.by_ref().take(96_000).step_by(2).collect();
+        let crossings = left.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+        assert!((crossings as i32 - 880).abs() < 10, "{crossings}");
+    }
 }

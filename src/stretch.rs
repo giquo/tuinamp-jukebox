@@ -64,8 +64,13 @@ impl Position {
 
 pub struct Stretch<S> {
     inner: S,
+    /// `inner`'s next sample, read one early: only once a sample is read
+    /// does a decoder tell the rate and channels it's in. So `inner`'s
+    /// rate and channels are always those of `ahead`, what comes next.
+    ahead: Option<Sample>,
     speed: Arc<Speed>,
     position: Arc<Position>,
+    /// The rate and channels being played (see `retune`).
     channels: usize,
     rate: u32,
     /// Piece length, the hop between pieces in the output (half a piece,
@@ -84,8 +89,10 @@ pub struct Stretch<S> {
     /// Input kept around (interleaved), from frame `in_start` on.
     input: Vec<f32>,
     in_start: u64,
-    /// `inner` ran out after this many frames.
+    /// `inner` ran out after this many frames, or (`switching`) changes
+    /// its rate or channels there.
     end: Option<u64>,
+    switching: bool,
     /// Where the next piece ideally comes from, and where the last one did.
     ideal: f64,
     prev: Option<u64>,
@@ -94,7 +101,7 @@ pub struct Stretch<S> {
     /// Output ready to hand out, and how much of it has been.
     out: Vec<f32>,
     out_at: usize,
-    /// Frames of the track played so far, in its own time, and a sample
+    /// Seconds of the track played so far, in its own time, and a sample
     /// counter for publishing it now and then.
     played: f64,
     counter: u32,
@@ -103,41 +110,72 @@ pub struct Stretch<S> {
 }
 
 impl<S: Source> Stretch<S> {
-    pub fn new(inner: S, speed: Arc<Speed>, position: Arc<Position>) -> Self {
-        let channels = inner.channels().get() as usize;
-        let rate = inner.sample_rate().get();
-        // ~46 ms pieces, even, so half a piece is a whole number of frames.
-        let piece = ((rate as f32 * 0.046) as usize).max(64) & !1;
-        let hop = piece / 2;
-        // Periodic Hann: overlapping by half, they sum to exactly 1.
-        let window = (0..piece)
-            .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / piece as f32).cos())
-            .collect();
+    pub fn new(mut inner: S, speed: Arc<Speed>, position: Arc<Position>) -> Self {
+        let ahead = inner.next();
         position.set(0.0);
-        Self {
+        let mut s = Self {
             inner,
+            ahead,
             speed,
             position,
-            channels,
-            rate,
-            piece,
-            hop,
-            reach: piece / 4,
-            window,
+            channels: 0,
+            rate: 0,
+            piece: 0,
+            hop: 0,
+            reach: 0,
+            window: Vec::new(),
             engaged: false,
             read: 0,
             input: Vec::new(),
             in_start: 0,
             end: None,
+            switching: false,
             ideal: 0.0,
             prev: None,
-            acc: vec![0.0; piece * channels],
+            acc: Vec::new(),
             out: Vec::new(),
             out_at: 0,
             played: 0.0,
             counter: 0,
             frame_pos: 0,
-        }
+        };
+        s.retune();
+        s
+    }
+
+    /// Whether what comes next is in another rate or channel count than
+    /// what's being played. Only meaningful between frames.
+    fn changed(&self) -> bool {
+        self.inner.channels().get() as usize != self.channels || self.inner.sample_rate().get() != self.rate
+    }
+
+    /// Take on `inner`'s rate and channels (at the start, after a seek, or
+    /// where a file changes them), sizing the pieces to them. Anything
+    /// kept from before is dropped: it was in the old ones.
+    fn retune(&mut self) {
+        self.channels = self.inner.channels().get() as usize;
+        self.rate = self.inner.sample_rate().get();
+        // ~46 ms pieces, even, so half a piece is a whole number of frames.
+        self.piece = ((self.rate as f32 * 0.046) as usize).max(64) & !1;
+        self.hop = self.piece / 2;
+        self.reach = self.piece / 4;
+        // Periodic Hann: overlapping by half, they sum to exactly 1.
+        let piece = self.piece;
+        self.window = (0..piece)
+            .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / piece as f32).cos())
+            .collect();
+        self.acc = vec![0.0; piece * self.channels];
+        self.engaged = false;
+        self.end = None;
+        self.switching = false;
+        self.frame_pos = 0;
+    }
+
+    /// `inner`'s next sample.
+    fn pull(&mut self) -> Option<Sample> {
+        let s = self.ahead.take()?;
+        self.ahead = self.inner.next();
+        Some(s)
     }
 
     /// Start stretching from where the input has got to.
@@ -152,11 +190,17 @@ impl<S: Source> Stretch<S> {
         self.out_at = 0;
     }
 
-    /// Read from `inner` until frame `until` is in (or it runs out).
+    /// Read from `inner` until frame `until` is in (or it runs out, or
+    /// changes rate or channels).
     fn fill(&mut self, until: u64) {
         while self.end.is_none() && self.in_start + (self.input.len() / self.channels) as u64 <= until {
+            if self.changed() && self.ahead.is_some() {
+                self.end = Some(self.read);
+                self.switching = true;
+                return;
+            }
             for c in 0..self.channels {
-                match self.inner.next() {
+                match self.pull() {
                     Some(s) => self.input.push(s),
                     None => {
                         // A frame cut short: drop its first samples.
@@ -214,14 +258,26 @@ impl<S: Source> Stretch<S> {
         best_of(&mut (rough.saturating_sub(3).max(lo)..=(rough + 3).min(hi)), 2)
     }
 
+    /// The input is used up (to its end, or to where it changes rate or
+    /// channels): no more pieces.
+    fn used_up(&self) -> bool {
+        self.end.is_some_and(|end| self.ideal.round() as u64 >= end)
+    }
+
+    /// Stretching, the output handed out and the input used up up to
+    /// where it changes rate or channels: what comes next is in the new.
+    fn at_switch(&self) -> bool {
+        self.engaged && self.switching && self.out_at >= self.out.len() && self.used_up()
+    }
+
     /// Lay down the next piece and make `hop` frames of output. False once
     /// the input is used up.
     fn next_piece(&mut self) -> bool {
         let speed = self.speed.get().clamp(0.1, 4.0) as f64;
-        let ideal = self.ideal.round() as u64;
-        if self.end.is_some_and(|end| ideal >= end) {
+        if self.used_up() {
             return false;
         }
+        let ideal = self.ideal.round() as u64;
         let need = ideal + (self.reach + self.piece) as u64;
         self.fill(need);
         let start = self.best_start(ideal);
@@ -253,11 +309,11 @@ impl<S: Source> Stretch<S> {
 
     /// One frame of output done: `speed` frames of the track went by.
     fn count(&mut self, speed: f64) {
-        self.played += speed;
+        self.played += speed / self.rate as f64;
         self.counter += 1;
         if self.counter >= 256 {
             self.counter = 0;
-            self.position.set(self.played / self.rate as f64);
+            self.position.set(self.played);
         }
     }
 }
@@ -266,12 +322,19 @@ impl<S: Source> Iterator for Stretch<S> {
     type Item = Sample;
 
     fn next(&mut self) -> Option<Sample> {
+        if self.at_switch() {
+            // On in the new rate or channels, stretching again if need be.
+            self.retune();
+        }
         if !self.engaged {
-            // Only between frames, so the stretcher starts on one.
+            // Only between frames, so a change, or the stretcher, starts on one.
+            if self.frame_pos == 0 && self.changed() && self.ahead.is_some() {
+                self.retune();
+            }
             if self.frame_pos == 0 && self.speed.get() != 1.0 {
                 self.engage();
             } else {
-                let s = self.inner.next()?;
+                let s = self.pull()?;
                 self.frame_pos += 1;
                 if self.frame_pos == self.channels {
                     self.frame_pos = 0;
@@ -282,6 +345,10 @@ impl<S: Source> Iterator for Stretch<S> {
             }
         }
         if self.out_at >= self.out.len() && !self.next_piece() {
+            if self.switching {
+                self.retune();
+                return self.next();
+            }
             return None;
         }
         let s = self.out[self.out_at];
@@ -294,15 +361,34 @@ impl<S: Source> Iterator for Stretch<S> {
 }
 
 impl<S: Source> Source for Stretch<S> {
+    /// Never None ("the same to the end"): rodio's mixer only looks at the
+    /// rate and channels again at a span's end, and the track after this
+    /// one, in the same player, may have others. Told None, it would play
+    /// a 48 kHz file after a 44.1 kHz one as if it were 44.1: slow and low.
     fn current_span_len(&self) -> Option<usize> {
-        None
+        if !self.engaged || self.at_switch() {
+            // Samples go straight through (next): the decoder's own spans.
+            return self.inner.current_span_len().or(Some(self.hop * self.channels));
+        }
+        // What's left of this piece's output, else the next piece's.
+        match self.out.len() - self.out_at {
+            0 => Some(self.hop * self.channels),
+            left => Some(left),
+        }
     }
 
+    /// Passing samples straight on, `inner`'s: those of what comes next.
     fn channels(&self) -> ChannelCount {
+        if !self.engaged || self.at_switch() {
+            return self.inner.channels();
+        }
         ChannelCount::new(self.channels as u16).unwrap_or(self.inner.channels())
     }
 
     fn sample_rate(&self) -> SampleRate {
+        if !self.engaged || self.at_switch() {
+            return self.inner.sample_rate();
+        }
         SampleRate::new(self.rate).unwrap_or(self.inner.sample_rate())
     }
 
@@ -312,14 +398,12 @@ impl<S: Source> Source for Stretch<S> {
 
     fn try_seek(&mut self, pos: Duration) -> Result<(), SeekError> {
         self.inner.try_seek(pos)?;
-        let frame = (pos.as_secs_f64() * self.rate as f64) as u64;
-        self.read = frame;
-        self.end = None;
-        self.frame_pos = 0;
-        self.played = frame as f64;
-        self.position.set(pos.as_secs_f64());
+        self.ahead = self.inner.next();
         // Back to passing samples on at 1×; else start afresh from here.
-        self.engaged = false;
+        self.retune();
+        self.read = (pos.as_secs_f64() * self.rate as f64) as u64;
+        self.played = pos.as_secs_f64();
+        self.position.set(pos.as_secs_f64());
         if self.speed.get() != 1.0 {
             self.engage();
         }
@@ -378,6 +462,89 @@ mod tests {
             let mid = &left[left.len() / 4..left.len() / 4 + 22_050];
             let crossings = mid.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
             assert!((crossings as i32 - 440).abs() < 15, "{speed}×: {crossings}");
+        }
+    }
+
+    /// 440 Hz, `secs` at `rate` in `channels`, then the same in others,
+    /// like a file that changes rate and channels partway. As rodio's
+    /// decoder does, it tells the new ones only once their first sample
+    /// is read.
+    struct TwoParts {
+        parts: [(u16, u32, Vec<f32>); 2],
+        part: usize,
+        at: usize,
+    }
+
+    impl TwoParts {
+        fn new(a: (u16, u32), b: (u16, u32), secs: f32) -> Self {
+            let make = |(ch, rate): (u16, u32)| {
+                let n = (secs * rate as f32) as usize;
+                let s = (0..n)
+                    .flat_map(|i| {
+                        let s = (std::f32::consts::TAU * 440.0 * i as f32 / rate as f32).sin() * 0.5;
+                        std::iter::repeat_n(s, ch as usize)
+                    })
+                    .collect();
+                (ch, rate, s)
+            };
+            Self { parts: [make(a), make(b)], part: 0, at: 0 }
+        }
+    }
+
+    impl Iterator for TwoParts {
+        type Item = Sample;
+        fn next(&mut self) -> Option<Sample> {
+            if self.at >= self.parts[self.part].2.len() {
+                if self.part == 1 {
+                    return None;
+                }
+                (self.part, self.at) = (1, 0);
+            }
+            self.at += 1;
+            Some(self.parts[self.part].2[self.at - 1])
+        }
+    }
+
+    impl Source for TwoParts {
+        fn current_span_len(&self) -> Option<usize> {
+            Some(self.parts[self.part].2.len() - self.at + 1)
+        }
+        fn channels(&self) -> ChannelCount {
+            ChannelCount::new(self.parts[self.part].0).unwrap()
+        }
+        fn sample_rate(&self) -> SampleRate {
+            SampleRate::new(self.parts[self.part].1).unwrap()
+        }
+        fn total_duration(&self) -> Option<Duration> {
+            None
+        }
+        fn try_seek(&mut self, _: Duration) -> Result<(), SeekError> {
+            Err(SeekError::NotSupported { underlying_source: "test" })
+        }
+    }
+
+    #[test]
+    fn a_change_of_rate_and_channels_partway_keeps_the_pitch() {
+        // 22.05 kHz mono, then 48 kHz stereo, 2 s each, through a player
+        // into a 48 kHz mixer as when playing. Both parts are 440 Hz: 880
+        // zero crossings a second, whatever the speed.
+        for speed in [1.0, 1.5] {
+            let (mixer, out) = rodio::mixer::mixer(ChannelCount::new(2).unwrap(), SampleRate::new(48_000).unwrap());
+            let player = rodio::Player::connect_new(&mixer);
+            let sp = Arc::new(Speed::new());
+            sp.set(speed);
+            let src = TwoParts::new((1, 22_050), (2, 48_000), 2.0);
+            player.append(Stretch::new(src, sp, Arc::default()));
+            player.play();
+            let left: Vec<f32> = out.take(48_000 * 2 * 4).step_by(2).collect();
+            // Each part plays for 2 s / speed: count over its middle half.
+            let part = (2.0 / speed * 48_000.0) as usize;
+            for (name, from) in [("first", part / 4), ("second", part + part / 4)] {
+                let mid = &left[from..from + part / 2];
+                let crossings = mid.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+                let per_sec = crossings as f32 / (mid.len() as f32 / 48_000.0);
+                assert!((per_sec - 880.0).abs() < 15.0, "{speed}×, {name} part: {per_sec}");
+            }
         }
     }
 }
