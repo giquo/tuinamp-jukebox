@@ -10,6 +10,16 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-20
+
+### Fixed
+- A file played after one with another sample rate (48 kHz after 44.1 kHz,
+  say) played at the first one's rate: slow and low, or fast and high.
+  Since 0.5.0, the speed control hid the change from the mixer. YouTube
+  songs too.
+- A file that changes sample rate or channels partway (chained Ogg, some
+  MP3 and AAC) keeps playing right, also at a speed other than 1×.
+
 ## [0.5.0] - 2026-11-19
 
 ### Added
@@ -401,7 +411,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.2.0...v0.3.0
