@@ -289,7 +289,7 @@ struct YtStream {
     attached: bool,
 }
 
-/// The `?` cheatsheet: sections of (keys, what they do).
+/// The F1 cheatsheet: sections of (keys, what they do).
 const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         n!("Normal"),
@@ -521,7 +521,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
 /// Width of the keys column in the cheatsheet.
 const HELP_KEY_WIDTH: usize = 14;
 
-/// The open `?` cheatsheet.
+/// The open F1 cheatsheet.
 #[derive(Default)]
 struct Help {
     /// Scrolled down this many lines.
@@ -730,7 +730,7 @@ struct App {
     quit: bool,
     /// Asking "Quit while playing?" before `q` really quits.
     confirm_quit: bool,
-    /// The `?` cheatsheet, when open.
+    /// The F1 cheatsheet, when open.
     help: Option<Help>,
     /// The Settings dialog (`␣ ,`), when open.
     settings_dialog: Option<SettingsDialog>,
@@ -3588,13 +3588,13 @@ impl App {
     /// Keys while the cheatsheet is open. It opens filtering: what you
     /// type narrows it straight away, the arrows scroll, Enter keeps the
     /// filter (then j/k scroll and `/` types again), and Esc clears it,
-    /// or closes the cheatsheet when there's nothing to clear. `?` with
-    /// nothing typed closes it too.
+    /// or closes the cheatsheet when there's nothing to clear. F1 (or `?`)
+    /// with nothing typed closes it too.
     fn on_help_key(&mut self, code: KeyCode) {
         let Some(h) = &mut self.help else { return };
         if h.typing {
             match code {
-                KeyCode::Esc | KeyCode::Char('?') if h.filter.is_empty() => {
+                KeyCode::Esc | KeyCode::Char('?') | KeyCode::F(1) if h.filter.is_empty() => {
                     self.help = None;
                     return;
                 }
@@ -3626,7 +3626,7 @@ impl App {
                 h.filter.clear();
                 h.top = 0;
             }
-            KeyCode::Esc | KeyCode::Char('?' | 'q') | KeyCode::Enter => self.help = None,
+            KeyCode::Esc | KeyCode::Char('?' | 'q') | KeyCode::F(1) | KeyCode::Enter => self.help = None,
             _ => {}
         }
     }
@@ -7347,84 +7347,6 @@ impl App {
 
     fn draw_status(&self, frame: &mut Frame, area: Rect) {
         let t = self.t();
-        // What Enter / d do depends on the focused panel, so say so.
-        // `@name` is that action's keys (see `keymap::Keymap::expand`).
-        let context: &[(&str, &str)] = match self.focus {
-            Focus::Library(_) if self.main_tab == 1 => &[
-                ("@radio.play", n!("play/stop")),
-                ("@radio.add", n!("add")),
-                ("@radio.edit", n!("edit")),
-                ("@radio.delete", n!("delete")),
-                ("@radio.record", n!("record")),
-                ("@radio.record_back", n!("record from back")),
-            ],
-            Focus::Library(_) if self.main_tab == 2 && self.yt_side && self.yt_profile.is_empty() => {
-                &[("@youtube_profile", n!("set a profile")), ("@focus_right", n!("results")), ("@my_youtube.filter", n!("search YouTube"))]
-            }
-            Focus::Library(_) if self.main_tab == 2 && self.yt_side => &[
-                ("@my_youtube.open", n!("show songs")),
-                ("@my_youtube.filter", n!("filter")),
-                ("@my_youtube.next_profile", n!("next profile")),
-                ("@my_youtube.reload", n!("reload lists")),
-                ("@copy_link", n!("copy link")),
-                ("@focus_right", n!("results")),
-            ],
-            Focus::Library(_) if self.main_tab == 2 && self.yt_open.is_some() => &[
-                ("@youtube.filter", n!("filter")),
-                ("@youtube_search", n!("search")),
-                ("@youtube.play", n!("play")),
-                ("@youtube.add", n!("add to playlist")),
-                ("@enqueue", n!("queue")),
-                ("@copy_link", n!("copy link")),
-            ],
-            Focus::Library(_) if self.main_tab == 2 => &[
-                ("@youtube.filter", n!("search YouTube")),
-                ("@youtube.play", n!("play")),
-                ("@youtube.add", n!("add to playlist")),
-                ("@enqueue", n!("queue")),
-                ("@copy_link", n!("copy link")),
-                ("@play_clipboard", n!("play link")),
-            ],
-            Focus::Library(2) => &[
-                ("@add_to_playlist", n!("add to playlist")),
-                ("@enqueue", n!("queue")),
-                ("@enter", n!("play from here")),
-                ("@edit_tags", n!("tags")),
-                ("@visual", n!("select")),
-            ],
-            Focus::Library(1) => &[
-                ("@add_to_playlist", n!("add to playlist")),
-                ("@enqueue", n!("queue")),
-                ("@enter", n!("play album")),
-                ("@edit_tags", n!("album tags")),
-            ],
-            Focus::Library(_) => &[("@add_to_playlist", n!("add to playlist")), ("@enqueue", n!("queue")), ("@edit_tags", n!("artist tags"))],
-            Focus::Playlist if self.playlist_tab == 0 => &[
-                ("@enter", n!("play")),
-                ("@playlist.cut", n!("cut")),
-                ("@playlist.paste_after @playlist.paste_before", n!("paste")),
-                ("@playlist.move_down @playlist.move_up", n!("move")),
-                ("@visual", n!("select")),
-                ("@playlist.find", n!("find")),
-                ("@enqueue", n!("queue")),
-                ("@save_playlist", n!("save")),
-            ],
-            Focus::Playlist if self.playlist_tab == 1 => &[
-                ("@manage.load", n!("load")),
-                ("@manage.append", n!("append")),
-                ("@enqueue", n!("queue")),
-                ("@manage.rename", n!("rename")),
-                ("@manage.delete", n!("delete")),
-            ],
-            Focus::Playlist if self.playlist_tab == 2 => &[
-                ("@queue.play", n!("play now")),
-                ("@queue.remove", n!("remove")),
-                ("@queue.move_down @queue.move_up", n!("move")),
-                ("@clear_queue", n!("clear")),
-            ],
-            Focus::Player => &[("@player.seek_back @player.seek_forward", n!("seek"))],
-            _ => &[],
-        };
         // Keys waiting for the rest of a sequence (Space, g, d d): what can
         // follow, from the keymap, so changed keys show up here too.
         let pending_badge = self.pending.as_ref().map_or("", |p| self.keys.badge(p));
@@ -7614,23 +7536,6 @@ impl App {
                 t.search,
                 &[(n!("type"), n!("words to match")), ("⏎", n!("keep filter")), ("Esc", n!("clear"))],
             )
-        } else if self.focus == Focus::Player && !self.searching {
-            (
-                t!(" NORMAL "),
-                t.accent,
-                &[
-                    ("@play_pause", n!("play/pause")),
-                    ("@player.seek_back @player.seek_forward", n!("seek")),
-                    ("@prev @next", n!("prev/next")),
-                    ("@slower @faster", n!("speed")),
-                    ("@normal_speed", "1×"),
-                    ("@ab_mark", n!("A-B")),
-                    ("@ab_type", n!("type A-B")),
-                    ("@volume_up @volume_down", n!("vol")),
-                    ("@next_visualizer", n!("visualizer")),
-                    ("@focus_left @focus_down @focus_up @focus_right", n!("panel")),
-                ],
-            )
         } else if self.searching {
             (
                 t!(" SEARCH "),
@@ -7647,52 +7552,14 @@ impl App {
                 ],
             )
         } else {
-            (
-                t!(" NORMAL "),
-                t.accent,
-                &[
-                    ("@focus_left @focus_down @focus_up @focus_right", n!("panel")),
-                    ("@down @up", n!("move")),
-                    ("@tracks.columns_left @tracks.columns_right", n!("columns")),
-                    ("@search", n!("search")),
-                    ("@play_pause", n!("play/pause")),
-                    ("g", n!("go to")),
-                    ("@prev @next", n!("prev/next")),
-                    ("@volume_up @volume_down", n!("vol")),
-                    ("@shuffle", n!("shuffle")),
-                    ("@repeat", n!("repeat")),
-                    ("@tab_playlist-@tab_youtube", n!("tabs")),
-                    ("@artist_mode", n!("artist mode")),
-                    ("@rescan", n!("rescan")),
-                    ("@next_theme", n!("theme")),
-                    ("@settings", n!("settings")),
-                    ("@help", n!("help")),
-                    ("@quit", n!("quit")),
-                ],
-            )
+            // The rest is in the cheatsheet, and on the bar while a key
+            // like `g` or Space waits for the next one.
+            (t!(" NORMAL "), t.accent, &[("@help", n!("help"))])
         };
         let mut spans = vec![
             Span::from(i18n::tr(mode)).bg(mode_color).fg(t.on_accent).bold(),
             Span::raw(" "),
         ];
-        let keys = if self.searching
-            || self.yt_filtering.is_some()
-            || self.tag_edit.is_some()
-            || self.name_dialog.is_some()
-            || self.ab_dialog.is_some()
-            || self.confirm.is_some()
-            || self.visual.is_some()
-            || self.pl_visual.is_some()
-            || self.pl_searching.is_some()
-            || self.settings_dialog.is_some()
-            || self.pending.is_some()
-            || self.station_edit.is_some()
-            || self.confirm_delete.is_some()
-        {
-            keys
-        } else {
-            &[context, keys].concat()
-        };
         let keys: Vec<(String, String)> = if self.pending.is_some() {
             pending_keys
         } else {
@@ -7713,7 +7580,8 @@ impl App {
             Some((done, total)) => t!("Reading tags {done}/{total}…", done = done, total = total),
             None => self.status.clone(),
         };
-        let right = Line::from(format!("{right} ").fg(t.muted));
+        // In the mode's color, like the keys on the left.
+        let right = Line::from(format!("{right} ").fg(mode_color));
         let [left_area, right_area] = Layout::horizontal([
             Constraint::Fill(1),
             Constraint::Length(right.width() as u16),
@@ -7832,7 +7700,7 @@ fn draw_confirm_quit(t: &Theme, frame: &mut Frame, area: Rect) {
     );
 }
 
-/// The `?` cheatsheet, centered over everything. Two columns when there's
+/// The F1 cheatsheet, centered over everything. Two columns when there's
 /// room (Normal on the left, the rest on the right), else one that scrolls.
 /// Only rows matching the `/` filter show. The scroll position is clamped
 /// here to what there is to scroll.

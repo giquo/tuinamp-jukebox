@@ -190,7 +190,7 @@ and fix them here.
   - The editor shows the theme file's path in a read-only field. In it, vim `v` selects
     and `y` yanks (copies) the path, or a part of it.
 - Nerd Font glyphs with a Unicode or ASCII fallback (done, 0.7.0: Settings → Theme `i`, `--glyphs`).
-- Help overlay (`?`) listing keybindings.
+- Help overlay (`F1`) listing keybindings.
 - Status bar: current mode, key hints, messages.
 - Mouse support: click buttons, seek/volume bars, select list items, scroll.
   - Ratatui has no built-in click handling: store each widget's `Rect` and hit-test mouse events manually.

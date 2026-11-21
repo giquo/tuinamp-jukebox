@@ -19,6 +19,13 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 - `g 0` … `g 9` jump to that tenth of the track, like YouTube's number keys
   (`g 5` is halfway). While `g` waits, the seek bar shows where each lands.
 
+### Changed
+- The status line shows only `F1 help` in normal mode; every key is in the
+  cheatsheet, and the bar still lists what can follow `g`, Space and the
+  other sequences, and the keys of dialogs, search and VISUAL.
+- The cheatsheet opens with `F1` instead of `?` (`?` still closes it).
+- The status message on the right is in the mode's color.
+
 ## [0.7.0] - 2026-11-20
 
 The config milestone.

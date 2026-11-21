@@ -56,7 +56,7 @@ unless a row says otherwise.
 | `T` | Next theme (stays light or dark) | |
 | `␣ s t` / `␣ s y` | Sort albums by title / year | |
 | `␣ ,` | Settings | |
-| `?` | Cheatsheet, filtering as you type (Enter keeps the filter, then `j`/`k` scroll and `/` types again) | |
+| `F1` | Cheatsheet, filtering as you type (Enter keeps the filter, then `j`/`k` scroll and `/` types again) | |
 | `q` | Quit | Asks while playing |
 
 Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:` album,
@@ -217,7 +217,7 @@ Keys are written like `c`, `P`, `<`, `Ctrl+s`, `Space`, `Enter`, `Esc`, `Tab`, `
 `Delete`, `Up` `Down` `Left` `Right`, `Home` `End`, `PageUp` `PageDown`, `F1`–`F12`.
 Swapping two keys works. A changed key that's another action's already, in the same place
 (or starts one of its sequences, like `g` and `g g`), is ignored and the action keeps its
-own keys; the status line says so at startup. The status line, the leader menus and `?`
+own keys; the status line says so at startup. The status line, the leader menus and `F1`
 show the keys as changed.
 
 Dialogs, search, VISUAL mode and Settings keep their keys.
