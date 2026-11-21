@@ -164,7 +164,7 @@ names each file after its tags as saved, in the same folder, with the track as
 
 | Keys | Where | Does |
 |---|---|---|
-| `Tab` / `Shift+Tab`, `1`–`5` | Everywhere | Next / previous tab, or straight to one |
+| `Tab` / `Shift+Tab`, `1`–`6` | Everywhere | Next / previous tab, or straight to one |
 | `l` `→` / `h` `←` | Everywhere but a YouTube cache row | Next / previous tab |
 | `Esc` / `q` | Everywhere | Close |
 | `a` / `d` | Library | Add / remove a music folder |
@@ -181,6 +181,7 @@ names each file after its tags as saved, in the same folder, with the track as
 | `s` / `S` | YouTube: cache | Sort by title → size → played / reverse |
 | `h` `l` `←` `→` | YouTube: a cached song | Scroll its name |
 | `u` | YouTube | Read the cache again |
+| `j` `k`, `Enter` | Language | Move, switch to it |
 
 ## Dialogs
 

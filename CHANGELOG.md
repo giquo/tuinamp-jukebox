@@ -10,6 +10,54 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-20
+
+The config milestone.
+
+### Added
+- `config.toml` and `state.toml` replace `settings.conf`. **config.toml**
+  (`~/.config/tuinamp/`) holds what you'd set by hand: music folders,
+  theme, icons, language, fades, radio and YouTube options, and keys.
+  Changes made in Settings edit only that value, so your comments and
+  order stay. **state.toml** (`~/.local/share/tuinamp/`, next to the
+  library) holds what changes as you use the app: volume, shuffle,
+  repeat, the visualizer… so turning the volume up never rewrites your
+  config. The first start moves `settings.conf` over and keeps it as
+  `settings.conf.old`. A config.toml that isn't valid TOML is kept as
+  `config.toml.bad` before a new one is written.
+- Icons without a Nerd Font: plain Unicode symbols, or ASCII. `i` (or a
+  click) in Settings → Theme, `--glyphs nerd|unicode|ascii`, or `glyphs`
+  in config.toml. In the plain sets panel titles are just their names.
+- Your own themes, in Settings → Theme: `n` makes one, `c` copies the
+  selected one (built in or yours), `e` edits one of yours, `d` deletes
+  it. The editor has the name, the ten colors as hex with a swatch each
+  and a preview, and the theme file's path, read-only: `v` selects part
+  of it and `y` copies it. Each theme is a file in
+  `~/.config/tuinamp/themes/`, listed under Yours. Built-in themes can't
+  be changed.
+- Keys can be changed in config.toml: `[keys]` for the global ones,
+  `[keys.playlist]`, `[keys.queue]`, `[keys.radio]`… for the others, by
+  action name: one key, a list, or `""` for none. Sequences like
+  `"Space n"` work, and so does swapping two keys. A changed key that
+  clashes with another action's is ignored, with a message at startup.
+  The status line, the leader menus and `?` show the keys as changed.
+  `tuinamp --keys` lists every action with its keys. Dialogs, search and
+  VISUAL keep their own keys. See `shortcuts.md`.
+- Languages: English, Español, Deutsch, Français, Italiano and
+  Português. The first start picks the system's language if it's one
+  of these (else English); Settings → Language changes it at once. The
+  translations are new and meant for review, Spanish first. Theme and
+  station names, tags, the comments in config.toml and command-line
+  errors stay in English.
+
+### Changed
+- `--help` lists the options (`--theme`, `--glyphs`) and `tuinamp
+  --keys`, and says Space , opens Settings (it said S).
+- A message from startup (moved settings, a theme or key that couldn't
+  be used) stays over the first scan's report.
+- The player's controls row sizes to its buttons, which are wider with
+  ASCII icons.
+
 ## [0.6.0] - 2026-11-20
 
 ### Changed
@@ -381,23 +429,8 @@ shuffle (0.2.0, 0.3.0) were milestones of their own and are done. YouTube,
 fades and crossfade, and the memory and CPU work came first and made
 0.4.0; speed, A-B repeat and the visualizer looks made 0.5.0. The tag
 editor was finished in 0.6.0 with the file-name helpers (the form and bulk
-editing came in 0.2.0). The equalizer stays as a milestone of its own.
-
-### 0.7.0 - Config
-- A TOML config file (music folders, theme, glyph mode) that replaces
-  `settings.conf`, migrating existing settings.
-- Remappable keys, done once the key map has settled.
-- An ASCII fallback when there's no Nerd Font.
-- User themes: create one in Settings → Theme (from scratch or from a copy
-  of any theme), then edit or delete it. Built-in themes can't be edited.
-  Saved as files in `~/.config/tuinamp/themes/`. The editor shows the
-  file's path in a read-only field, where `v` selects and `y` copies it.
-- Languages: English, Español, Deutsch, Français, Italiano and Português,
-  each listed under its own name. On the first start the system language is
-  picked if it's one of these (`LANG` / `LC_ALL` on Linux, macOS and Termux;
-  the user locale on Windows), else English. Changeable in a Language tab
-  in Settings, saved in the config file. Every UI string goes through one
-  lookup, so adding a language later is one more file.
+editing came in 0.2.0), and the config file, icons, user themes, keys and
+languages made 0.7.0. The equalizer stays as a milestone of its own.
 
 ### 0.8.0 - Equalizer
 - 10 bands, with presets. Speed and A-B repeat, once part of this
@@ -433,7 +466,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.4.0...v0.5.0

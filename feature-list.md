@@ -183,13 +183,13 @@ and fix them here.
 
 ### UI / UX
 - Album art display (`ratatui-image`: Kitty / Sixel / halfblocks fallback). (later)
-- Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). The choice is kept in `settings.conf` (done); it moves to the TOML config in 0.7.0.
-- **User themes** (planned, 0.7.0): create a theme in Settings → Theme (from scratch or
+- Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). The choice is kept in `config.toml` (done, 0.7.0).
+- **User themes** (done, 0.7.0): create a theme in Settings → Theme (from scratch or
   starting from a copy of any theme), and edit or delete it later. Only user themes can be
   edited; built-in ones stay as they are. Each is a file in `~/.config/tuinamp/themes/`.
   - The editor shows the theme file's path in a read-only field. In it, vim `v` selects
     and `y` yanks (copies) the path, or a part of it.
-- Nerd Font glyphs with an ASCII fallback option.
+- Nerd Font glyphs with a Unicode or ASCII fallback (done, 0.7.0: Settings → Theme `i`, `--glyphs`).
 - Help overlay (`?`) listing keybindings.
 - Status bar: current mode, key hints, messages.
 - Mouse support: click buttons, seek/volume bars, select list items, scroll.
@@ -202,7 +202,7 @@ and fix them here.
 - Number keys switch tabs, like cmus views: `1`-`3` Playlist / Manage / Queue, `4`-`6` Library / Radio / Youtube. `Tab` is free.
 - `Space` play/pause; `<`/`>` previous/next; `-`/`+` volume; `m` mute.
 - `dd` remove from playlist/queue, `p` paste (move tracks), `v` visual selection for multiple tracks.
-- Keybindings remappable via config.
+- Keybindings remappable via config (done, 0.7.0: `[keys]` in config.toml, `tuinamp --keys` lists them).
 - ❓ Modes: just Normal + Search, or also Visual/Command (`:save name`, `:q`)?
 
 ### System integration
@@ -212,7 +212,8 @@ and fix them here.
 - Lyrics (`.lrc` files, synced). (later)
 
 ### Config & state
-- Config file in TOML (`~/.config/tuinamp/config.toml`): music folders, theme, keybindings, glyph mode.
+- Config file in TOML (`~/.config/tuinamp/config.toml`): music folders, theme, keybindings, glyph mode, language (done, 0.7.0). What the app changes as it's used (volume, shuffle, repeat…) is in `~/.local/share/tuinamp/state.toml`.
+- Languages: English, Español, Deutsch, Français, Italiano, Português (done, 0.7.0; Settings → Language).
 - Restore last session: playlist, current track and position, volume, shuffle/repeat state.
 
 ### Distribution (1.0.0)
@@ -267,7 +268,7 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 2. Playlist: next/previous, shuffle, repeat. (done: 0.1.0, shuffle in 0.3.0)
 3. Library: scan, 3-pane browser, SQLite cache. (done, 0.1.0: scan, cache, browser, search, themes; file watching later)
 4. Queue + saved playlists. (done, 0.2.0 and 0.3.0)
-5. Vim motions, config file, MPRIS. (done: vim motions, MPRIS; the config file is 0.7.0)
+5. Vim motions, config file, MPRIS. (done: vim motions, MPRIS; the config file in 0.7.0)
 6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5). (done, 0.2.0; file-name helpers in 0.6.0)
 7. Visualizer, EQ, playback speed, A-B repeat. (done, 0.5.0: visualizer, speed, A-B repeat; the EQ is 0.8.0)
 8. Radio. (done: streams, titles, station list, recording; HLS, HE-AAC and Opus are 0.9.0)
