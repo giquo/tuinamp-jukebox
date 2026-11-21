@@ -1023,6 +1023,8 @@ impl App {
         let mut browser = Browser::new();
         browser.mode = settings.artist_mode;
         browser.album_sort = settings.album_sort;
+        browser.track_sort = settings.track_sort;
+        browser.track_desc = settings.track_desc;
         browser.rebuild(&lib);
         let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone(), lib.len()));
         let music_dirs = settings.music_dirs.clone();
@@ -1182,6 +1184,8 @@ impl App {
             music_dirs: self.music_dirs.clone(),
             theme: self.theme,
             album_sort: self.browser.album_sort,
+            track_sort: self.browser.track_sort,
+            track_desc: self.browser.track_desc,
             artist_mode: self.browser.mode,
             volume: self.volume,
             shuffle: self.shuffle,
@@ -5713,6 +5717,8 @@ impl App {
             // offset to what's actually worth scrolling to.
             A::ColumnsLeft => self.track_col = self.track_col.saturating_sub(1),
             A::ColumnsRight => self.track_col += 1,
+            A::SortTracks => self.browser.next_track_sort(&self.lib),
+            A::ReverseTracks => self.browser.flip_track_sort(&self.lib),
 
             A::SavePlaylist => self.save_playlist(),
             A::SaveAs => self.open_save_as(),
@@ -7237,8 +7243,12 @@ impl App {
         let view = columns::view(track_body.width, &mut self.track_col);
         let last = view.cols.len() - 1;
         let header = view.cols.iter().enumerate().map(|(n, c)| {
-            // Arrows on the edges of the scrolling part hint at hidden columns.
-            let name = c.header();
+            // Arrows on the edges of the scrolling part hint at hidden
+            // columns; ▲ ▼ by the column the tracks are sorted by.
+            let name = match c.sort() == b.track_sort {
+                true => format!("{}{}", c.header(), if b.track_desc { "▼" } else { "▲" }),
+                false => c.header().to_string(),
+            };
             if n == columns::PINNED_LEFT.len() && view.more_left {
                 format!("◂ {name}")
             } else if n == last - columns::PINNED_RIGHT.len() && view.more_right {

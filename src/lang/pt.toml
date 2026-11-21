@@ -591,6 +591,8 @@
 "columns" = "colunas"
 "columns left" = "colunas à esquerda"
 "columns right" = "colunas à direita"
+"sort tracks by the next column" = "ordenar faixas pela próxima coluna"
+"sort tracks the other way" = "ordenar faixas ao contrário"
 "complete" = "completar"
 "completes the path)" = "completa o caminho)"
 "copy" = "copiar"

@@ -10,6 +10,13 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- Sort the Tracks pane by any column: `o` goes to the next column (Title,
+  Artist, Album, Year, Genre, Plays, Bitrate, Rate, Time, then back to play
+  order), `O` sorts the other way. The header marks the column with ▲ or ▼;
+  tracks with no value go last, and the selected track stays selected.
+  The order is kept in `state.toml` (`track_sort`, `track_desc`).
+
 ## [0.7.0] - 2026-11-20
 
 The config milestone.

@@ -591,6 +591,8 @@
 "columns" = "Spalten"
 "columns left" = "Spalten nach links"
 "columns right" = "Spalten nach rechts"
+"sort tracks by the next column" = "Titel nach der nächsten Spalte sortieren"
+"sort tracks the other way" = "Titel andersherum sortieren"
 "complete" = "ergänzen"
 "completes the path)" = "ergänzt den Pfad)"
 "copy" = "kopieren"

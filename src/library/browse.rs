@@ -7,7 +7,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{Library, query};
+use std::cmp::Ordering;
+
+use super::{Item, Library, query};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ArtistMode {
@@ -34,15 +36,135 @@ pub enum AlbumSort {
     Year,
 }
 
+/// How the Track pane is ordered: play order (album by album, disc and
+/// track number), or by one of the table's columns.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrackSort {
+    Order,
+    Title,
+    Artist,
+    Album,
+    Year,
+    Genre,
+    Plays,
+    Bitrate,
+    SampleRate,
+    Time,
+}
+
+impl TrackSort {
+    /// Its name in state.toml.
+    pub fn name(self) -> &'static str {
+        match self {
+            TrackSort::Order => "order",
+            TrackSort::Title => "title",
+            TrackSort::Artist => "artist",
+            TrackSort::Album => "album",
+            TrackSort::Year => "year",
+            TrackSort::Genre => "genre",
+            TrackSort::Plays => "plays",
+            TrackSort::Bitrate => "bitrate",
+            TrackSort::SampleRate => "sample_rate",
+            TrackSort::Time => "time",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        let mut sort = TrackSort::Order;
+        loop {
+            if sort.name() == s {
+                return Some(sort);
+            }
+            sort = sort.next();
+            if sort == TrackSort::Order {
+                return None;
+            }
+        }
+    }
+
+    /// `o` goes through them in the table's column order.
+    fn next(self) -> Self {
+        use TrackSort::*;
+        match self {
+            Order => Title,
+            Title => Artist,
+            Artist => Album,
+            Album => Year,
+            Year => Genre,
+            Genre => Plays,
+            Plays => Bitrate,
+            Bitrate => SampleRate,
+            SampleRate => Time,
+            Time => Order,
+        }
+    }
+
+    /// Which way it sorts at first: the most played first, the rest A to Z
+    /// or smallest first.
+    fn desc(self) -> bool {
+        self == TrackSort::Plays
+    }
+
+    /// What a track sorts by. Tracks with no value (no year, no genre…)
+    /// are `None` and go last either way; see `sort_tracks`.
+    fn key(self, it: &Item) -> Key<'_> {
+        let tr = &it.track;
+        match self {
+            TrackSort::Order => Key::Num(Some(0)),
+            TrackSort::Title => Key::Text(Some(&it.title_key)),
+            TrackSort::Artist => Key::Text(Some(&it.artist_key)),
+            TrackSort::Album => Key::Text(Some(&it.album_key)),
+            TrackSort::Genre => Key::Text(tr.genre.as_deref().filter(|g| !g.is_empty())),
+            TrackSort::Year => Key::Num(tr.year.map(u64::from)),
+            TrackSort::Plays => Key::Num(Some(tr.play_count as u64)),
+            TrackSort::Bitrate => Key::Num(tr.bitrate.map(|b| b as u64)),
+            TrackSort::SampleRate => Key::Num(tr.sample_rate.map(|r| r as u64)),
+            TrackSort::Time => Key::Num(Some(tr.duration_ms as u64)),
+        }
+    }
+}
+
+enum Key<'a> {
+    Text(Option<&'a str>),
+    Num(Option<u64>),
+}
+
+impl Key<'_> {
+    fn is_none(&self) -> bool {
+        matches!(self, Key::Text(None) | Key::Num(None))
+    }
+
+    /// Ignoring case (genres aren't normalized like the other fields).
+    fn cmp(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Key::Text(Some(a)), Key::Text(Some(b))) => {
+                let low = |s: &str| s.chars().flat_map(char::to_lowercase).collect::<Vec<_>>();
+                if a.is_ascii() && b.is_ascii() {
+                    a.bytes()
+                        .map(|c| c.to_ascii_lowercase())
+                        .cmp(b.bytes().map(|c| c.to_ascii_lowercase()))
+                } else {
+                    low(a).cmp(&low(b))
+                }
+            }
+            (Key::Num(a), Key::Num(b)) => a.cmp(b),
+            _ => Ordering::Equal,
+        }
+    }
+}
+
 pub struct Browser {
     pub mode: ArtistMode,
     pub album_sort: AlbumSort,
+    pub track_sort: TrackSort,
+    /// The Track pane sorts the other way round.
+    pub track_desc: bool,
     /// What the user typed after `/`.
     pub query: String,
     /// Pane contents, without the "All" entry.
     pub artists: Vec<String>,
     pub albums: Vec<AlbumEntry>,
-    /// Indices into `Library::items`, in play order.
+    /// Indices into `Library::items`, in play order or as `track_sort` says.
     pub tracks: Vec<usize>,
     /// Selected row per pane. 0 is "All" in the artist and album panes;
     /// in the track pane it's the first track.
@@ -54,6 +176,8 @@ impl Browser {
         Self {
             mode: ArtistMode::AlbumArtist,
             album_sort: AlbumSort::Title,
+            track_sort: TrackSort::Order,
+            track_desc: false,
             query: String::new(),
             artists: Vec::new(),
             albums: Vec::new(),
@@ -124,6 +248,48 @@ impl Browser {
     pub fn set_album_sort(&mut self, lib: &Library, sort: AlbumSort) {
         self.album_sort = sort;
         self.reload(lib);
+    }
+
+    /// `o`: sort the Track pane by the next column.
+    pub fn next_track_sort(&mut self, lib: &Library) {
+        let sort = self.track_sort.next();
+        self.set_track_sort(lib, sort, sort.desc());
+    }
+
+    /// `O`: sort the Track pane the other way round.
+    pub fn flip_track_sort(&mut self, lib: &Library) {
+        self.set_track_sort(lib, self.track_sort, !self.track_desc);
+    }
+
+    /// Re-sort the Track pane, the selected track staying selected.
+    fn set_track_sort(&mut self, lib: &Library, sort: TrackSort, desc: bool) {
+        let item = self.tracks.get(self.sel[2]).copied();
+        self.track_sort = sort;
+        self.track_desc = desc;
+        self.rebuild_tracks(lib);
+        if let Some(i) = item.and_then(|item| self.tracks.iter().position(|&t| t == item)) {
+            self.sel[2] = i;
+        }
+    }
+
+    /// Put the Track pane in the chosen order. The sort is stable and
+    /// `tracks` comes in play order, so ties stay in play order.
+    fn sort_tracks(&mut self, lib: &Library) {
+        let (by, desc) = (self.track_sort, self.track_desc);
+        if by == TrackSort::Order {
+            if desc {
+                self.tracks.reverse();
+            }
+            return;
+        }
+        self.tracks.sort_by(|&a, &b| {
+            let (a, b) = (by.key(&lib.items[a]), by.key(&lib.items[b]));
+            // No value goes last, whichever way it sorts.
+            a.is_none().cmp(&b.is_none()).then_with(|| {
+                let o = a.cmp(&b);
+                if desc { o.reverse() } else { o }
+            })
+        });
     }
 
     pub fn set_query(&mut self, lib: &Library, query: String) {
@@ -294,7 +460,8 @@ impl Browser {
         self.sel[1] = self.sel[1].min(self.albums.len());
 
         // 4. Track pane: tracks of the selected album, already in play order
-        //    because the library itself is sorted that way.
+        //    because the library itself is sorted that way, then in the
+        //    chosen order.
         self.tracks = match self.selected_album() {
             Some(al) => by_artist
                 .into_iter()
@@ -304,6 +471,7 @@ impl Browser {
                 .collect(),
             None => by_artist,
         };
+        self.sort_tracks(lib);
         self.sel[2] = self.sel[2].min(self.tracks.len().saturating_sub(1));
     }
 
@@ -326,6 +494,7 @@ impl Browser {
             })
             .collect();
         self.tracks = tracks;
+        self.sort_tracks(lib);
         self.sel[2] = self.sel[2].min(self.tracks.len().saturating_sub(1));
     }
 }
@@ -404,5 +573,51 @@ mod tests {
                 .collect();
             assert!(albums.is_sorted());
         }
+    }
+
+    /// Sorting the Track pane by a column: either way, tracks without a
+    /// value go last, ties keep play order, and the selection follows.
+    #[test]
+    fn track_sort() {
+        let lib = library();
+        let mut b = Browser::new();
+        b.rebuild(&lib);
+        let order = b.tracks.clone();
+        b.sel[2] = 5;
+        let picked = b.tracks[5];
+        for _ in 0..4 {
+            b.next_track_sort(&lib);
+        }
+        assert_eq!(b.track_sort, TrackSort::Year);
+        assert_eq!(b.tracks[b.sel[2]], picked);
+        for desc in [false, true] {
+            if b.track_desc != desc {
+                b.flip_track_sort(&lib);
+            }
+            let years: Vec<_> = b.tracks.iter().map(|&i| lib.items[i].track.year).collect();
+            let known = years.iter().take_while(|y| y.is_some()).count();
+            assert!(years[known..].iter().all(Option::is_none));
+            let mut sorted = years[..known].to_vec();
+            sorted.sort();
+            if desc {
+                sorted.reverse();
+            }
+            assert_eq!(years[..known], sorted[..]);
+            // Ties in play order.
+            for w in b.tracks.windows(2) {
+                if lib.items[w[0]].track.year == lib.items[w[1]].track.year {
+                    let pos = |t| order.iter().position(|&o| o == t).unwrap();
+                    assert!(pos(w[0]) < pos(w[1]));
+                }
+            }
+        }
+        // Back to play order after the last column; every one has a name
+        // for state.toml.
+        while b.track_sort != TrackSort::Order {
+            assert_eq!(TrackSort::parse(b.track_sort.name()), Some(b.track_sort));
+            b.next_track_sort(&lib);
+        }
+        assert_eq!(TrackSort::parse("nope"), None);
+        assert_eq!(b.tracks, order);
     }
 }

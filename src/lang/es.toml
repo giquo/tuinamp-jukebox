@@ -591,6 +591,8 @@
 "columns" = "columnas"
 "columns left" = "columnas a la izquierda"
 "columns right" = "columnas a la derecha"
+"sort tracks by the next column" = "ordenar pistas por la siguiente columna"
+"sort tracks the other way" = "ordenar pistas al revés"
 "complete" = "completar"
 "completes the path)" = "completa la ruta)"
 "copy" = "copiar"

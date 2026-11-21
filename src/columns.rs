@@ -10,7 +10,11 @@
 
 use ratatui::{layout::Constraint, style::Stylize, widgets::Cell};
 
-use crate::{library::Item, mmss, theme::Theme};
+use crate::{
+    library::{Item, browse::TrackSort},
+    mmss,
+    theme::Theme,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Col {
@@ -57,6 +61,22 @@ impl Col {
             Col::Bitrate => t!("Bitrate"),
             Col::SampleRate => t!("Rate"),
             Col::Time => t!("Time"),
+        }
+    }
+
+    /// The order sorting by this column gives; `#` is play order.
+    pub fn sort(self) -> TrackSort {
+        match self {
+            Col::Num => TrackSort::Order,
+            Col::Title => TrackSort::Title,
+            Col::Artist => TrackSort::Artist,
+            Col::Album => TrackSort::Album,
+            Col::Year => TrackSort::Year,
+            Col::Genre => TrackSort::Genre,
+            Col::Plays => TrackSort::Plays,
+            Col::Bitrate => TrackSort::Bitrate,
+            Col::SampleRate => TrackSort::SampleRate,
+            Col::Time => TrackSort::Time,
         }
     }
 

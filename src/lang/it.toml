@@ -591,6 +591,8 @@
 "columns" = "colonne"
 "columns left" = "colonne a sinistra"
 "columns right" = "colonne a destra"
+"sort tracks by the next column" = "ordina i brani per la colonna successiva"
+"sort tracks the other way" = "ordina i brani al contrario"
 "complete" = "completa"
 "completes the path)" = "completa il percorso)"
 "copy" = "copia"

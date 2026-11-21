@@ -30,7 +30,7 @@ use crate::{
     Repeat,
     library::{
         self,
-        browse::{AlbumSort, ArtistMode},
+        browse::{AlbumSort, ArtistMode, TrackSort},
     },
     radio::{self, record::MAX_BACK_MINUTES},
     settings_dialog::{expand, tilde},
@@ -44,6 +44,9 @@ pub struct Settings {
     /// Index for `theme::get`. Saved by name, so reordering themes is harmless.
     pub theme: usize,
     pub album_sort: AlbumSort,
+    /// The Track pane's order, and whether it's the other way round.
+    pub track_sort: TrackSort,
+    pub track_desc: bool,
     pub artist_mode: ArtistMode,
     pub volume: u16,
     pub shuffle: bool,
@@ -104,6 +107,8 @@ impl Default for Settings {
             music_dirs: vec![library::default_music_dir()],
             theme: 0,
             album_sort: AlbumSort::Title,
+            track_sort: TrackSort::Order,
+            track_desc: false,
             artist_mode: ArtistMode::AlbumArtist,
             volume: 70,
             shuffle: false,
@@ -503,6 +508,8 @@ fn state_text(s: &Settings) -> String {
     doc["show_remaining"] = toml_edit::value(s.show_remaining);
     doc["visualizer"] = toml_edit::value(s.visualizer.name());
     doc["album_sort"] = toml_edit::value(album_sort_name(s.album_sort));
+    doc["track_sort"] = toml_edit::value(s.track_sort.name());
+    doc["track_desc"] = toml_edit::value(s.track_desc);
     doc["artist_mode"] = toml_edit::value(artist_mode_name(s.artist_mode));
     let recent: Array = s.yt_recent.iter().map(String::as_str).collect();
     doc["youtube_recent"] = toml_edit::value(recent);
@@ -521,6 +528,8 @@ fn read_state(text: &str, s: &mut Settings) -> Result<(), toml_edit::TomlError> 
     s.show_remaining = bool_of("show_remaining").unwrap_or(s.show_remaining);
     s.visualizer = str_of("visualizer").and_then(crate::visualizer::Mode::parse).unwrap_or(s.visualizer);
     s.album_sort = str_of("album_sort").and_then(album_sort_parse).unwrap_or(s.album_sort);
+    s.track_sort = str_of("track_sort").and_then(TrackSort::parse).unwrap_or(s.track_sort);
+    s.track_desc = bool_of("track_desc").unwrap_or(s.track_desc);
     s.artist_mode = str_of("artist_mode").and_then(artist_mode_parse).unwrap_or(s.artist_mode);
     for p in doc.get("youtube_recent").and_then(Item::as_array).into_iter().flatten() {
         if let Some(p) = p.as_str().filter(|p| !p.is_empty())
@@ -598,6 +607,8 @@ mod tests {
             music_dirs: vec![PathBuf::from("/music/a"), PathBuf::from("/mnt/b c")],
             theme: theme::THEMES.len() - 1,
             album_sort: AlbumSort::Year,
+            track_sort: TrackSort::SampleRate,
+            track_desc: true,
             artist_mode: ArtistMode::Artist,
             volume: 35,
             shuffle: true,

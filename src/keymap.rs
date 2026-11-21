@@ -174,6 +174,8 @@ actions! {
     Rescan: Global "rescan" ["u"] "rescan";
     ColumnsLeft: Tracks "columns_left" ["h", "Left"] "columns left";
     ColumnsRight: Tracks "columns_right" ["l", "Right"] "columns right";
+    SortTracks: Tracks "sort_tracks" ["o"] "sort tracks by the next column";
+    ReverseTracks: Tracks "reverse_tracks" ["O"] "sort tracks the other way";
 
     // Playlists and the queue.
     SavePlaylist: Global "save_playlist" ["Ctrl+s", "Space p s"] "save";
