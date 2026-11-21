@@ -34,14 +34,14 @@ use crate::{
     },
     radio::{self, record::MAX_BACK_MINUTES},
     settings_dialog::{expand, tilde},
-    theme::{self, THEMES},
+    theme,
 };
 
 #[derive(Clone, PartialEq)]
 pub struct Settings {
     /// Folders the library is scanned from. Never empty once loaded.
     pub music_dirs: Vec<PathBuf>,
-    /// Index into `THEMES`. Saved by name, so reordering themes is harmless.
+    /// Index for `theme::get`. Saved by name, so reordering themes is harmless.
     pub theme: usize,
     pub album_sort: AlbumSort,
     pub artist_mode: ArtistMode,
@@ -261,6 +261,19 @@ impl Settings {
     }
 }
 
+/// One of your themes was renamed: if config.toml names it (in full,
+/// not just part of the name), put the new name there.
+pub fn rename_theme(files: &Files, old: &str, new: &str) -> io::Result<()> {
+    let Ok(text) = fs::read_to_string(&files.config) else { return Ok(()) };
+    let Ok(mut doc) = text.parse::<DocumentMut>() else { return Ok(()) };
+    let squash = |s: &str| theme::squash(s);
+    if doc.get("theme").and_then(Item::as_str).is_some_and(|t| squash(t) == squash(old)) {
+        set(doc.as_table_mut(), "theme", new.into());
+        write_atomic(&files.config, &doc.to_string())?;
+    }
+    Ok(())
+}
+
 /// Write to a temp file and rename it over the old one, so a crash
 /// mid-write never leaves a half-written file.
 fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
@@ -345,7 +358,7 @@ fn config_text(doc: Option<DocumentMut>, s: &Settings) -> String {
     // "tokyo" for Tokyo Night stays as written.
     let theme_now = root.get("theme").and_then(Item::as_str).and_then(theme::find);
     if theme_now != Some(s.theme) {
-        set(root, "theme", THEMES[s.theme].name.into());
+        set(root, "theme", theme::get(s.theme).name.as_ref().into());
     }
     set(root, "glyphs", s.glyphs.name().into());
     set(root, "fade_out", (s.fade_out as f64 / 10.0).into());
@@ -560,7 +573,7 @@ mod tests {
     fn sample() -> Settings {
         Settings {
             music_dirs: vec![PathBuf::from("/music/a"), PathBuf::from("/mnt/b c")],
-            theme: THEMES.len() - 1,
+            theme: theme::THEMES.len() - 1,
             album_sort: AlbumSort::Year,
             artist_mode: ArtistMode::Artist,
             volume: 35,
@@ -677,7 +690,7 @@ mod tests {
         let (again, note) = load(&f);
         assert!(note.is_none() && again == s);
         assert!(s.music_dirs == vec![PathBuf::from("/m/one"), PathBuf::from("/m/two")]);
-        assert!(THEMES[s.theme].name == "Dracula" && s.volume == 42 && s.fade_out == 15);
+        assert!(theme::get(s.theme).name == "Dracula" && s.volume == 42 && s.fade_out == 15);
         assert!(s.repeat == Repeat::Single && s.yt_recent == ["firefox"]);
     }
 

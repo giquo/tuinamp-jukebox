@@ -23,7 +23,7 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::{
     Field, Hit, field_line, line_hits, panel, tabs,
-    theme::{self, THEMES, Theme},
+    theme::{self, Theme},
     youtube::{self, BrowserProfile, Cached},
 };
 
@@ -54,7 +54,7 @@ pub struct SettingsDialog {
     /// Library tab: selected row. 0..folders are the folders, `folders`
     /// itself is the "+ Add folder" row.
     pub folder: usize,
-    /// Theme tab: the selected theme (index into `THEMES`). Moving doesn't
+    /// Theme tab: the selected theme (index for `theme::get`). Moving doesn't
     /// switch themes; Enter does.
     pub theme: usize,
     /// First visible row of the theme list.
@@ -88,6 +88,10 @@ pub struct SettingsDialog {
     pub picker: Option<ProfilePicker>,
     /// Opened by `␣ y p` for the picker alone: closes once it's done.
     pub quick: bool,
+    /// Theme tab: making or changing one of your themes.
+    pub theme_edit: Option<crate::theme_edit::ThemeEditor>,
+    /// Theme tab: asking whether to delete this theme of yours.
+    pub confirm_delete_theme: Option<usize>,
 }
 
 /// The column the cached songs are sorted by (`s` goes to the next).
@@ -176,6 +180,8 @@ impl SettingsDialog {
             confirm_clear: false,
             picker: None,
             quick: false,
+            theme_edit: None,
+            confirm_delete_theme: None,
         }
     }
 
@@ -398,6 +404,12 @@ pub fn draw(
         " Enter edit · d default · - + minutes · Esc close "
     } else if d.tab == PLAYBACK {
         " j k move · - + 0.1 s · d off · Esc close "
+    } else if d.tab == THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == crate::theme_edit::FILE) {
+        " h l move · v select · y copy · ↑ ↓ fields · Enter save · Esc cancel "
+    } else if d.tab == THEME && d.theme_edit.is_some() {
+        " ↑ ↓ Tab fields · Enter save · Esc cancel "
+    } else if d.tab == THEME && d.confirm_delete_theme.is_some() {
+        " y delete · n keep "
     } else if d.confirm_clear {
         " y delete all · n keep "
     } else if d.tab == YOUTUBE && d.picker.is_some() {
@@ -409,7 +421,7 @@ pub fn draw(
     } else if d.tab == YOUTUBE {
         " s sort · S reverse · h l scroll · d delete · D delete all · Esc close "
     } else {
-        " Enter apply · i icons · Tab next · Esc close "
+        " Enter apply · n new · c copy · e edit · d delete · i icons · Esc close "
     };
     let block = panel(t, " Settings ", true)
         .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
@@ -893,6 +905,9 @@ fn draw_themes(
     view: &View,
     hits: &mut Vec<(Rect, Hit)>,
 ) {
+    if let Some(ed) = &d.theme_edit {
+        return crate::theme_edit::draw(t, frame, area, ed);
+    }
     let current = view.current_theme;
     let [icons, _, area] = Layout::vertical([
         Constraint::Length(1),
@@ -901,6 +916,20 @@ fn draw_themes(
     ])
     .areas(area);
     draw_glyph_row(t, frame, icons, view.glyphs, hits);
+    // "Delete theme X?", or why a key didn't work, under the list.
+    let below = match (d.confirm_delete_theme, &d.error) {
+        (Some(i), _) => Some(format!(" Delete the theme {} (and its file)? y / n", theme::get(i).name)),
+        (None, Some(e)) => Some(format!(" {e}")),
+        (None, None) => None,
+    };
+    let area = match below {
+        Some(text) => {
+            let [list, line] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+            frame.render_widget(Line::from(text.fg(t.search).bold()), line);
+            list
+        }
+        None => area,
+    };
     let rows = theme_rows();
     let height = area.height as usize;
     let sel = rows
@@ -918,14 +947,14 @@ fn draw_themes(
     }
     d.theme_top = d.theme_top.min(rows.len().saturating_sub(height));
 
-    let name_width = THEMES.iter().map(|th| th.name.chars().count()).max().unwrap_or(0);
+    let name_width = theme::all().iter().map(|th| th.name.chars().count()).max().unwrap_or(0);
     let mut lines = Vec::new();
     for (n, row) in rows.iter().enumerate().skip(d.theme_top).take(height) {
         let y = area.y + (n - d.theme_top) as u16;
         match row {
             ThemeRow::Header(name) => lines.push(Line::from(format!(" {name}").fg(t.accent).bold())),
             ThemeRow::Theme(i) => {
-                let th = &THEMES[*i];
+                let th = theme::get(*i);
                 let mark = if *i == current { "● " } else { "  " };
                 let mut spans = vec![
                     Span::raw("  "),
@@ -971,7 +1000,7 @@ fn draw_glyph_row(
 
 /// A little preview of a theme in its own colors: text on its background,
 /// a selected row, then its accent colors.
-fn swatch(th: &Theme) -> Vec<Span<'static>> {
+pub fn swatch(th: &Theme) -> Vec<Span<'static>> {
     let on_bg = Style::new().bg(th.bg);
     vec![
         Span::styled(" Aa ", on_bg.fg(th.fg)),
@@ -1104,6 +1133,6 @@ mod tests {
         assert_eq!(d.theme, order[0]);
         d.move_theme(1000);
         assert_eq!(d.theme, *order.last().unwrap());
-        assert!(THEMES[d.theme].light);
+        assert!(theme::get(d.theme).light);
     }
 }

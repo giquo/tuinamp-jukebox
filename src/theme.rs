@@ -3,12 +3,29 @@
 //! The drawing code never names a color directly ("cyan"). It asks the theme
 //! for a *role* ("accent", "dim", "search"), so a new theme is just a new
 //! row of colors.
+//!
+//! Besides the built-in `THEMES` there are your own, made in Settings →
+//! Theme and kept one per file in `~/.config/tuinamp/themes/` (see
+//! `user`). Every theme is known by its index: the built-ins first, then
+//! yours sorted by name. `get(i)` gives one.
+
+use std::{
+    borrow::Cow,
+    fs,
+    path::{Path, PathBuf},
+    sync::RwLock,
+};
 
 use ratatui::style::Color;
 
 #[derive(Clone)]
 pub struct Theme {
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
+    /// The ten colors it was made from (see `palette`), to copy or edit
+    /// it. None for Terminal, which uses the terminal's own colors.
+    pub colors: Option<[u32; 10]>,
+    /// The file of one of your own themes; None for a built-in one.
+    pub file: Option<PathBuf>,
     /// A light background (dark text). `T` stays within light or dark
     /// themes, so cycling never flashes from one to the other.
     pub light: bool,
@@ -47,7 +64,7 @@ pub struct Theme {
 
 /// `hex(0x89b4fa)` → `Color::Rgb(0x89, 0xb4, 0xfa)`. A `const fn`, so the
 /// themes below can be compile-time constants.
-const fn hex(c: u32) -> Color {
+pub const fn hex(c: u32) -> Color {
     Color::Rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
@@ -78,8 +95,14 @@ const fn is_light(bg: u32) -> bool {
 /// track and the seek bar, 4th volume and the visualizer.
 /// Text on accent backgrounds uses `bg`, which works for dark and light themes.
 const fn palette(name: &'static str, c: [u32; 10]) -> Theme {
+    from_colors(Cow::Borrowed(name), c)
+}
+
+const fn from_colors(name: Cow<'static, str>, c: [u32; 10]) -> Theme {
     Theme {
         name,
+        colors: Some(c),
+        file: None,
         light: is_light(c[0]),
         bg: hex(c[0]),
         surface: hex(c[1]),
@@ -102,7 +125,9 @@ const fn palette(name: &'static str, c: [u32; 10]) -> Theme {
 /// Uses the terminal's own 16-color palette, so it follows whatever theme
 /// your terminal already has.
 const TERMINAL: Theme = Theme {
-    name: "Terminal",
+    name: Cow::Borrowed("Terminal"),
+    colors: None,
+    file: None,
     // Unknown, really; most terminals are dark.
     light: false,
     bg: Color::Reset,
@@ -200,21 +225,47 @@ pub const THEMES: &[Theme] = &[
             [0x262335, 0x34294f, 0xf0eff1, blend(0xf0eff1, 0x848bbd, 45), 0x848bbd, 0x495495, 0xff7edb, 0xfede5d, 0x72f1b8, 0x36f9f6]),
 ];
 
+/// The names of the ten colors, in `palette` order, as written in a
+/// theme file.
+pub const ROLES: [&str; 10] = ["bg", "surface", "fg", "muted", "dim", "border", "accent", "search", "playing", "volume"];
+
+/// What a new theme starts from: neutral grays with a blue accent.
+pub const NEW_COLORS: [u32; 10] =
+    [0x1c1c22, 0x2e2e38, 0xd8d8e0, 0xa0a0ac, 0x6c6c78, 0x4a4a56, 0x6ea8ff, 0xffb060, 0x8cd88c, 0xe8c870];
+
+/// Your own themes, sorted by name. Leaked, so `get` can hand out
+/// `'static` borrows like it does for the built-ins: themes are small,
+/// and only saving one in the editor makes new ones.
+static USER: RwLock<Vec<&'static Theme>> = RwLock::new(Vec::new());
+
+/// How many themes there are, built-in and yours.
+pub fn count() -> usize {
+    THEMES.len() + USER.read().map_or(0, |u| u.len())
+}
+
+/// Theme `i`: built-in, then yours. Out of range gives the first one.
+pub fn get(i: usize) -> &'static Theme {
+    if let Some(t) = THEMES.get(i) {
+        return t;
+    }
+    USER.read().ok().and_then(|u| u.get(i - THEMES.len()).copied()).unwrap_or(&THEMES[0])
+}
+
+/// Every theme, in index order.
+pub fn all() -> Vec<&'static Theme> {
+    THEMES.iter().chain(USER.read().map(|u| u.clone()).unwrap_or_default()).collect()
+}
+
 /// Find a theme by name, ignoring case, accents, spaces and dashes:
 /// "tokyo-night-storm", "Tokyo Night Storm" and "catppuccin-frappe" all match.
 /// Part of a name works too, first match wins: "catppuccin" → Catppuccin Mocha,
 /// "tokyo" → Tokyo Night, "frappe" → Catppuccin Frappé.
 pub fn find(name: &str) -> Option<usize> {
-    let squash = |s: &str| {
-        deunicode::deunicode(s)
-            .to_lowercase()
-            .replace([' ', '-', '_'], "")
-    };
     let want = squash(name);
     if want.is_empty() {
         return None;
     }
-    let names: Vec<String> = THEMES.iter().map(|t| squash(t.name)).collect();
+    let names: Vec<String> = all().iter().map(|t| squash(&t.name)).collect();
     names
         .iter()
         .position(|n| *n == want)
@@ -222,26 +273,167 @@ pub fn find(name: &str) -> Option<usize> {
         .or_else(|| names.iter().position(|n| n.contains(&want)))
 }
 
+/// A name as `find` compares it.
+pub fn squash(s: &str) -> String {
+    deunicode::deunicode(s).to_lowercase().replace([' ', '-', '_', '\''], "")
+}
+
+/// The theme with exactly this name (as `find` compares names, but not
+/// just part of it), to keep two themes from sharing one.
+pub fn named(name: &str) -> Option<usize> {
+    let want = squash(name);
+    all().iter().position(|t| squash(&t.name) == want)
+}
+
 /// The next theme after `i` that's as light (or dark) as it, wrapping
 /// around. What `T` does.
 pub fn next_alike(i: usize) -> usize {
-    let light = THEMES[i].light;
-    (1..=THEMES.len())
-        .map(|step| (i + step) % THEMES.len())
-        .find(|&j| THEMES[j].light == light)
+    let all = all();
+    let light = all.get(i).is_some_and(|t| t.light);
+    (1..=all.len())
+        .map(|step| (i + step) % all.len())
+        .find(|&j| all[j].light == light)
         .unwrap_or(i)
 }
 
-/// Theme indexes grouped for menus: the dark ones, then the light ones,
-/// each in `THEMES` order.
-pub fn grouped() -> [(&'static str, Vec<usize>); 2] {
+/// Theme indexes grouped for menus: the dark built-ins, the light ones,
+/// then yours (if any), each in index order.
+pub fn grouped() -> Vec<(&'static str, Vec<usize>)> {
     let of = |light: bool| (0..THEMES.len()).filter(|&i| THEMES[i].light == light).collect();
-    [("Dark", of(false)), ("Light", of(true))]
+    let mut groups = vec![("Dark", of(false)), ("Light", of(true))];
+    let yours = THEMES.len()..count();
+    if !yours.is_empty() {
+        groups.push(("Yours", yours.collect()));
+    }
+    groups
 }
 
 /// All theme names, for `--help` and error messages.
 pub fn names() -> String {
-    THEMES.iter().map(|t| t.name).collect::<Vec<_>>().join(", ")
+    all().iter().map(|t| t.name.as_ref()).collect::<Vec<_>>().join(", ")
+}
+
+// ─────────────────────────────── your themes ───────────────────────────────
+
+/// `~/.config/tuinamp/themes/`.
+pub fn user_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("themes")
+}
+
+/// Read your themes from `dir`, replacing the ones read before. Gives a
+/// message for each file that couldn't be used.
+pub fn load_user(dir: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut found: Vec<Theme> = Vec::new();
+    let mut files: Vec<PathBuf> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+        .collect();
+    files.sort();
+    for path in files {
+        let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        let theme = fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| parse(&text));
+        match theme {
+            Ok((name, colors)) => {
+                let taken = THEMES.iter().chain(found.iter()).any(|t| squash(&t.name) == squash(&name));
+                if taken {
+                    problems.push(format!("Theme {file}: there's already a theme called {name}"));
+                    continue;
+                }
+                let mut t = from_colors(Cow::Owned(name), colors);
+                t.file = Some(path);
+                found.push(t);
+            }
+            Err(e) => problems.push(format!("Theme {file}: {e}")),
+        }
+    }
+    found.sort_by_key(|t| squash(&t.name));
+    let leaked = found.into_iter().map(|t| &*Box::leak(Box::new(t))).collect();
+    if let Ok(mut user) = USER.write() {
+        *user = leaked;
+    }
+    problems
+}
+
+/// "#89b4fa" (or "89b4fa", or "#8bf") → 0x89b4fa.
+pub fn parse_hex(s: &str) -> Option<u32> {
+    let h = s.trim().trim_start_matches('#');
+    if !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    match h.len() {
+        6 => u32::from_str_radix(h, 16).ok(),
+        3 => {
+            let v = u32::from_str_radix(h, 16).ok()?;
+            let (r, g, b) = ((v >> 8) & 0xf, (v >> 4) & 0xf, v & 0xf);
+            Some(((r * 0x11) << 16) | ((g * 0x11) << 8) | (b * 0x11))
+        }
+        _ => None,
+    }
+}
+
+pub fn hex_text(c: u32) -> String {
+    format!("#{c:06x}")
+}
+
+/// A theme file's name and ten colors.
+fn parse(text: &str) -> Result<(String, [u32; 10]), String> {
+    let doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.message().to_string())?;
+    let name = doc.get("name").and_then(|v| v.as_str()).map(str::trim).unwrap_or_default();
+    if name.is_empty() {
+        return Err("it has no name".into());
+    }
+    let mut colors = [0; 10];
+    for (c, role) in colors.iter_mut().zip(ROLES) {
+        let v = doc.get(role).and_then(|v| v.as_str());
+        *c = v.and_then(parse_hex).ok_or_else(|| match v {
+            Some(v) => format!("{role} = {v:?} isn't a color like \"#89b4fa\""),
+            None => format!("{role} is missing"),
+        })?;
+    }
+    Ok((name.to_string(), colors))
+}
+
+/// A theme file's text.
+pub fn file_text(name: &str, colors: &[u32; 10]) -> String {
+    let mut doc = toml_edit::DocumentMut::new();
+    doc.decor_mut().set_prefix(
+        "# A TUInamp theme, made in Settings → Theme (e there edits it).\n\
+         # Colors as \"#rrggbb\". bg is the background, surface the selected row\n\
+         # and buttons, fg the text, muted and dim fainter text, border the\n\
+         # borders; then the accents: accent (focus and titles), search,\n\
+         # playing (the track playing and the seek bar), volume (and the\n\
+         # visualizer).\n",
+    );
+    doc["name"] = toml_edit::value(name);
+    for (c, role) in colors.iter().zip(ROLES) {
+        doc[role] = toml_edit::value(hex_text(*c));
+    }
+    doc.to_string()
+}
+
+/// A file name for a new theme in `dir`: "My Theme" → my-theme.toml, or
+/// my-theme-2.toml if that's taken.
+pub fn new_file(dir: &Path, name: &str) -> PathBuf {
+    let slug: String = deunicode::deunicode(name)
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let slug = if slug.is_empty() { "theme".to_string() } else { slug };
+    (1..)
+        .map(|n| dir.join(if n == 1 { format!("{slug}.toml") } else { format!("{slug}-{n}.toml") }))
+        .find(|p| !p.exists())
+        .expect("some number is free")
+}
+
+/// Build a theme from its name and colors, as the editor previews it.
+pub fn preview(name: &str, colors: [u32; 10]) -> Theme {
+    from_colors(Cow::Owned(name.to_string()), colors)
 }
 
 #[cfg(test)]
@@ -250,8 +442,42 @@ mod tests {
 
     #[test]
     fn light_themes_are_detected() {
-        let light: Vec<&str> = THEMES.iter().filter(|t| t.light).map(|t| t.name).collect();
+        let light: Vec<&str> = THEMES.iter().filter(|t| t.light).map(|t| t.name.as_ref()).collect();
         assert_eq!(light, ["Catppuccin Latte", "Tokyo Night Day", "Dayfox", "Dawnfox"]);
+    }
+
+    #[test]
+    fn theme_files_round_trip() {
+        let colors = THEMES[2].colors.unwrap();
+        assert_eq!(parse(&file_text("Mine", &colors)), Ok(("Mine".into(), colors)));
+        assert!(parse("name = \"x\"\nbg = \"#zzz\"\n").unwrap_err().contains("bg"));
+        assert!(parse("bg = \"#000\"\n").unwrap_err().contains("no name"));
+        assert_eq!(parse_hex("#8bf"), Some(0x88bbff));
+        assert_eq!(parse_hex("89B4FA"), Some(0x89b4fa));
+        assert_eq!(parse_hex("#89b4f"), None);
+    }
+
+    #[test]
+    fn user_themes_load_after_the_built_ins() {
+        let dir = std::env::temp_dir().join(format!("tuinamp-themes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("b.toml"), file_text("Zebra", &NEW_COLORS)).unwrap();
+        fs::write(dir.join("a.toml"), file_text("Apple", &NEW_COLORS)).unwrap();
+        fs::write(dir.join("c.toml"), file_text("dracula", &NEW_COLORS)).unwrap();
+        fs::write(dir.join("d.toml"), "name = 3").unwrap();
+        let problems = load_user(&dir);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert_eq!(count(), THEMES.len() + 2);
+        assert_eq!(get(THEMES.len()).name, "Apple");
+        assert_eq!(find("zebra"), Some(THEMES.len() + 1));
+        assert_eq!(named("dracula"), find("Dracula"));
+        assert_eq!(new_file(&dir, "Zébra Two!"), dir.join("zebra-two.toml"));
+        fs::write(dir.join("zebra-two.toml"), "").unwrap();
+        assert_eq!(new_file(&dir, "Zébra Two!"), dir.join("zebra-two-2.toml"));
+        assert_eq!(grouped().last().unwrap().0, "Yours");
+        load_user(&dir.join("none"));
+        assert_eq!(count(), THEMES.len());
     }
 
     #[test]

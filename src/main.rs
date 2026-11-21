@@ -27,6 +27,7 @@ mod stretch;
 mod tag_edit;
 mod tag_pattern;
 mod theme;
+mod theme_edit;
 mod visualizer;
 mod waveform;
 mod youtube;
@@ -67,9 +68,10 @@ use ratatui::{
 };
 use spectrum::Analyzer;
 use tag_edit::TagEditor;
+use theme_edit::ThemeEditor;
 use settings::Settings;
 use settings_dialog::{FolderInfo, SettingsDialog};
-use theme::{THEMES, Theme};
+use theme::Theme;
 use glyphs::Glyphs;
 
 /// Length of the volume line in the player's controls row.
@@ -589,6 +591,26 @@ impl Field {
         self.text.char_indices().nth(i).map_or(self.text.len(), |(b, _)| b)
     }
 
+    /// The usual editing keys of a one-line field: letters, Backspace,
+    /// Delete, the arrows, Home / End, Ctrl+a / e / u.
+    fn edit(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let len = self.text.chars().count();
+        match key.code {
+            KeyCode::Char('u') if ctrl => *self = Field::default(),
+            KeyCode::Char('a') if ctrl => self.cursor = 0,
+            KeyCode::Char('e') if ctrl => self.cursor = len,
+            KeyCode::Char(c) if !ctrl => self.insert(c.encode_utf8(&mut [0; 4])),
+            KeyCode::Backspace => self.backspace(),
+            KeyCode::Delete => self.delete(),
+            KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
+            KeyCode::Right => self.cursor = (self.cursor + 1).min(len),
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::End => self.cursor = len,
+            _ => {}
+        }
+    }
+
     fn insert(&mut self, s: &str) {
         // A pasted line break would end up in the file; keep it one line.
         let s: String = s.chars().filter(|c| !c.is_control()).collect();
@@ -759,7 +781,7 @@ struct App {
     focus: Focus,
     playlist_state: TableState,
     saved_state: TableState,
-    /// Index into `theme::THEMES`.
+    /// Index for `theme::get`.
     theme: usize,
     /// Which icons to draw (Settings → Theme, `i`).
     glyphs: glyphs::Mode,
@@ -1128,10 +1150,10 @@ impl App {
         }
     }
 
-    /// The current theme. `'static` because THEMES is a constant that
-    /// lives for the whole program, so this borrow never ends.
+    /// The current theme. `'static` because themes live for the whole
+    /// program (see `theme::get`), so this borrow never ends.
     fn t(&self) -> &'static Theme {
-        &THEMES[self.theme]
+        theme::get(self.theme)
     }
 
     /// The icons in use. `'static` like `t()`.
@@ -3624,9 +3646,61 @@ impl App {
         use settings_dialog::{
             BACK_MINUTES, CLEAN, CROSSFADE, LIBRARY, PLAYBACK, PROFILE, RADIO, RECORD_DIR, TABS, THEME, YOUTUBE,
         };
+        let themes_dir = self.themes_dir();
         let Some(d) = &mut self.settings_dialog else { return };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         d.error = None;
+
+        // Making or changing a theme of yours.
+        if let Some(ed) = &mut d.theme_edit {
+            ed.error = None;
+            match key.code {
+                KeyCode::Esc if ed.path_anchor.is_some() => ed.path_anchor = None,
+                KeyCode::Esc => d.theme_edit = None,
+                KeyCode::Enter => self.save_theme_edit(),
+                KeyCode::Char('s') if ctrl => self.save_theme_edit(),
+                KeyCode::Tab | KeyCode::Down => ed.move_row(1),
+                KeyCode::BackTab | KeyCode::Up => ed.move_row(-1),
+                _ if ed.row == theme_edit::FILE => match key.code {
+                    KeyCode::Char('h') | KeyCode::Left => ed.move_path(-1),
+                    KeyCode::Char('l') | KeyCode::Right => ed.move_path(1),
+                    KeyCode::Char('b') => ed.move_path(-10),
+                    KeyCode::Char('w') => ed.move_path(10),
+                    KeyCode::Char('0') | KeyCode::Home => ed.move_path(isize::MIN / 2),
+                    KeyCode::Char('$') | KeyCode::End => ed.move_path(isize::MAX / 2),
+                    KeyCode::Char('v') => {
+                        ed.path_anchor = if ed.path_anchor.is_some() { None } else { Some(ed.path_cursor) }
+                    }
+                    KeyCode::Char('y') => {
+                        let text = ed.yanked();
+                        ed.path_anchor = None;
+                        self.status = match clipboard::copy(&text) {
+                            Ok(_) => format!("Copied {text}"),
+                            Err(e) => format!("Couldn't copy: {e}"),
+                        };
+                    }
+                    _ => {}
+                },
+                _ => {
+                    if let Some(field) = ed.field() {
+                        field.edit(key);
+                    }
+                }
+            }
+            return;
+        }
+        // "Delete this theme of yours?"
+        if let Some(i) = d.confirm_delete_theme {
+            match key.code {
+                KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
+                    d.confirm_delete_theme = None;
+                    self.delete_theme(i);
+                }
+                KeyCode::Char('n' | 'N' | 'q') | KeyCode::Esc => d.confirm_delete_theme = None,
+                _ => {}
+            }
+            return;
+        }
 
         // Typing a folder's path.
         if let Some(field) = &mut d.adding {
@@ -3771,6 +3845,23 @@ impl App {
                     self.apply_theme(pick);
                 }
                 KeyCode::Char('i') => self.set_glyphs(self.glyphs.next()),
+                KeyCode::Char('n') => {
+                    d.theme_edit = Some(ThemeEditor::new(themes_dir, "My theme", None))
+                }
+                KeyCode::Char('c') => {
+                    let from = theme::get(d.theme);
+                    d.theme_edit = Some(ThemeEditor::new(themes_dir, &format!("{} copy", from.name), Some(from)));
+                }
+                KeyCode::Char('e') | KeyCode::Char('d') | KeyCode::Delete => {
+                    let th = theme::get(d.theme);
+                    if th.file.is_none() {
+                        d.error = Some(format!("{} is built in, so it can't be changed: c makes a copy you can", th.name));
+                    } else if key.code == KeyCode::Char('e') {
+                        d.theme_edit = Some(ThemeEditor::edit(themes_dir, th));
+                    } else {
+                        d.confirm_delete_theme = Some(d.theme);
+                    }
+                }
                 _ => {}
             },
             _ if d.tab == LIBRARY => match key.code {
@@ -3843,6 +3934,82 @@ impl App {
     fn apply_theme(&mut self, i: usize) {
         self.theme = i;
         self.status = format!("Theme: {}", self.t().name);
+    }
+
+    /// `~/.config/tuinamp/themes/`.
+    fn themes_dir(&self) -> PathBuf {
+        theme::user_dir(&self.settings_files.config_dir())
+    }
+
+    /// Read your themes again after one was saved or deleted, keeping the
+    /// theme in use (by name: `renamed` is its new one, if it changed) and
+    /// selecting `select` in the list. Gives the first file that couldn't
+    /// be read, if any.
+    fn reload_themes(&mut self, renamed: Option<(&str, &str)>, select: Option<&str>) -> Option<String> {
+        let mut current = self.t().name.to_string();
+        if let Some((old, new)) = renamed
+            && old == current
+        {
+            current = new.to_string();
+            if let Err(e) = settings::rename_theme(&self.settings_files, old, new) {
+                return Some(format!("Couldn't save settings: {e}"));
+            }
+        }
+        let problems = theme::load_user(&self.themes_dir());
+        self.theme = theme::named(&current).unwrap_or(0);
+        if let Some(d) = &mut self.settings_dialog {
+            d.theme = select.and_then(theme::named).unwrap_or(self.theme);
+        }
+        problems.into_iter().next()
+    }
+
+    /// Enter in the theme editor: write the file and use the new colors.
+    fn save_theme_edit(&mut self) {
+        let Some(ed) = self.settings_dialog.as_mut().and_then(|d| d.theme_edit.as_mut()) else { return };
+        let name = ed.name.text.trim().to_string();
+        let taken = theme::named(&name).is_some_and(|i| Some(theme::get(i).name.as_ref()) != ed.editing.as_deref());
+        let colors = ed.parsed();
+        let err = if name.is_empty() {
+            Some("Give it a name".to_string())
+        } else if taken {
+            Some(format!("There's already a theme called {name}"))
+        } else {
+            colors.err().map(|role| format!("{role} isn't a color like #89b4fa"))
+        };
+        if let Some(e) = err {
+            ed.error = Some(e);
+            return;
+        }
+        let path = ed.path();
+        let text = theme::file_text(&name, &colors.expect("checked above"));
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&path, text));
+        if let Err(e) = written {
+            ed.error = Some(format!("Couldn't save {}: {e}", path.display()));
+            return;
+        }
+        let old = ed.editing.clone();
+        if let Some(d) = &mut self.settings_dialog {
+            d.theme_edit = None;
+        }
+        let problem = self.reload_themes(old.as_deref().map(|o| (o, name.as_str())), Some(&name));
+        self.status =
+            problem.unwrap_or_else(|| format!("Saved the theme {name} to {}", settings_dialog::tilde(&path)));
+    }
+
+    /// `y` on "Delete this theme?": remove its file.
+    fn delete_theme(&mut self, i: usize) {
+        let th = theme::get(i);
+        let Some(path) = &th.file else { return };
+        if let Err(e) = std::fs::remove_file(path) {
+            self.status = format!("Couldn't delete {}: {e}", path.display());
+            return;
+        }
+        let name = th.name.to_string();
+        let problem = self.reload_themes(None, None);
+        self.status = problem.unwrap_or_else(|| format!("Deleted the theme {name}"));
     }
 
     fn set_glyphs(&mut self, mode: glyphs::Mode) {
@@ -7166,9 +7333,27 @@ impl App {
                 ("Tab", "next tab"),
                 ("Esc", "close"),
             ],
-            Some(d) if d.tab == settings_dialog::THEME => {
-                &[("jk", "move"), ("⏎", "apply"), ("i", "icons"), ("Tab", "next tab"), ("Esc", "close")]
+            Some(d) if d.tab == settings_dialog::THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == theme_edit::FILE) => &[
+                ("hl", "move"),
+                ("v", "select"),
+                ("y", "copy"),
+                ("↑↓", "fields"),
+                ("⏎", "save"),
+                ("Esc", "cancel"),
+            ],
+            Some(d) if d.tab == settings_dialog::THEME && d.theme_edit.is_some() => {
+                &[("↑↓ Tab", "fields"), ("⏎", "save"), ("Esc", "cancel")]
             }
+            Some(d) if d.tab == settings_dialog::THEME => &[
+                ("jk", "move"),
+                ("⏎", "apply"),
+                ("n", "new"),
+                ("c", "copy"),
+                ("e", "edit"),
+                ("d", "delete"),
+                ("i", "icons"),
+                ("Esc", "close"),
+            ],
             _ => &[("jk", "move"), ("a", "add"), ("d", "remove"), ("Tab", "next tab"), ("Esc", "close")],
         };
         let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if self.settings_dialog.is_some() {
@@ -8227,6 +8412,8 @@ fn main() -> Result<()> {
     }
     let scan_mode = args.next_if(|a| a == "scan").is_some();
     let settings_files = settings::Files::new();
+    // Your themes first, so config.toml's theme can be one of them.
+    let theme_problems = theme::load_user(&theme::user_dir(&settings_files.config_dir()));
     let (mut settings, settings_note) = settings::load(&settings_files);
     let mut roots = Vec::new();
     while let Some(arg) = args.next() {
@@ -8280,7 +8467,7 @@ fn main() -> Result<()> {
     let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
     let mut app = App::new(db_path, roots, roots_from_cli, settings, settings_files);
     app.restore_session();
-    if let Some(note) = settings_note {
+    if let Some(note) = settings_note.or_else(|| theme_problems.into_iter().next()) {
         app.status = note;
     }
     let result = app.run(&mut terminal);
