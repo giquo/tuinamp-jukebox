@@ -10,6 +10,10 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-21
+
+Finding your way around a track and the library.
+
 ### Added
 - Sort the Tracks pane by any column: `o` goes to the next column (Title,
   Artist, Album, Year, Genre, Plays, Bitrate, Rate, Time, then back to play
@@ -446,17 +450,19 @@ fades and crossfade, and the memory and CPU work came first and made
 0.4.0; speed, A-B repeat and the visualizer looks made 0.5.0. The tag
 editor was finished in 0.6.0 with the file-name helpers (the form and bulk
 editing came in 0.2.0), and the config file, icons, user themes, keys and
-languages made 0.7.0. The equalizer stays as a milestone of its own.
+languages made 0.7.0. Sorting the tracks by any column, jumping to a tenth
+of the track and a quieter status line made 0.8.0. The equalizer stays as a
+milestone of its own.
 
-### 0.8.0 - Equalizer
+### 0.9.0 - Equalizer
 - 10 bands, with presets. Speed and A-B repeat, once part of this
   milestone, are in (in 0.5.0).
 
-### 0.9.0 - More radio formats
+### 0.10.0 - More radio formats
 - HLS (`.m3u8`) streams, HE-AAC and Opus. Likely needs decoders outside
   Symphonia, so it may slip without holding up the rest.
 
-### 0.10.0 - Release candidate
+### 0.11.0 - Release candidate
 - Polish, documentation and fixes from everyday use, then 1.0.0.
 - A TUInamp mascot: a sheep drawn in block characters (art by giquo).
 
@@ -482,7 +488,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.0...v0.5.1

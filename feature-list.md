@@ -45,7 +45,7 @@ Displays the track currently playing.
 - Gapless playback.
 - ReplayGain (track/album).
 - Crossfade (done: Settings → Playback, 0-5 s).
-- **Equalizer** (10-band, Winamp style) with presets. (planned, 0.8.0)
+- **Equalizer** (10-band, Winamp style) with presets. (planned, 0.9.0)
 
 ---
 
@@ -119,7 +119,7 @@ Each sub-pane lists its category, including an **All** entry.
   touching the playlist (on an album: the whole album), and stops there: the playlist doesn't
   follow on. Enter in the playlist plays the playlist. `p` appends to the playlist, `e` queues. (done)
 - **Search / filter** (`/`, vim style) across artist/album/title.
-- Sorting options: name and year (done); date added (later).
+- Sorting options: albums by name and year (done); tracks by any column, `o` / `O` (done, 0.8.0); date added (later).
 - Library management:
   - Configurable music folders.
   - Initial scan plus rescan (later: file watching for changes).
@@ -190,8 +190,8 @@ and fix them here.
   - The editor shows the theme file's path in a read-only field. In it, vim `v` selects
     and `y` yanks (copies) the path, or a part of it.
 - Nerd Font glyphs with a Unicode or ASCII fallback (done, 0.7.0: Settings → Theme `i`, `--glyphs`).
-- Help overlay (`F1`) listing keybindings.
-- Status bar: current mode, key hints, messages.
+- Help overlay listing keybindings (done; on `F1` since 0.8.0).
+- Status bar: current mode, key hints, messages. (done; since 0.8.0 normal mode shows only `F1 help`, dialogs and key sequences still list their keys)
 - Mouse support: click buttons, seek/volume bars, select list items, scroll.
   - Ratatui has no built-in click handling: store each widget's `Rect` and hit-test mouse events manually.
 
@@ -270,7 +270,7 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 4. Queue + saved playlists. (done, 0.2.0 and 0.3.0)
 5. Vim motions, config file, MPRIS. (done: vim motions, MPRIS; the config file in 0.7.0)
 6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5). (done, 0.2.0; file-name helpers in 0.6.0)
-7. Visualizer, EQ, playback speed, A-B repeat. (done, 0.5.0: visualizer, speed, A-B repeat; the EQ is 0.8.0)
-8. Radio. (done: streams, titles, station list, recording; HLS, HE-AAC and Opus are 0.9.0)
+7. Visualizer, EQ, playback speed, A-B repeat. (done, 0.5.0: visualizer, speed, A-B repeat; the EQ is 0.9.0)
+8. Radio. (done: streams, titles, station list, recording; HLS, HE-AAC and Opus are 0.10.0)
 9. YouTube Music. (done for 0.4.0: search, links, cache, My YouTube; YouTube Music's own search later)
 10. Distribution: deb, rpm, Linux binaries, Termux, Windows, macOS (for 1.0.0).
