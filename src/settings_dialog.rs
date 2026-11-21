@@ -358,6 +358,7 @@ pub struct View {
     /// The session scans folders from the command line, not these.
     pub from_cli: bool,
     pub current_theme: usize,
+    pub glyphs: crate::glyphs::Mode,
     /// Where recordings go, and whether that's the default folder.
     pub record_dir: PathBuf,
     pub record_default: bool,
@@ -408,7 +409,7 @@ pub fn draw(
     } else if d.tab == YOUTUBE {
         " s sort · S reverse · h l scroll · d delete · D delete all · Esc close "
     } else {
-        " Enter apply · Tab next · Esc close "
+        " Enter apply · i icons · Tab next · Esc close "
     };
     let block = panel(t, " Settings ", true)
         .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
@@ -438,7 +439,7 @@ pub fn draw(
         RADIO => draw_radio(t, frame, body, d, view, hits),
         PLAYBACK => draw_playback(t, frame, body, d, view, hits),
         YOUTUBE => draw_youtube(t, frame, body, d, view, hits),
-        _ => draw_themes(t, frame, body, d, view.current_theme, hits),
+        _ => draw_themes(t, frame, body, d, view, hits),
     }
 }
 
@@ -889,9 +890,17 @@ fn draw_themes(
     frame: &mut Frame,
     area: Rect,
     d: &mut SettingsDialog,
-    current: usize,
+    view: &View,
     hits: &mut Vec<(Rect, Hit)>,
 ) {
+    let current = view.current_theme;
+    let [icons, _, area] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    draw_glyph_row(t, frame, icons, view.glyphs, hits);
     let rows = theme_rows();
     let height = area.height as usize;
     let sel = rows
@@ -934,6 +943,30 @@ fn draw_themes(
         }
     }
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// "Icons  ● Nerd Font  ○ Unicode  ○ ASCII", each one clickable, with
+/// a sample of the set picked.
+fn draw_glyph_row(
+    t: &Theme,
+    frame: &mut Frame,
+    area: Rect,
+    now: crate::glyphs::Mode,
+    hits: &mut Vec<(Rect, Hit)>,
+) {
+    let mut spans = vec![Span::from(" Icons ").fg(t.accent).bold()];
+    let mut picks = vec![None];
+    for m in crate::glyphs::Mode::ALL {
+        let on = m == now;
+        let text = format!("  {} {}", if on { "●" } else { "○" }, m.label());
+        spans.push(if on { Span::from(text).fg(t.fg) } else { Span::from(text).fg(t.muted) });
+        picks.push(Some(Hit::SettingsGlyphs(m)));
+    }
+    let g = now.glyphs();
+    spans.push(Span::from(format!("    {} {} {} {} {}", g.prev, g.play, g.pause, g.stop, g.next)).fg(t.dim));
+    let line = Line::from(spans);
+    line_hits(hits, area, &line, picks);
+    frame.render_widget(line, area);
 }
 
 /// A little preview of a theme in its own colors: text on its background,

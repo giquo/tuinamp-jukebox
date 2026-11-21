@@ -8,6 +8,7 @@
 mod art;
 mod clipboard;
 mod columns;
+mod glyphs;
 mod library;
 mod memory;
 #[cfg(target_os = "linux")]
@@ -69,43 +70,10 @@ use tag_edit::TagEditor;
 use settings::Settings;
 use settings_dialog::{FolderInfo, SettingsDialog};
 use theme::{THEMES, Theme};
+use glyphs::Glyphs;
 
-// Nerd Font glyphs (Font Awesome set included in Nerd Fonts).
-// Panel and tab titles (Nerd Font, Material Design set).
-const TITLE_PLAYER: &str = "\u{f025} TUInamp Jukebox"; // fa-headphones
-const TITLE_PLAYLIST: &str = "\u{f0cb8} Playlist"; // md-playlist_music
-const TITLE_MANAGE: &str = "\u{f0900} Manage"; // md-playlist_edit
-const TITLE_QUEUE: &str = "\u{f0411} Queue"; // md-playlist_play
-const TITLE_LIBRARY: &str = "\u{f0ba9} Library"; // md-library_shelves
-const TITLE_RADIO: &str = "\u{f0439} Radio"; // md-radio
-const TITLE_YOUTUBE: &str = "\u{f05c3} Youtube"; // md-youtube
-const TITLE_ALBUM_ARTIST: &str = "\u{f0849} Album Artist"; // md-account_group
-const TITLE_ARTIST: &str = "\u{f0803} Artist"; // md-account_music
-const TITLE_ALBUM: &str = "\u{f0025} Album"; // md-album
-const TITLE_TRACKS: &str = "\u{f0387} Tracks"; // md-music_note
-const TITLE_STATIONS: &str = "\u{f0439} Stations"; // md-radio
-const TITLE_ON_AIR: &str = "\u{f0bbb} On air"; // md-access_point
-const TITLE_MY_YOUTUBE: &str = "\u{f0004} My YouTube"; // md-account
-
-const ICON_PREV: &str = "\u{f048}";
-const ICON_PLAY: &str = "\u{f04b}";
-const ICON_PAUSE: &str = "\u{f04c}";
-const ICON_STOP: &str = "\u{f04d}";
-const ICON_NEXT: &str = "\u{f051}";
-const ICON_SHUFFLE: &str = "\u{f074}";
-const ICON_REPEAT: &str = "\u{f01e}";
 /// Length of the volume line in the player's controls row.
 const VOLUME_BAR: u16 = 11;
-const ICON_VOL: &str = "\u{f028}";
-const ICON_MUTE: &str = "\u{f026}";
-const ICON_MUSIC: &str = "\u{f001}";
-const ICON_RADIO: &str = "\u{f0439}"; // md-radio
-const ICON_YOUTUBE: &str = "\u{f05c3}"; // md-youtube
-const ICON_LIKED: &str = "\u{f0513}"; // md-thumb_up
-const ICON_LIKED_MUSIC: &str = "\u{f02d1}"; // md-heart
-const ICON_WATCH_LATER: &str = "\u{f0150}"; // md-clock_outline
-const ICON_YT_PLAYLIST: &str = "\u{f0cb8}"; // md-playlist_music
-
 
 #[derive(Clone, Copy, PartialEq)]
 enum Repeat {
@@ -220,6 +188,8 @@ enum Hit {
     /// Library tab, a theme's index on the Theme tab).
     SettingsTab(usize),
     SettingsRow(usize),
+    /// An icon set in Settings → Theme.
+    SettingsGlyphs(glyphs::Mode),
     /// Tag editor: a field's row.
     TagRow(usize),
     /// The buttons on the Playlist and Manage tabs' bottom row.
@@ -791,6 +761,8 @@ struct App {
     saved_state: TableState,
     /// Index into `theme::THEMES`.
     theme: usize,
+    /// Which icons to draw (Settings → Theme, `i`).
+    glyphs: glyphs::Mode,
     settings_files: settings::Files,
     /// Settings as last written to disk, to tell when they need saving.
     saved_settings: Settings,
@@ -1089,6 +1061,7 @@ impl App {
             playlist_state: TableState::default(),
             saved_state: TableState::default().with_selected(Some(0)),
             theme: settings.theme,
+            glyphs: settings.glyphs,
             settings_files,
             saved_settings: settings,
             lib,
@@ -1161,6 +1134,11 @@ impl App {
         &THEMES[self.theme]
     }
 
+    /// The icons in use. `'static` like `t()`.
+    fn g(&self) -> &'static Glyphs {
+        self.glyphs.glyphs()
+    }
+
     fn settings(&self) -> Settings {
         Settings {
             music_dirs: self.music_dirs.clone(),
@@ -1179,6 +1157,7 @@ impl App {
             yt_profile: self.yt_profile.clone(),
             yt_recent: self.yt_recent.clone(),
             visualizer: self.vis.mode,
+            glyphs: self.glyphs,
         }
     }
 
@@ -3791,6 +3770,7 @@ impl App {
                     let pick = d.theme;
                     self.apply_theme(pick);
                 }
+                KeyCode::Char('i') => self.set_glyphs(self.glyphs.next()),
                 _ => {}
             },
             _ if d.tab == LIBRARY => match key.code {
@@ -3863,6 +3843,11 @@ impl App {
     fn apply_theme(&mut self, i: usize) {
         self.theme = i;
         self.status = format!("Theme: {}", self.t().name);
+    }
+
+    fn set_glyphs(&mut self, mode: glyphs::Mode) {
+        self.glyphs = mode;
+        self.status = format!("Icons: {}", mode.label());
     }
 
     /// Enter in the path field: check the folder, add it, rescan.
@@ -3970,6 +3955,7 @@ impl App {
                 }
                 d.radio_row = i;
             }
+            Hit::SettingsGlyphs(mode) => self.set_glyphs(mode),
             Hit::SettingsRow(i) if d.tab == THEME => {
                 if d.theme == i {
                     self.apply_theme(i);
@@ -5092,7 +5078,7 @@ impl App {
             match (m.kind, hit) {
                 (MouseEventKind::ScrollDown, _) => self.on_settings_key(KeyCode::Down.into()),
                 (MouseEventKind::ScrollUp, _) => self.on_settings_key(KeyCode::Up.into()),
-                (MouseEventKind::Down(MouseButton::Left), Some(h @ (Hit::SettingsTab(_) | Hit::SettingsRow(_)))) => {
+                (MouseEventKind::Down(MouseButton::Left), Some(h @ (Hit::SettingsTab(_) | Hit::SettingsRow(_) | Hit::SettingsGlyphs(_)))) => {
                     self.on_settings_tap(h)
                 }
                 (MouseEventKind::Down(MouseButton::Left), Some(Hit::Dialog)) => {}
@@ -5188,7 +5174,7 @@ impl App {
                 self.apply_volume();
             }
             // Only while a dialog is open; see `on_settings_tap`.
-            Hit::Dialog | Hit::SettingsTab(_) | Hit::SettingsRow(_) | Hit::TagRow(_) => {}
+            Hit::Dialog | Hit::SettingsTab(_) | Hit::SettingsRow(_) | Hit::SettingsGlyphs(_) | Hit::TagRow(_) => {}
         }
     }
 
@@ -5661,6 +5647,7 @@ impl App {
                 folders: self.folder_info(),
                 from_cli: self.roots_from_cli,
                 current_theme: self.theme,
+                glyphs: self.glyphs,
                 record_dir: self.record_dir.clone().unwrap_or_else(radio::record::default_dir),
                 record_default: self.record_dir.is_none(),
                 back_minutes: self.record_back_minutes,
@@ -5712,7 +5699,7 @@ impl App {
         bar(
             frame,
             title_bar,
-            tabs(t, &[TITLE_PLAYER], 0),
+            tabs(t, &[&Glyphs::title(self.g().t_player, "TUInamp Jukebox")], 0),
             None,
             Line::default(),
         );
@@ -5750,9 +5737,9 @@ impl App {
         let len = entry.map_or(0.0, Entry::secs);
 
         match &self.cover {
-            _ if radio => draw_placeholder(t, frame, cover, ICON_RADIO),
+            _ if radio => draw_placeholder(t, frame, cover, self.g().radio),
             Some(c) => c.render(cover, frame.buffer_mut()),
-            None => draw_placeholder(t, frame, cover, entry.map_or(ICON_MUSIC, |e| track_icon(&e.path))),
+            None => draw_placeholder(t, frame, cover, entry.map_or(self.g().music, |e| track_icon(self.g(), &e.path))),
         }
 
 
@@ -5906,25 +5893,45 @@ impl App {
     fn draw_controls(&mut self, frame: &mut Frame, controls: Rect) {
         let t = self.t();
 
-        // Controls: transport buttons | shuffle/repeat | volume
-        // Four 5-cell buttons and three 1-cell gaps.
+        // Controls: transport buttons | shuffle/repeat | volume. Sized to
+        // what they hold: icons are wider in the ASCII and Unicode sets.
+        let play_pause = if self.playing { self.g().pause } else { self.g().play };
+        let button_line = Line::from(vec![
+            button(t, self.g().prev, false),
+            Span::raw(" "),
+            button(t, play_pause, true),
+            Span::raw(" "),
+            button(t, self.g().stop, false),
+            Span::raw(" "),
+            button(t, self.g().next, false),
+        ]);
+        let repeat_label = match self.repeat {
+            Repeat::Playlist => format!("{} ALL", self.g().repeat),
+            Repeat::Single => format!("{} 1", self.g().repeat),
+            Repeat::Off => format!("{} OFF", self.g().repeat),
+        };
+        let mode_line = Line::from(vec![
+            toggle(t, self.g().shuffle.to_string(), self.shuffle),
+            Span::raw(" "),
+            toggle(t, repeat_label, self.repeat != Repeat::Off),
+        ]);
+        // The widest the buttons get (pause and play may differ), and the
+        // modes with the widest repeat label (OFF), so nothing moves as
+        // they change.
+        let play_extra = Span::raw(self.g().pause).width().max(Span::raw(self.g().play).width())
+            - Span::raw(play_pause).width();
+        let off_extra = 3 - match self.repeat {
+            Repeat::Playlist => 3,
+            Repeat::Single => 1,
+            Repeat::Off => 3,
+        };
         let [buttons, modes, volume] = Layout::horizontal([
-            Constraint::Length(4 * 5 + 3),
-            Constraint::Length(14),
+            Constraint::Length((button_line.width() + play_extra) as u16),
+            Constraint::Length((mode_line.width() + off_extra + 3) as u16),
             Constraint::Min(10),
         ])
         .areas(controls);
 
-        let play_pause = if self.playing { ICON_PAUSE } else { ICON_PLAY };
-        let button_line = Line::from(vec![
-            button(t, ICON_PREV, false),
-            Span::raw(" "),
-            button(t, play_pause, true),
-            Span::raw(" "),
-            button(t, ICON_STOP, false),
-            Span::raw(" "),
-            button(t, ICON_NEXT, false),
-        ]);
         let button_hits = [Hit::Prev, Hit::PlayPause, Hit::Stop, Hit::Next];
         line_hits(
             &mut self.hits,
@@ -5933,17 +5940,6 @@ impl App {
             button_hits.into_iter().flat_map(|h| [Some(h), None]),
         );
         frame.render_widget(button_line, buttons);
-
-        let repeat_label = match self.repeat {
-            Repeat::Playlist => format!("{ICON_REPEAT} ALL"),
-            Repeat::Single => format!("{ICON_REPEAT} 1"),
-            Repeat::Off => format!("{ICON_REPEAT} OFF"),
-        };
-        let mode_line = Line::from(vec![
-            toggle(t, ICON_SHUFFLE.to_string(), self.shuffle),
-            Span::raw(" "),
-            toggle(t, repeat_label, self.repeat != Repeat::Off),
-        ]);
         line_hits(
             &mut self.hits,
             modes,
@@ -5955,7 +5951,7 @@ impl App {
         let vol = if self.muted { 0 } else { self.volume };
         let vol_label = format!(
             "{} {:>3}%",
-            if self.muted { ICON_MUTE } else { ICON_VOL },
+            if self.muted { self.g().mute } else { self.g().vol },
             vol
         );
         // Pushed to the right edge, with a line VOLUME_BAR cells long.
@@ -6084,7 +6080,7 @@ impl App {
         let n = self.yt_lists.len();
         let sel = self.yt_lists_state.selected().filter(|_| n > 0);
         let right = if n == 0 { String::new() } else { position(sel.map_or(0, |i| i + 1), n) };
-        let body = titled_pane(t, frame, area, panel(t, "", focused), TITLE_MY_YOUTUBE, &right);
+        let body = titled_pane(t, frame, area, panel(t, "", focused), &Glyphs::title(self.g().t_my_youtube, "My YouTube"), &right);
         // Whose lists these are, in the row under the title.
         if !self.yt_profile.is_empty() && body.y > area.y {
             let row = Rect { y: body.y - 1, height: 1, ..body };
@@ -6148,10 +6144,10 @@ impl App {
         let shown = visible_rows(self.yt_lists_state.offset_mut(), sel, n, list_area.height as usize);
         let rows = self.yt_lists[shown.clone()].iter().zip(shown.clone()).map(|(list, i)| {
             let icon = match list.kind {
-                youtube::ListKind::Liked => ICON_LIKED,
-                youtube::ListKind::MusicLiked => ICON_LIKED_MUSIC,
-                youtube::ListKind::WatchLater => ICON_WATCH_LATER,
-                youtube::ListKind::Playlist => ICON_YT_PLAYLIST,
+                youtube::ListKind::Liked => self.g().liked,
+                youtube::ListKind::MusicLiked => self.g().liked_music,
+                youtube::ListKind::WatchLater => self.g().watch_later,
+                youtube::ListKind::Playlist => self.g().yt_playlist,
             };
             let row = Row::new(vec![Cell::from(icon), Cell::from(list.title.clone())]).style(stripe(t, i));
             if open.as_ref() == Some(&list.id) { row.fg(t.playing).bold() } else { row }
@@ -6195,7 +6191,7 @@ impl App {
             frame,
             area,
             block,
-            TITLE_YOUTUBE,
+            &Glyphs::title(self.g().t_youtube, "Youtube"),
             &position(sel.map_or(0, |i| i + 1), n),
         );
         let [query, _, body] =
@@ -6209,7 +6205,7 @@ impl App {
             ])
         } else if let Some(list) = self.open_list_title() {
             let mut spans = vec![
-                Span::from(format!(" {ICON_YT_PLAYLIST} ")).fg(t.accent),
+                Span::from(format!(" {} ", self.g().yt_playlist)).fg(t.accent),
                 Span::from(list).fg(t.search).bold(),
             ];
             let typing = self.yt_filtering == Some(YtFilter::Songs);
@@ -6226,7 +6222,7 @@ impl App {
             Line::from(" Press / to search YouTube".fg(t.dim))
         } else {
             Line::from(vec![
-                Span::from(format!(" {ICON_YOUTUBE} ")).fg(t.accent),
+                Span::from(format!(" {} ", self.g().youtube)).fg(t.accent),
                 Span::from(self.yt_query.clone()).fg(t.search).bold(),
                 Span::from(if self.yt_searching { "  searching…" } else { "  / new search" }).fg(t.dim),
             ])
@@ -6268,7 +6264,7 @@ impl App {
                 " "
             };
             let row = Row::new(vec![
-                Cell::from(if here { ICON_PLAY } else { ICON_YOUTUBE }),
+                Cell::from(if here { self.g().play } else { self.g().youtube }),
                 Cell::from(song.title.clone()),
                 Cell::from(song.channel.clone()).fg(t.muted),
                 Cell::from(state).fg(t.dim),
@@ -6320,7 +6316,7 @@ impl App {
             frame,
             list_area,
             panel(t, "", focused),
-            TITLE_STATIONS,
+            &Glyphs::title(self.g().t_stations, "Stations"),
             &position(sel.map_or(0, |i| i + 1), n),
         );
         // The count footer only when there's room; the title has "x/n" anyway.
@@ -6347,8 +6343,8 @@ impl App {
             let rows = self.stations.list[shown.clone()].iter().zip(shown.clone()).map(|(st, i)| {
                 let here = Some(i) == on_air;
                 let marker = match (here, live) {
-                    (true, true) => ICON_PLAY,
-                    (true, false) => ICON_STOP,
+                    (true, true) => self.g().play,
+                    (true, false) => self.g().stop,
                     _ => " ",
                 };
                 let row = Row::new(vec![
@@ -6384,7 +6380,7 @@ impl App {
             Constraint::Fill(1),
         ])
         .areas(inner);
-        frame.render_widget(Line::from(format!(" {TITLE_ON_AIR}").fg(t.title).bold()), head);
+        frame.render_widget(Line::from(format!(" {}", Glyphs::title(self.g().t_on_air, "On air")).fg(t.title).bold()), head);
         self.draw_radio_art(frame, inner);
     }
 
@@ -6537,7 +6533,7 @@ impl App {
             Constraint::Length(1),
         ])
         .areas(inner);
-        let tab_line = tabs(t, &[TITLE_PLAYLIST, TITLE_MANAGE, TITLE_QUEUE], self.playlist_tab);
+        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_playlist, "Playlist"), &Glyphs::title(self.g().t_manage, "Manage"), &Glyphs::title(self.g().t_queue, "Queue")], self.playlist_tab);
         line_hits(
             &mut self.hits,
             tab_bar,
@@ -6618,12 +6614,12 @@ impl App {
                 let rows = entries.iter().zip(shown.clone()).map(|(e, i)| {
                     let is_current = Some(i) == self.playlist.current
                         && matches!(self.play_from, PlayFrom::Playlist);
-                    let marker = if is_current { ICON_PLAY } else { " " };
+                    let marker = if is_current { self.g().play } else { " " };
                     let title = Cell::from(e.title.as_str());
                     let row = Row::new(vec![
                         Cell::from(marker),
                         Cell::from(format!("{:>num_width$}", i + 1)).fg(t.dim),
-                        Cell::from(track_icon(&e.path)).fg(t.dim),
+                        Cell::from(track_icon(self.g(), &e.path)).fg(t.dim),
                         if matched[i - shown.start] { title.fg(t.search).bold() } else { title },
                         Cell::from(e.artist.as_str()).fg(t.muted),
                         Cell::from(mmss(e.secs())).fg(t.dim),
@@ -6671,7 +6667,7 @@ impl App {
                     // The one the playlist came from.
                     let here = Some(s.name.as_str()) == current;
                     let row = Row::new(vec![
-                        Cell::from(if here { ICON_PLAY } else { " " }),
+                        Cell::from(if here { self.g().play } else { " " }),
                         Cell::from(s.name.clone()),
                         Cell::from(format!("{} trk", s.tracks)).fg(t.muted),
                         Cell::from(hmmss(s.secs as u32)).fg(t.dim),
@@ -6721,9 +6717,9 @@ impl App {
                 let rows = self.play_queue.entries[shown.clone()].iter().zip(shown.clone()).map(|(e, i)| {
                     let here = playing && i == 0;
                     let row = Row::new(vec![
-                        Cell::from(if here { ICON_PLAY } else { " " }),
+                        Cell::from(if here { self.g().play } else { " " }),
                         Cell::from(format!("{:>num_width$}", i + 1)).fg(t.dim),
-                        Cell::from(track_icon(&e.path)).fg(t.dim),
+                        Cell::from(track_icon(self.g(), &e.path)).fg(t.dim),
                         Cell::from(e.title.as_str()),
                         Cell::from(e.artist.as_str()).fg(t.muted),
                         Cell::from(mmss(e.secs())).fg(t.dim),
@@ -6802,7 +6798,7 @@ impl App {
             .push((area, Hit::Panel(Focus::Library(self.last_lib_pane))));
         let [tab_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
-        let tab_line = tabs(t, &[TITLE_LIBRARY, TITLE_RADIO, TITLE_YOUTUBE], self.main_tab);
+        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_library, "Library"), &Glyphs::title(self.g().t_radio, "Radio"), &Glyphs::title(self.g().t_youtube, "Youtube")], self.main_tab);
         line_hits(
             &mut self.hits,
             tab_bar,
@@ -6862,8 +6858,8 @@ impl App {
         let focused = |pane: usize| self.focus == Focus::Library(pane);
         // Artist pane
         let artist_title = match b.mode {
-            ArtistMode::AlbumArtist => TITLE_ALBUM_ARTIST,
-            ArtistMode::Artist => TITLE_ARTIST,
+            ArtistMode::AlbumArtist => &Glyphs::title(self.g().t_album_artist, "Album Artist"),
+            ArtistMode::Artist => &Glyphs::title(self.g().t_artist, "Artist"),
         };
         let artist_body = titled_pane(
             t,
@@ -6914,7 +6910,7 @@ impl App {
             frame,
             album_area,
             panel(t, "", focused(1)),
-            TITLE_ALBUM,
+            &Glyphs::title(self.g().t_album, "Album"),
             &position(b.sel[1], b.albums.len()),
         );
         self.hits.push((album_area, Hit::Panel(Focus::Library(1))));
@@ -6970,7 +6966,7 @@ impl App {
             frame,
             track_area,
             panel(t, "", focused(2)),
-            TITLE_TRACKS,
+            &Glyphs::title(self.g().t_tracks, "Tracks"),
             // Tracks has no "All" row, so row 0 is track 1.
             &position((b.sel[2] + 1).min(b.tracks.len()), b.tracks.len()),
         );
@@ -7171,7 +7167,7 @@ impl App {
                 ("Esc", "close"),
             ],
             Some(d) if d.tab == settings_dialog::THEME => {
-                &[("jk", "move"), ("⏎", "apply"), ("Tab", "next tab"), ("Esc", "close")]
+                &[("jk", "move"), ("⏎", "apply"), ("i", "icons"), ("Tab", "next tab"), ("Esc", "close")]
             }
             _ => &[("jk", "move"), ("a", "add"), ("d", "remove"), ("Tab", "next tab"), ("Esc", "close")],
         };
@@ -7859,8 +7855,8 @@ fn toggle(t: &Theme, label: String, on: bool) -> Span<'static> {
 
 /// Where a track comes from, for the Playlist and Queue: a note for a
 /// file of your own, the YouTube logo for a YouTube song.
-fn track_icon(path: &std::path::Path) -> &'static str {
-    if youtube::is_youtube(path) { ICON_YOUTUBE } else { ICON_MUSIC }
+fn track_icon(g: &Glyphs, path: &std::path::Path) -> &'static str {
+    if youtube::is_youtube(path) { g.youtube } else { g.music }
 }
 
 /// About how many rows `lines` take wrapped to `width` (word wrapping
@@ -8170,14 +8166,18 @@ fn report_line(r: &ScanReport, total: usize) -> String {
 }
 
 const USAGE: &str = "\
-Usage: tuinamp [--theme NAME] [FOLDER...]   open the TUI, scanning FOLDERs (default: the
-                                            folders in Settings, S in the app; at first ~/Music)
+Usage: tuinamp [OPTIONS] [FOLDER...]        open the TUI, scanning FOLDERs (default: the
+                                            folders in Settings; at first ~/Music)
        tuinamp scan [FOLDER...]             scan only, print a report, no TUI
        tuinamp ctl play-pause|play|pause|stop|next|prev
                                             control the running app (bind media keys to this)
        tuinamp --version                    print the version and platform
 
-Press T in the app to cycle themes, S for settings.";
+Options (remembered for the next start):
+       --theme NAME                         color theme
+       --glyphs nerd|unicode|ascii          icons: Nerd Font glyphs, plain symbols or ASCII
+
+Press T in the app to cycle themes, Space , for settings.";
 
 /// "0.1.0 (linux-x86_64)": the version from Cargo.toml, which cargo hands
 /// to the compiler, and the platform as `build.sh` names the binaries.
@@ -8238,6 +8238,16 @@ fn main() -> Result<()> {
             "-h" | "--help" => {
                 println!("{USAGE}\nThemes: {}", theme::names());
                 return Ok(());
+            }
+            "--glyphs" => {
+                let name = args.next().unwrap_or_default();
+                let Some(found) = glyphs::Mode::parse(&name) else {
+                    eprintln!("Unknown icon set {name:?}: nerd, unicode or ascii.");
+                    std::process::exit(2);
+                };
+                // Remembered, like --theme.
+                settings.glyphs = found;
+                let _ = settings.save(&settings_files);
             }
             "--theme" => {
                 let name = args.next().unwrap_or_default();

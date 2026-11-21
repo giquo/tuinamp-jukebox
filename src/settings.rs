@@ -68,6 +68,8 @@ pub struct Settings {
     pub yt_recent: Vec<String>,
     /// The visualizer's look (`␣ v` goes to the next).
     pub visualizer: crate::visualizer::Mode,
+    /// Nerd Font, Unicode or ASCII icons.
+    pub glyphs: crate::glyphs::Mode,
 }
 
 /// How many earlier YouTube profiles are kept.
@@ -113,6 +115,7 @@ impl Default for Settings {
             yt_profile: String::new(),
             yt_recent: Vec::new(),
             visualizer: crate::visualizer::Mode::Bars,
+            glyphs: crate::glyphs::Mode::Nerd,
         }
     }
 }
@@ -286,6 +289,9 @@ fn template() -> String {
          # Color theme, by name:\n\
          {}\
          theme = \"\"\n\
+         # Icons: nerd (Nerd Font glyphs), unicode (symbols most fonts have)\n\
+         # or ascii.\n\
+         glyphs = \"nerd\"\n\
          # Seconds (0-5, in steps of 0.1): fade out on pause and stop,\n\
          # and crossfade between tracks (0 = off).\n\
          fade_out = 0.5\n\
@@ -341,6 +347,7 @@ fn config_text(doc: Option<DocumentMut>, s: &Settings) -> String {
     if theme_now != Some(s.theme) {
         set(root, "theme", THEMES[s.theme].name.into());
     }
+    set(root, "glyphs", s.glyphs.name().into());
     set(root, "fade_out", (s.fade_out as f64 / 10.0).into());
     set(root, "crossfade", (s.crossfade as f64 / 10.0).into());
     let record_dir = s.record_dir.as_deref().map(tilde).unwrap_or_default();
@@ -417,6 +424,9 @@ fn read_config(text: &str, s: &mut Settings) -> Result<(), String> {
     }
     if let Some(i) = doc.get("theme").and_then(Item::as_str).and_then(theme::find) {
         s.theme = i;
+    }
+    if let Some(g) = doc.get("glyphs").and_then(Item::as_str).and_then(crate::glyphs::Mode::parse) {
+        s.glyphs = g;
     }
     if let Some(t) = number(doc.get("fade_out")).and_then(secs_to_tenths) {
         s.fade_out = t;
@@ -565,6 +575,7 @@ mod tests {
             yt_profile: "chrome:Profile 1".into(),
             yt_recent: vec!["firefox:/home/me/.mozilla/firefox/x.default".into(), "/home/me/cookies.txt".into()],
             visualizer: crate::visualizer::Mode::Scope,
+            glyphs: crate::glyphs::Mode::Ascii,
         }
     }
 
