@@ -16,6 +16,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
   order), `O` sorts the other way. The header marks the column with ▲ or ▼;
   tracks with no value go last, and the selected track stays selected.
   The order is kept in `state.toml` (`track_sort`, `track_desc`).
+- `g 0` … `g 9` jump to that tenth of the track, like YouTube's number keys
+  (`g 5` is halfway). While `g` waits, the seek bar shows where each lands.
 
 ## [0.7.0] - 2026-11-20
 

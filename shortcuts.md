@@ -38,6 +38,7 @@ unless a row says otherwise.
 | `g c` | Go to the current track | Playlist row, Tracks pane, or the Youtube tab's results |
 | `g p` `g m` `g q` | Go to Playlist / Manage / Queue | |
 | `g r` `g l` `g t` | Go to Artists / Albums / Tracks | |
+| `g 0` … `g 9` | Jump to 0 %, 10 % … 90 % of the track | The seek bar marks where while `g` waits |
 
 ## Library, search and info
 
@@ -51,6 +52,7 @@ unless a row says otherwise.
 | `e` | Add to the queue | Radio tab: edit the station |
 | `i` | Track info · edit tags | |
 | `h` `l` (Tracks pane) | Scroll the columns | |
+| `o` / `O` (Tracks pane) | Sort by the next column / the other way | |
 | `T` | Next theme (stays light or dark) | |
 | `␣ s t` / `␣ s y` | Sort albums by title / year | |
 | `␣ ,` | Settings | |

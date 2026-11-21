@@ -136,6 +136,17 @@ actions! {
     GoArtist: Global "go_artist" ["g r"] "artist";
     GoAlbum: Global "go_album" ["g l"] "album";
     GoTracks: Global "go_tracks" ["g t"] "tracks";
+    // g 0…g 9: a tenth of the track each, like YouTube's number keys.
+    Seek0: Global "seek_0" ["g 0"] "go to 0%";
+    Seek1: Global "seek_1" ["g 1"] "go to 10%";
+    Seek2: Global "seek_2" ["g 2"] "go to 20%";
+    Seek3: Global "seek_3" ["g 3"] "go to 30%";
+    Seek4: Global "seek_4" ["g 4"] "go to 40%";
+    Seek5: Global "seek_5" ["g 5"] "go to 50%";
+    Seek6: Global "seek_6" ["g 6"] "go to 60%";
+    Seek7: Global "seek_7" ["g 7"] "go to 70%";
+    Seek8: Global "seek_8" ["g 8"] "go to 80%";
+    Seek9: Global "seek_9" ["g 9"] "go to 90%";
 
     // Playing.
     Enter: Global "enter" ["Enter"] "play selected (else play/pause)";
@@ -251,6 +262,20 @@ const GROUPS: &[(&str, &str, &str)] = &[
     ("Space y", " YOUTUBE ", "YouTube…"),
     ("g", " GO TO ", ""),
     ("d", " DELETE ", ""),
+];
+
+/// `g 0`…`g 9`, in order.
+pub const SEEKS: [Action; 10] = [
+    Action::Seek0,
+    Action::Seek1,
+    Action::Seek2,
+    Action::Seek3,
+    Action::Seek4,
+    Action::Seek5,
+    Action::Seek6,
+    Action::Seek7,
+    Action::Seek8,
+    Action::Seek9,
 ];
 
 impl Action {
@@ -561,6 +586,12 @@ impl Keymap {
         out
     }
 
+    /// The `g 0`…`g 9` seeks that can follow `seq`, by their key: what
+    /// the seek bar marks while `g` waits.
+    pub fn seeks_after(&self, seq: &[Key]) -> bool {
+        SEEKS.iter().any(|a| self.keys[a].iter().any(|k| k.len() == seq.len() + 1 && k.starts_with(seq)))
+    }
+
     /// The badge for keys waiting for more (" GO TO "), or " KEYS ".
     pub fn badge(&self, seq: &[Key]) -> &'static str {
         group(seq).map_or(" KEYS ", |(badge, _)| badge)
@@ -685,6 +716,17 @@ mod tests {
                 let s = seq(k);
                 assert_eq!(parse_seq(&seq_config(&s)), Some(s.clone()), "{k}");
             }
+        }
+    }
+
+    /// `g` is followed by the ten seeks, in order; nothing else is.
+    #[test]
+    fn seeks_follow_g() {
+        let map = Keymap::default();
+        assert!(map.seeks_after(&seq("g")));
+        assert!(!map.seeks_after(&seq("Space")));
+        for (n, a) in SEEKS.iter().enumerate() {
+            assert_eq!(map.resolve(&seq(&format!("g {n}")), &[Ctx::Global]), Found::Action(*a));
         }
     }
 

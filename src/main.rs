@@ -2092,6 +2092,23 @@ impl App {
         }
     }
 
+    /// `g 0`…`g 9`: jump to that tenth of the track (`g 5` is halfway).
+    fn seek_fraction(&mut self, tenths: u8) {
+        if self.loaded.is_none() {
+            return;
+        }
+        if self.radio_resume.is_some() {
+            self.status = t!("The radio is live: nothing to seek in").into();
+            return;
+        }
+        let len = self.queue().current_entry().map_or(0.0, Entry::secs);
+        if len <= 0.0 {
+            self.status = t!("This track's length is unknown").into();
+            return;
+        }
+        self.seek_by(len * tenths as f64 / 10.0 - self.position);
+    }
+
     /// `[` / `]`: the next slower or faster of `SPEEDS`.
     fn step_speed(&mut self, delta: isize) {
         let at = SPEEDS.iter().position(|&s| s >= self.speed).unwrap_or(3) as isize;
@@ -5718,6 +5735,16 @@ impl App {
             A::ColumnsLeft => self.track_col = self.track_col.saturating_sub(1),
             A::ColumnsRight => self.track_col += 1,
             A::SortTracks => self.browser.next_track_sort(&self.lib),
+            A::Seek0 => self.seek_fraction(0),
+            A::Seek1 => self.seek_fraction(1),
+            A::Seek2 => self.seek_fraction(2),
+            A::Seek3 => self.seek_fraction(3),
+            A::Seek4 => self.seek_fraction(4),
+            A::Seek5 => self.seek_fraction(5),
+            A::Seek6 => self.seek_fraction(6),
+            A::Seek7 => self.seek_fraction(7),
+            A::Seek8 => self.seek_fraction(8),
+            A::Seek9 => self.seek_fraction(9),
             A::ReverseTracks => self.browser.flip_track_sort(&self.lib),
 
             A::SavePlaylist => self.save_playlist(),
@@ -6114,6 +6141,18 @@ impl App {
                 // they've downloaded here instead.
                 let bar = seek_bar(t, width, self.position, len, len);
                 frame.render_widget(Line::from(bar.to_vec()), bar_row(bottom));
+            }
+        }
+        // After `g`: where g 0…g 9 would land, over the bar.
+        if self.pending.as_deref().is_some_and(|p| self.keys.seeks_after(p))
+            && len > 0.0
+            && width > 0
+        {
+            let row = bar_row(top);
+            let buf = frame.buffer_mut();
+            for n in 0..10u8 {
+                let x = row.x + (n as f64 / 10.0 * (width - 1) as f64).round() as u16;
+                buf[(x, row.y)].set_char((b'0' + n) as char).set_fg(t.search).modifier.insert(Modifier::BOLD);
             }
         }
         // A-B repeat: A and B over the bar, where they are.
@@ -7391,10 +7430,17 @@ impl App {
         let pending_badge = self.pending.as_ref().map_or("", |p| self.keys.badge(p));
         let pending_keys: Vec<(String, String)> = match &self.pending {
             Some(p) => {
-                let mut v: Vec<(String, String)> = self
-                    .keys
-                    .next_keys(p, &self.key_contexts())
+                let next = self.keys.next_keys(p, &self.key_contexts());
+                // The ten seeks in one entry: "0–9 go to 0–90%".
+                let seek = |a: &keymap::Action| keymap::SEEKS.contains(a);
+                let seeks: Vec<keymap::Key> = next
+                    .iter()
+                    .filter(|(_, n)| matches!(n, keymap::Next::Action(a) if seek(a)))
+                    .map(|(k, _)| *k)
+                    .collect();
+                let mut v: Vec<(String, String)> = next
                     .into_iter()
+                    .filter(|(_, n)| !matches!(n, keymap::Next::Action(a) if seek(a)))
                     .map(|(k, next)| {
                         let what = match next {
                             keymap::Next::Action(a) => i18n::tr(a.def().desc),
@@ -7403,6 +7449,9 @@ impl App {
                         (k.label(true), what.to_string())
                     })
                     .collect();
+                if let (Some(first), Some(last)) = (seeks.first(), seeks.last()) {
+                    v.push((format!("{}–{}", first.label(true), last.label(true)), t!("go to 0–90%").into()));
+                }
                 v.push(("Esc".into(), t!("cancel").into()));
                 v
             }
