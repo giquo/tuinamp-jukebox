@@ -324,7 +324,16 @@ fn template() -> String {
          # Your sign-in, to list your likes and playlists: a browser you're\n\
          # signed in to YouTube with, or a cookies.txt file. Empty: none.\n\
          # Browsers: {}.\n\
-         profile = \"\"\n",
+         profile = \"\"\n\
+         \n\
+         # Keys: change any by its action's name, to a key, a list of them, or\n\
+         # \"\" for none. Global ones go in [keys], the others in [keys.playlist],\n\
+         # [keys.queue], [keys.radio]... `tuinamp --keys` lists them all.\n\
+         # [keys]\n\
+         # play_pause = \"c\"\n\
+         # next = [\">\", \"Space n\"]\n\
+         # [keys.playlist]\n\
+         # paste_after = \"p\"\n",
         comment_list(&theme::names()),
         tilde(&radio::record::default_dir()),
         crate::youtube::BROWSERS.join(", "),

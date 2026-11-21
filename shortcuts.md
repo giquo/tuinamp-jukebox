@@ -169,6 +169,10 @@ names each file after its tags as saved, in the same folder, with the track as
 | `Esc` / `q` | Everywhere | Close |
 | `a` / `d` | Library | Add / remove a music folder |
 | `j` `k`, `Enter` | Theme | Move, apply |
+| `n` / `c` / `e` / `d` | Theme | New theme · copy the selected one · edit / delete one of yours |
+| `i` | Theme | Icons: Nerd Font → Unicode → ASCII |
+| `↑` `↓` `Tab`, `Enter`, `Esc` | Theme editor | Field, save, cancel |
+| `h` `l`, `v`, `y` | Theme editor: File | Move, select, copy the selection (or the whole path) |
 | `Enter`, `d`, `-` `+` | Radio | Edit the recordings folder, default folder, minutes back |
 | `j` `k`, `-` `+`, `d` | Playback | Move, fade ±0.1 s, off |
 | `Enter`, `d` | YouTube: Profile | Choose the profile, none |
@@ -187,6 +191,33 @@ names each file after its tags as saved, in the same folder, with the track as
 | Yes / no questions | `y` / `Enter` yes, `n` / `Esc` no |
 | Station (`a` / `e` on Radio) | `Tab` name ↔ URL, `Enter` next · save, `Ctrl+u` clear, `Esc` cancel |
 | Text fields | `Ctrl+a` / `Ctrl+e` start / end, `Tab` completes paths (folders, cookies file) |
+
+## Changing keys (config.toml)
+
+Every key in NORMAL mode can be changed in `~/.config/tuinamp/config.toml`, by its
+action's name: global actions in `[keys]`, the ones that only work in one place in
+`[keys.player]`, `[keys.tracks]`, `[keys.playlist]`, `[keys.manage]`, `[keys.queue]`,
+`[keys.radio]`, `[keys.youtube]` and `[keys.my_youtube]`. `tuinamp --keys` prints them
+all with their keys, in that form, ready to copy.
+
+```toml
+[keys]
+play_pause = "z"                 # one key
+next = [">", "Space n"]          # or a list; sequences are keys with spaces
+mute = ""                        # no key at all
+
+[keys.playlist]
+paste_after = "o"
+```
+
+Keys are written like `c`, `P`, `<`, `Ctrl+s`, `Space`, `Enter`, `Esc`, `Tab`, `Backspace`,
+`Delete`, `Up` `Down` `Left` `Right`, `Home` `End`, `PageUp` `PageDown`, `F1`–`F12`.
+Swapping two keys works. A changed key that's another action's already, in the same place
+(or starts one of its sequences, like `g` and `g g`), is ignored and the action keeps its
+own keys; the status line says so at startup. The status line, the leader menus and `?`
+show the keys as changed.
+
+Dialogs, search, VISUAL mode and Settings keep their keys.
 
 ## Mouse / touch
 

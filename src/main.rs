@@ -9,6 +9,7 @@ mod art;
 mod clipboard;
 mod columns;
 mod glyphs;
+mod keymap;
 mod library;
 mod memory;
 #[cfg(target_os = "linux")]
@@ -291,90 +292,90 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "Normal",
         &[
-            ("j k  ↑ ↓", "move"),
-            ("PgUp PgDn", "move a page"),
-            ("Ctrl+d Ctrl+u", "move half a page"),
-            ("Home End G", "top / bottom"),
-            ("Ctrl+h j k l", "move between panels"),
-            ("1 2 3", "Playlist · Manage · Queue"),
-            ("4 5 6", "Library · Radio · Youtube"),
-            ("Enter", "play selected track or album (else play/pause)"),
-            ("c", "play / pause"),
-            ("x", "stop"),
-            ("< >", "previous / next track"),
-            ("h l", "Player: seek ∓5 s · Tracks: columns"),
-            ("[ ]", "slower / faster: 0.25× to 2×, same pitch"),
-            ("Backspace", "back to 1×"),
-            ("b", "A-B repeat: set A · set B · off"),
-            ("B", "A-B repeat: type A and B (m:ss)"),
-            ("t", "elapsed / remaining time"),
-            ("+ -", "volume"),
-            ("m", "mute"),
-            ("s", "shuffle"),
-            ("r", "repeat: all / one / off"),
-            ("p", "add to playlist"),
-            ("e", "add to the queue (plays next)"),
-            ("i", "track info · edit tags"),
-            ("v V", "select tracks · all (Tracks)"),
-            ("/", "search the library (playlist: find in it)"),
-            ("Esc", "clear search"),
-            ("a", "artist / album artist"),
-            ("u", "rescan library"),
-            ("T", "next theme (light or dark)"),
-            ("␣ v", "next visualizer: bars, mirror, line, scope, meter, LED, dots, lumi"),
-            ("␣ ,", "settings: folders, theme, fades, radio, YouTube"),
-            ("?", "this cheatsheet (type to filter it)"),
-            ("q", "quit"),
+            ("@down @up", "move"),
+            ("@page_up @page_down", "move a page"),
+            ("@half_page_down @half_page_up", "move half a page"),
+            ("@top @bottom", "top / bottom"),
+            ("@focus_left @focus_down @focus_up @focus_right", "move between panels"),
+            ("@tab_playlist @tab_manage @tab_queue", "Playlist · Manage · Queue"),
+            ("@tab_library @tab_radio @tab_youtube", "Library · Radio · Youtube"),
+            ("@enter", "play selected track or album (else play/pause)"),
+            ("@play_pause", "play / pause"),
+            ("@stop", "stop"),
+            ("@prev @next", "previous / next track"),
+            ("@seek_back @seek_forward", "Player: seek ∓5 s · Tracks: columns"),
+            ("@slower @faster", "slower / faster: 0.25× to 2×, same pitch"),
+            ("@normal_speed", "back to 1×"),
+            ("@ab_mark", "A-B repeat: set A · set B · off"),
+            ("@ab_type", "A-B repeat: type A and B (m:ss)"),
+            ("@toggle_time", "elapsed / remaining time"),
+            ("@volume_up @volume_down", "volume"),
+            ("@mute", "mute"),
+            ("@shuffle", "shuffle"),
+            ("@repeat", "repeat: all / one / off"),
+            ("@add_to_playlist", "add to playlist"),
+            ("@enqueue", "add to the queue (plays next)"),
+            ("@edit_tags", "track info · edit tags"),
+            ("@visual @visual_all", "select tracks · all (Tracks)"),
+            ("@search", "search the library (playlist: find in it)"),
+            ("@clear_search", "clear search"),
+            ("@artist_mode", "artist / album artist"),
+            ("@rescan", "rescan library"),
+            ("@next_theme", "next theme (light or dark)"),
+            ("@next_visualizer", "next visualizer: bars, mirror, line, scope, meter, LED, dots, lumi"),
+            ("@settings", "settings: folders, theme, fades, radio, YouTube"),
+            ("@help", "this cheatsheet (type to filter it)"),
+            ("@quit", "quit"),
         ],
     ),
     (
         "Go to   g …",
         &[
-            ("g c", "current track"),
-            ("g p", "playlist"),
-            ("g m", "manage"),
-            ("g q", "queue"),
-            ("g r", "artists"),
-            ("g l", "albums"),
-            ("g t", "tracks"),
-            ("g g", "top of the list"),
+            ("@go_current", "current track"),
+            ("@go_playlist", "playlist"),
+            ("@go_manage", "manage"),
+            ("@go_queue", "queue"),
+            ("@go_artist", "artists"),
+            ("@go_album", "albums"),
+            ("@go_tracks", "tracks"),
+            ("@top", "top of the list"),
         ],
     ),
     (
         "Playlist   tab 1",
         &[
-            ("d d  Del", "cut the track (it keeps playing)"),
-            ("p P", "paste after / before the cursor"),
-            ("J K", "move the track down / up"),
-            ("v V", "select tracks · all"),
+            ("@playlist.cut", "cut the track (it keeps playing)"),
+            ("@playlist.paste_after @playlist.paste_before", "paste after / before the cursor"),
+            ("@playlist.move_down @playlist.move_up", "move the track down / up"),
+            ("@visual @visual_all", "select tracks · all"),
             ("", "VISUAL: d cut, J K move them, e queue"),
-            ("/", "find a track: jumps as you type"),
-            ("n N", "next / previous match"),
-            ("Esc", "clear the match colors"),
+            ("@playlist.find", "find a track: jumps as you type"),
+            ("@next_match @prev_match", "next / previous match"),
+            ("@playlist.clear_find", "clear the match colors"),
         ],
     ),
     (
         "Playlists   1 2",
         &[
-            ("Ctrl+s", "save over the one it came from"),
-            ("␣ p a", "save as a new one"),
+            ("@save_playlist", "save over the one it came from"),
+            ("@save_as", "save as a new one"),
             ("name*", "* = unsaved changes"),
-            ("Enter", "Manage: load (replaces the playlist)"),
-            ("a", "Manage: append to the playlist"),
-            ("R", "Manage: rename"),
-            ("d Del", "Manage: delete (asks first)"),
+            ("@manage.load", "Manage: load (replaces the playlist)"),
+            ("@manage.append", "Manage: append to the playlist"),
+            ("@manage.rename", "Manage: rename"),
+            ("@manage.delete", "Manage: delete (asks first)"),
         ],
     ),
     (
         "Queue   tab 3",
         &[
-            ("e", "queue a track, album, artist or playlist"),
+            ("@enqueue", "queue a track, album, artist or playlist"),
             ("", "queued tracks play before the playlist"),
             ("", "goes on, and leave once played"),
-            ("Enter", "play this one now"),
-            ("d d  Del", "take it out (the playing one: skip)"),
-            ("J K", "move it down / up"),
-            ("␣ q c", "clear the queue"),
+            ("@queue.play", "play this one now"),
+            ("@queue.remove", "take it out (the playing one: skip)"),
+            ("@queue.move_down @queue.move_up", "move it down / up"),
+            ("@clear_queue", "clear the queue"),
         ],
     ),
     (
@@ -407,34 +408,34 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "Youtube   tab 6",
         &[
-            ("/", "search YouTube (Enter runs it)"),
-            ("Enter", "play the song now"),
-            ("p", "add it to the playlist"),
-            ("e", "add it to the queue"),
-            ("y", "copy its link (also in Playlist, Queue)"),
-            ("Ctrl+v", "play the link on the clipboard"),
+            ("@youtube.filter", "search YouTube (Enter runs it)"),
+            ("@youtube.play", "play the song now"),
+            ("@youtube.add", "add it to the playlist"),
+            ("@enqueue", "add it to the queue"),
+            ("@copy_link", "copy its link (also in Playlist, Queue)"),
+            ("@play_clipboard", "play the link on the clipboard"),
             ("", "pasting a link plays it too"),
             ("", "plays while it downloads (yt-dlp);"),
             ("", "seeking works once it's downloaded"),
-            ("Ctrl+h l", "My YouTube pane · the results"),
-            ("Enter", "My YouTube: show the list's songs"),
+            ("@focus_left @focus_right", "My YouTube pane · the results"),
+            ("@my_youtube.open", "My YouTube: show the list's songs"),
             ("", "Enter on one plays the rest after it"),
             ("", "(search results: just that one)"),
-            ("/", "My YouTube: filter your lists"),
+            ("@my_youtube.filter", "My YouTube: filter your lists"),
             ("", "on a list's songs: filter them"),
             ("", "(Enter keeps it, Esc clears it)"),
-            ("u", "My YouTube: load the lists again"),
-            ("P", "My YouTube: next profile used"),
+            ("@my_youtube.reload", "My YouTube: load the lists again"),
+            ("@my_youtube.next_profile", "My YouTube: next profile used"),
         ],
     ),
     (
         "YouTube   Space y …",
         &[
-            ("␣ y s", "search YouTube (from any tab)"),
-            ("␣ y p", "choose your profile"),
-            ("␣ y n", "next profile used (P)"),
-            ("␣ y u", "load My YouTube again"),
-            ("␣ y v", "play the copied link (Ctrl+v)"),
+            ("@youtube_search", "search YouTube (from any tab)"),
+            ("@youtube_profile", "choose your profile"),
+            ("@youtube_next_profile", "next profile used (P)"),
+            ("@youtube_reload", "load My YouTube again"),
+            ("@play_clipboard", "play the copied link (Ctrl+v)"),
         ],
     ),
     (
@@ -465,32 +466,32 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         "Radio   tab 5",
         &[
-            ("Enter", "play the station · again: stop"),
-            ("c  x", "stop / play it again"),
-            ("< >", "previous / next station"),
-            ("a", "add a station"),
-            ("e", "edit its name and URL"),
-            ("d Del", "delete a station"),
-            ("J K", "move it down / up"),
-            ("r", "record from now · again: stop"),
-            ("R", "record from minutes back"),
+            ("@radio.play", "play the station · again: stop"),
+            ("@play_pause @stop", "stop / play it again"),
+            ("@prev @next", "previous / next station"),
+            ("@radio.add", "add a station"),
+            ("@radio.edit", "edit its name and URL"),
+            ("@radio.delete", "delete a station"),
+            ("@radio.move_down @radio.move_up", "move it down / up"),
+            ("@radio.record", "record from now · again: stop"),
+            ("@radio.record_back", "record from minutes back"),
         ],
     ),
     (
         "Leader   Space …",
         &[
-            ("␣ p s", "save playlist (Ctrl+s)"),
-            ("␣ p a", "save playlist as…"),
-            ("␣ p c", "clear playlist"),
-            ("␣ p x", "close playlist (back to Untitled)"),
-            ("␣ q c", "clear the queue"),
-            ("␣ t i", "edit tags"),
-            ("␣ t b", "bulk edit: select tracks"),
-            ("␣ s t", "sort albums by title"),
-            ("␣ s y", "sort albums by year"),
-            ("␣ v", "next visualizer look"),
+            ("@save_playlist", "save playlist (Ctrl+s)"),
+            ("@save_as", "save playlist as…"),
+            ("@clear_playlist", "clear playlist"),
+            ("@close_playlist", "close playlist (back to Untitled)"),
+            ("@clear_queue", "clear the queue"),
+            ("@edit_tags", "edit tags"),
+            ("@bulk_tags", "bulk edit: select tracks"),
+            ("@sort_title", "sort albums by title"),
+            ("@sort_year", "sort albums by year"),
+            ("@next_visualizer", "next visualizer look"),
             ("␣ y …", "YouTube (see YouTube   Space y)"),
-            ("␣ ,", "settings"),
+            ("@settings", "settings"),
         ],
     ),
     (
@@ -532,16 +533,18 @@ struct Help {
 /// The cheatsheet sections and rows matching `filter`, empty sections
 /// dropped. Each word must appear in the row's keys, text or section name,
 /// so "leader" lists the whole Leader section and "play" every play key.
-fn filter_help(filter: &str) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
+fn filter_help(keymap: &keymap::Keymap, filter: &str) -> Vec<(&'static str, Vec<(String, &'static str)>)> {
     let words: Vec<String> = library::normalize(filter)
         .split_whitespace()
         .map(str::to_owned)
         .collect();
     HELP.iter()
         .map(|&(name, keys)| {
+            // `@name` in the keys column: that action's keys, as changed
+            // in config.toml.
             let rows = keys
                 .iter()
-                .copied()
+                .map(|&(k, d)| (keymap.expand(k, false), d))
                 .filter(|(k, d)| {
                     let hay = library::normalize(&format!("{name} {k} {d}"));
                     words.iter().all(|w| hay.contains(w.as_str()))
@@ -828,7 +831,11 @@ struct App {
     last_was_playlist: bool,
     /// Keys typed so far of a multi-key command (`g…` go to, Space leader
     /// commands), waiting for the rest.
-    pending: Option<String>,
+    pending: Option<keymap::Seq>,
+    /// A message from startup, kept over the first scan's report.
+    startup_note: Option<String>,
+    /// What NORMAL mode's keys do (config.toml's [keys]).
+    keys: keymap::Keymap,
     db_path: PathBuf,
     /// Folders this session scans: the saved `music_dirs`, or the ones
     /// given on the command line.
@@ -984,6 +991,7 @@ impl App {
         roots_from_cli: bool,
         settings: Settings,
         settings_files: settings::Files,
+        keys: keymap::Keymap,
     ) -> Self {
         // Load the cached library from SQLite: instant, no files are opened.
         // Then rescan in the background to pick up changes since last time.
@@ -1093,6 +1101,8 @@ impl App {
             track_col: 0,
             searching: false,
             pending: None,
+            startup_note: None,
+            keys,
             hits: Vec::new(),
             help: None,
             settings_dialog: None,
@@ -3385,7 +3395,9 @@ impl App {
                         self.browser.reload(&self.lib);
                         self.visual = None;
                     }
-                    self.status = report_line(&report, self.lib.len());
+                    // Something from the start (a settings or keys problem)
+                    // matters more than the library's numbers.
+                    self.status = self.startup_note.take().unwrap_or_else(|| report_line(&report, self.lib.len()));
                     self.finish_scan();
                     return;
                 }
@@ -3539,56 +3551,6 @@ impl App {
 
     /// Next key of a multi-key command. Anything unknown (or Esc) just
     /// cancels the prefix.
-    fn on_prefixed_key(&mut self, mut seq: String, code: KeyCode) {
-        let KeyCode::Char(c) = code else { return };
-        seq.push(c);
-        match seq.as_str() {
-            // Space leader: sort albums by title / year.
-            " s" | " p" | " t" | " q" | " y" => self.pending = Some(seq),
-            " ys" => self.start_yt_search(),
-            " yp" => self.quick_yt_profile(),
-            " yn" => self.next_yt_profile(),
-            " yu" => self.reload_yt_lists(),
-            " yv" => self.play_clipboard(),
-            " qc" => self.clear_queue(),
-            " ," => self.open_settings(),
-            " v" => self.next_visualizer(),
-            " ti" => self.open_tags(),
-            " tb" => self.bulk_tags(),
-            "dd" if self.focus == Focus::Playlist && self.playlist_tab == 2 => {
-                if let Some(i) = self.queue_state.selected() {
-                    self.remove_queued(i)
-                }
-            }
-            "dd" => self.cut_playlist(),
-            " pc" => self.clear_playlist(),
-            " px" => self.close_playlist(false),
-            " ps" => self.save_playlist(),
-            " pa" => self.open_save_as(),
-            " st" => self.browser.set_album_sort(&self.lib, AlbumSort::Title),
-            " sy" => self.browser.set_album_sort(&self.lib, AlbumSort::Year),
-            "gg" => self.scroll(isize::MIN / 2),
-            "gc" => self.go_to_current(),
-            "gp" | "gm" | "gq" => {
-                self.focus = Focus::Playlist;
-                self.playlist_tab = match c {
-                    'p' => 0,
-                    'm' => 1,
-                    _ => 2,
-                };
-            }
-            "gr" | "gl" | "gt" => {
-                self.main_tab = 0;
-                self.focus = Focus::Library(match c {
-                    'r' => 0,
-                    'l' => 1,
-                    _ => 2,
-                });
-            }
-            _ => {}
-        }
-    }
-
     /// Keys while the cheatsheet is open. It opens filtering: what you
     /// type narrows it straight away, the arrows scroll, Enter keeps the
     /// filter (then j/k scroll and `/` types again), and Esc clears it,
@@ -5556,161 +5518,216 @@ impl App {
         if self.pl_searching.is_some() {
             return self.on_pl_search_key(key.code);
         }
-        if let Some(prefix) = self.pending.take() {
-            return self.on_prefixed_key(prefix, key.code);
-        }
-        if key.modifiers.contains(KeyModifiers::CONTROL) {
-            match key.code {
-                KeyCode::Char(c @ ('h' | 'j' | 'k' | 'l')) => self.move_focus(c),
-                KeyCode::Left => self.move_focus('h'),
-                KeyCode::Down => self.move_focus('j'),
-                KeyCode::Up => self.move_focus('k'),
-                KeyCode::Right => self.move_focus('l'),
-                KeyCode::Char('s') => self.save_playlist(),
-                KeyCode::Char('v') => self.play_clipboard(),
-                // Half a page, like vim.
-                KeyCode::Char('d') => self.scroll(self.half_page()),
-                KeyCode::Char('u') => self.scroll(-self.half_page()),
-                _ => {}
+        let k = keymap::Key::from(key);
+        let seq = match self.pending.take() {
+            Some(mut seq) => {
+                seq.push(k);
+                seq
             }
-            return;
-        }
-        if self.visual.is_some() && self.on_visual_key(key.code) {
-            return;
-        }
-        if self.pl_visual.is_some() && self.on_pl_visual_key(key.code) {
-            return;
-        }
-        // The Radio tab has keys of its own; elsewhere these do the usual.
-        let in_radio = self.main_tab == 1 && matches!(self.focus, Focus::Library(_));
-        let in_yt_lists = self.main_tab == 2 && self.yt_side && matches!(self.focus, Focus::Library(_));
-        let in_youtube = self.main_tab == 2 && !self.yt_side && matches!(self.focus, Focus::Library(_));
-        let in_manage = self.focus == Focus::Playlist && self.playlist_tab == 1;
-        let in_queue = self.focus == Focus::Playlist && self.playlist_tab == 2;
-        let queue_sel = self.queue_state.selected();
-        let in_playlist = self.focus == Focus::Playlist && self.playlist_tab == 0;
-        match key.code {
-            // `dd`, like vim: the first `d` waits for the second.
-            KeyCode::Char('d') if in_playlist || in_queue => self.pending = Some("d".into()),
-            KeyCode::Delete if in_playlist => self.cut_playlist(),
-            KeyCode::Char('p') if in_playlist => self.paste_playlist(true),
-            KeyCode::Char('P') if in_playlist => self.paste_playlist(false),
-            KeyCode::Char('J') if in_playlist => self.move_in_playlist(false),
-            KeyCode::Char('K') if in_playlist => self.move_in_playlist(true),
-            KeyCode::Char('/') if in_playlist => self.start_pl_search(),
-            KeyCode::Esc if in_playlist && !self.pl_query.is_empty() => self.pl_query.clear(),
-            KeyCode::Enter if in_queue => {
-                if let Some(i) = queue_sel {
-                    self.play_queued(i)
+            None => {
+                // VISUAL has keys of its own (Ctrl ones aside).
+                if !k.ctrl && self.visual.is_some() && self.on_visual_key(key.code) {
+                    return;
                 }
-            }
-            KeyCode::Delete if in_queue => {
-                if let Some(i) = queue_sel {
-                    self.remove_queued(i)
+                if !k.ctrl && self.pl_visual.is_some() && self.on_pl_visual_key(key.code) {
+                    return;
                 }
+                vec![k]
             }
-            KeyCode::Char('J') if in_queue => self.move_queued(1),
-            KeyCode::Char('K') if in_queue => self.move_queued(-1),
-            KeyCode::Enter if in_manage => self.load_saved(false, false),
-            KeyCode::Char('a') if in_manage => self.load_saved(true, false),
-            KeyCode::Char('R') if in_manage => self.open_rename(),
-            KeyCode::Char('d') | KeyCode::Delete if in_manage => self.ask_delete_saved(),
-            KeyCode::Enter if in_radio => self.enter_in_radio(),
-            KeyCode::Enter if in_yt_lists => self.open_yt_list(),
-            KeyCode::Char('u') if in_yt_lists => self.load_yt_lists(),
-            KeyCode::Char('P') if in_yt_lists => self.next_yt_profile(),
-            KeyCode::Char('/') if in_yt_lists || in_youtube => self.start_yt_filter(),
-            KeyCode::Esc if in_yt_lists || in_youtube => self.clear_yt_filter(),
-            KeyCode::Char('p' | 'e' | 'i' | 'v' | 'V' | 'a') if in_yt_lists => {}
-            KeyCode::Enter if in_youtube => self.play_song(),
-            KeyCode::Char('p') if in_youtube => self.add_song(),
-            KeyCode::Char('i' | 'v' | 'V' | 'a') if in_youtube => {}
-            KeyCode::Char('a') if in_radio => self.open_station_edit(None),
-            KeyCode::Char('e') if in_radio => {
-                if let Some(i) = self.selected_station() {
-                    self.open_station_edit(Some(i))
-                }
+        };
+        match self.keys.resolve(&seq, &self.key_contexts()) {
+            keymap::Found::Action(a) => self.do_action(a),
+            keymap::Found::Prefix => self.pending = Some(seq),
+            keymap::Found::Nothing => {}
+        }
+    }
+
+    /// Where keys are typed, for the keymap: the most specific place
+    /// first, Global last.
+    fn key_contexts(&self) -> Vec<keymap::Ctx> {
+        use keymap::Ctx;
+        let in_lib = matches!(self.focus, Focus::Library(_));
+        let mut ctxs = Vec::with_capacity(3);
+        match self.focus {
+            Focus::Playlist => ctxs.push([Ctx::Playlist, Ctx::Manage, Ctx::Queue][self.playlist_tab.min(2)]),
+            _ if in_lib && self.main_tab == 1 => ctxs.push(Ctx::Radio),
+            _ if in_lib && self.main_tab == 2 && self.yt_side => ctxs.push(Ctx::MyYoutube),
+            _ if in_lib && self.main_tab == 2 => ctxs.push(Ctx::Youtube),
+            _ => {}
+        }
+        match self.focus {
+            Focus::Player => ctxs.push(Ctx::Player),
+            Focus::Library(2) => ctxs.push(Ctx::Tracks),
+            _ => {}
+        }
+        ctxs.push(Ctx::Global);
+        ctxs
+    }
+
+    /// Do what a key does (see `keymap`).
+    fn do_action(&mut self, action: keymap::Action) {
+        use keymap::Action as A;
+        match action {
+            A::Down => self.scroll(1),
+            A::Up => self.scroll(-1),
+            A::PageDown => self.scroll(20),
+            A::PageUp => self.scroll(-20),
+            // Half a page, like vim.
+            A::HalfPageDown => self.scroll(self.half_page()),
+            A::HalfPageUp => self.scroll(-self.half_page()),
+            A::Top => self.scroll(isize::MIN / 2),
+            A::Bottom => self.scroll(isize::MAX / 2),
+            A::FocusLeft => self.move_focus('h'),
+            A::FocusDown => self.move_focus('j'),
+            A::FocusUp => self.move_focus('k'),
+            A::FocusRight => self.move_focus('l'),
+            // Tabs by number, like cmus views: 1-3 Playlist / Manage /
+            // Queue, 4-6 Library / Radio / Youtube. Focus goes there too.
+            A::TabPlaylist => self.go_to_tab(0),
+            A::TabManage => self.go_to_tab(1),
+            A::TabQueue => self.go_to_tab(2),
+            A::TabLibrary => self.go_to_tab(3),
+            A::TabRadio => self.go_to_tab(4),
+            A::TabYoutube => self.go_to_tab(5),
+            A::GoCurrent => self.go_to_current(),
+            A::GoPlaylist | A::GoManage | A::GoQueue => {
+                self.focus = Focus::Playlist;
+                self.playlist_tab = match action {
+                    A::GoPlaylist => 0,
+                    A::GoManage => 1,
+                    _ => 2,
+                };
             }
-            KeyCode::Char('d') | KeyCode::Delete if in_radio => {
-                self.confirm_delete = self.selected_station();
+            A::GoArtist | A::GoAlbum | A::GoTracks => {
+                self.main_tab = 0;
+                self.focus = Focus::Library(match action {
+                    A::GoArtist => 0,
+                    A::GoAlbum => 1,
+                    _ => 2,
+                });
             }
-            KeyCode::Char('J') if in_radio => self.move_station(1),
-            KeyCode::Char('K') if in_radio => self.move_station(-1),
-            KeyCode::Char('r') if in_radio => self.toggle_recording(false),
-            KeyCode::Char('R') if in_radio => self.toggle_recording(true),
-            // Don't cut the music off by accident: ask first if it's playing.
-            KeyCode::Char('q') if self.playing => self.confirm_quit = true,
-            KeyCode::Char('q') => self.quit = true,
-            KeyCode::Esc => self.browser.clear_query(&self.lib),
-            KeyCode::Char('/') => self.start_search(),
-            KeyCode::Char('?') => self.help = Some(Help { typing: true, ..Help::default() }),
-            KeyCode::Char('u') => self.rescan(),
-            KeyCode::Char('T') => self.cycle_theme(),
-            KeyCode::Char('y') => self.copy_link(),
-            KeyCode::Enter => match self.focus {
+
+            A::Enter => match self.focus {
                 Focus::Library(1) => self.play_album(),
                 Focus::Library(2) => self.enter_in_tracks(),
                 Focus::Playlist if self.playlist_tab == 0 => self.play_selected(),
                 _ => self.toggle_play(),
             },
-            KeyCode::Char('c') => self.toggle_play(),
-            KeyCode::Char('x') => self.stop(),
-            KeyCode::Char('[') => self.step_speed(-1),
-            KeyCode::Char(']') => self.step_speed(1),
-            KeyCode::Backspace => self.set_speed(1.0),
-            KeyCode::Char('b') => self.mark_ab(),
-            KeyCode::Char('B') => self.open_ab_dialog(),
-            KeyCode::Char('p') => {
+            A::PlayPause => self.toggle_play(),
+            A::Stop => self.stop(),
+            A::Prev => self.step(false),
+            A::Next => self.step(true),
+            A::Slower => self.step_speed(-1),
+            A::Faster => self.step_speed(1),
+            A::NormalSpeed => self.set_speed(1.0),
+            A::AbMark => self.mark_ab(),
+            A::AbType => self.open_ab_dialog(),
+            A::ToggleTime => self.show_remaining = !self.show_remaining,
+            A::VolumeUp => {
+                self.volume = (self.volume + 5).min(100);
+                self.apply_volume();
+            }
+            A::VolumeDown => {
+                self.volume = self.volume.saturating_sub(5);
+                self.apply_volume();
+            }
+            A::Mute => {
+                self.muted = !self.muted;
+                self.apply_volume();
+            }
+            A::Shuffle => self.toggle_shuffle(),
+            A::Repeat => self.cycle_repeat(),
+            A::SeekBack => self.seek_by(-5.0),
+            A::SeekForward => self.seek_by(5.0),
+
+            A::AddToPlaylist => {
                 if let Focus::Library(pane) = self.focus {
                     self.add_to_playlist(pane)
                 }
             }
-            KeyCode::Char('i') if !in_radio => self.open_tags(),
-            KeyCode::Char('e') => self.enqueue(),
-            KeyCode::Char('v') => self.start_visual(false),
-            KeyCode::Char('V') => self.start_visual(true),
-            KeyCode::Char('g') => self.pending = Some("g".into()),
-            KeyCode::Char(' ') => self.pending = Some(" ".into()),
-            KeyCode::Char('n') => self.next_match(true),
-            KeyCode::Char('N') => self.next_match(false),
-            KeyCode::Char('<') => self.step(false),
-            KeyCode::Char('>') => self.step(true),
-            KeyCode::Char('t') => self.show_remaining = !self.show_remaining,
-            KeyCode::Char('+') | KeyCode::Char('=') => {
-                self.volume = (self.volume + 5).min(100);
-                self.apply_volume();
-            }
-            KeyCode::Char('-') => {
-                self.volume = self.volume.saturating_sub(5);
-                self.apply_volume();
-            }
-            KeyCode::Char('m') => {
-                self.muted = !self.muted;
-                self.apply_volume();
-            }
-            KeyCode::Char('s') => self.toggle_shuffle(),
-            KeyCode::Char('r') => self.cycle_repeat(),
-            KeyCode::Char('a') => self.browser.toggle_mode(&self.lib),
-            // Tabs by number, like cmus views: 1-3 Playlist / Manage /
-            // Queue, 4-6 Library / Radio / Youtube. Focus goes there too.
-            KeyCode::Char(c @ '1'..='6') => self.go_to_tab(c as usize - '1' as usize),
-            KeyCode::Char('j') | KeyCode::Down => self.scroll(1),
-            KeyCode::Char('k') | KeyCode::Up => self.scroll(-1),
-            KeyCode::PageDown => self.scroll(20),
-            KeyCode::PageUp => self.scroll(-20),
-            KeyCode::Home => self.scroll(isize::MIN / 2),
-            KeyCode::Char('G') | KeyCode::End => self.scroll(isize::MAX / 2),
+            A::Enqueue => self.enqueue(),
+            A::EditTags => self.open_tags(),
+            A::BulkTags => self.bulk_tags(),
+            A::Visual => self.start_visual(false),
+            A::VisualAll => self.start_visual(true),
+            A::Search => self.start_search(),
+            A::NextMatch => self.next_match(true),
+            A::PrevMatch => self.next_match(false),
+            A::ClearSearch => self.browser.clear_query(&self.lib),
+            A::ArtistMode => self.browser.toggle_mode(&self.lib),
+            A::SortTitle => self.browser.set_album_sort(&self.lib, AlbumSort::Title),
+            A::SortYear => self.browser.set_album_sort(&self.lib, AlbumSort::Year),
+            A::Rescan => self.rescan(),
             // Side-scroll the track table's columns. `draw` clamps the
             // offset to what's actually worth scrolling to.
-            KeyCode::Char('h') | KeyCode::Left if self.focus == Focus::Player => self.seek_by(-5.0),
-            KeyCode::Char('l') | KeyCode::Right if self.focus == Focus::Player => self.seek_by(5.0),
-            KeyCode::Char('h') | KeyCode::Left if self.focus == Focus::Library(2) => {
-                self.track_col = self.track_col.saturating_sub(1)
+            A::ColumnsLeft => self.track_col = self.track_col.saturating_sub(1),
+            A::ColumnsRight => self.track_col += 1,
+
+            A::SavePlaylist => self.save_playlist(),
+            A::SaveAs => self.open_save_as(),
+            A::ClearPlaylist => self.clear_playlist(),
+            A::ClosePlaylist => self.close_playlist(false),
+            A::ClearQueue => self.clear_queue(),
+            A::PlaylistCut => self.cut_playlist(),
+            A::PlaylistPasteAfter => self.paste_playlist(true),
+            A::PlaylistPasteBefore => self.paste_playlist(false),
+            A::PlaylistMoveDown => self.move_in_playlist(false),
+            A::PlaylistMoveUp => self.move_in_playlist(true),
+            A::PlaylistFind => self.start_pl_search(),
+            // With no match colors to clear, the library's search.
+            A::PlaylistClearFind if self.pl_query.is_empty() => self.browser.clear_query(&self.lib),
+            A::PlaylistClearFind => self.pl_query.clear(),
+            A::ManageLoad => self.load_saved(false, false),
+            A::ManageAppend => self.load_saved(true, false),
+            A::ManageRename => self.open_rename(),
+            A::ManageDelete => self.ask_delete_saved(),
+            A::QueuePlay => {
+                if let Some(i) = self.queue_state.selected() {
+                    self.play_queued(i)
+                }
             }
-            KeyCode::Char('l') | KeyCode::Right if self.focus == Focus::Library(2) => {
-                self.track_col += 1
+            A::QueueRemove => {
+                if let Some(i) = self.queue_state.selected() {
+                    self.remove_queued(i)
+                }
             }
-            _ => {}
+            A::QueueMoveDown => self.move_queued(1),
+            A::QueueMoveUp => self.move_queued(-1),
+
+            A::RadioPlay => self.enter_in_radio(),
+            A::RadioAdd => self.open_station_edit(None),
+            A::RadioEdit => {
+                if let Some(i) = self.selected_station() {
+                    self.open_station_edit(Some(i))
+                }
+            }
+            A::RadioDelete => self.confirm_delete = self.selected_station(),
+            A::RadioMoveDown => self.move_station(1),
+            A::RadioMoveUp => self.move_station(-1),
+            A::RadioRecord => self.toggle_recording(false),
+            A::RadioRecordBack => self.toggle_recording(true),
+
+            A::CopyLink => self.copy_link(),
+            A::PlayClipboard => self.play_clipboard(),
+            A::YoutubeSearch => self.start_yt_search(),
+            A::YoutubeProfile => self.quick_yt_profile(),
+            A::YoutubeNextProfile | A::MyYoutubeNextProfile => self.next_yt_profile(),
+            A::YoutubeReload => self.reload_yt_lists(),
+            A::YoutubePlay => self.play_song(),
+            A::YoutubeAdd => self.add_song(),
+            A::YoutubeFilter | A::MyYoutubeFilter => self.start_yt_filter(),
+            A::YoutubeClearFilter | A::MyYoutubeClearFilter => self.clear_yt_filter(),
+            A::MyYoutubeOpen => self.open_yt_list(),
+            A::MyYoutubeReload => self.load_yt_lists(),
+
+            A::Settings => self.open_settings(),
+            A::NextVisualizer => self.next_visualizer(),
+            A::NextTheme => self.cycle_theme(),
+            A::Help => self.help = Some(Help { typing: true, ..Help::default() }),
+            // Don't cut the music off by accident: ask first if it's playing.
+            A::Quit if self.playing => self.confirm_quit = true,
+            A::Quit => self.quit = true,
+            A::RadioNothing | A::YoutubeNothing | A::MyYoutubeNothing => {}
         }
     }
 
@@ -5808,7 +5825,7 @@ impl App {
         if self.confirm_quit {
             draw_confirm_quit(t, frame, area);
         } else if let Some(h) = &mut self.help {
-            draw_help(t, frame, area, h);
+            draw_help(t, frame, area, h, &self.keys);
         } else if self.settings_dialog.is_some() {
             let view = settings_dialog::View {
                 folders: self.folder_info(),
@@ -7236,54 +7253,105 @@ impl App {
     fn draw_status(&self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         // What Enter / d do depends on the focused panel, so say so.
+        // `@name` is that action's keys (see `keymap::Keymap::expand`).
         let context: &[(&str, &str)] = match self.focus {
             Focus::Library(_) if self.main_tab == 1 => &[
-                ("⏎", "play/stop"),
-                ("a", "add"),
-                ("e", "edit"),
-                ("d", "delete"),
-                ("r", "record"),
-                ("R", "record from back"),
+                ("@radio.play", "play/stop"),
+                ("@radio.add", "add"),
+                ("@radio.edit", "edit"),
+                ("@radio.delete", "delete"),
+                ("@radio.record", "record"),
+                ("@radio.record_back", "record from back"),
             ],
             Focus::Library(_) if self.main_tab == 2 && self.yt_side && self.yt_profile.is_empty() => {
-                &[("␣yp", "set a profile"), ("^l", "results"), ("/", "search YouTube")]
+                &[("@youtube_profile", "set a profile"), ("@focus_right", "results"), ("@my_youtube.filter", "search YouTube")]
             }
-            Focus::Library(_) if self.main_tab == 2 && self.yt_side => {
-                &[("⏎", "show songs"), ("/", "filter"), ("P", "next profile"), ("u", "reload lists"), ("y", "copy link"), ("^l", "results")]
-            }
-            Focus::Library(_) if self.main_tab == 2 && self.yt_open.is_some() => {
-                &[("/", "filter"), ("␣ys", "search"), ("⏎", "play"), ("p", "add to playlist"), ("e", "queue"), ("y", "copy link")]
-            }
-            Focus::Library(_) if self.main_tab == 2 => {
-                &[("/", "search YouTube"), ("⏎", "play"), ("p", "add to playlist"), ("e", "queue"), ("y", "copy link"), ("^v", "play link")]
-            }
-            Focus::Library(2) => {
-                &[("p", "add to playlist"), ("e", "queue"), ("⏎", "play from here"), ("i", "tags"), ("v", "select")]
-            }
-            Focus::Library(1) => &[("p", "add to playlist"), ("e", "queue"), ("⏎", "play album"), ("i", "album tags")],
-            Focus::Library(_) => &[("p", "add to playlist"), ("e", "queue"), ("i", "artist tags")],
-            Focus::Playlist if self.playlist_tab == 0 => {
-                &[
-                    ("⏎", "play"),
-                    ("dd", "cut"),
-                    ("pP", "paste"),
-                    ("JK", "move"),
-                    ("v", "select"),
-                    ("/", "find"),
-                    ("e", "queue"),
-                    ("^s", "save"),
-                ]
-            }
-            Focus::Playlist if self.playlist_tab == 1 => {
-                &[("⏎", "load"), ("a", "append"), ("e", "queue"), ("R", "rename"), ("d", "delete")]
-            }
-            Focus::Playlist if self.playlist_tab == 2 => {
-                &[("⏎", "play now"), ("dd", "remove"), ("JK", "move"), ("␣qc", "clear")]
-            }
-            Focus::Player => &[("hl", "seek")],
+            Focus::Library(_) if self.main_tab == 2 && self.yt_side => &[
+                ("@my_youtube.open", "show songs"),
+                ("@my_youtube.filter", "filter"),
+                ("@my_youtube.next_profile", "next profile"),
+                ("@my_youtube.reload", "reload lists"),
+                ("@copy_link", "copy link"),
+                ("@focus_right", "results"),
+            ],
+            Focus::Library(_) if self.main_tab == 2 && self.yt_open.is_some() => &[
+                ("@youtube.filter", "filter"),
+                ("@youtube_search", "search"),
+                ("@youtube.play", "play"),
+                ("@youtube.add", "add to playlist"),
+                ("@enqueue", "queue"),
+                ("@copy_link", "copy link"),
+            ],
+            Focus::Library(_) if self.main_tab == 2 => &[
+                ("@youtube.filter", "search YouTube"),
+                ("@youtube.play", "play"),
+                ("@youtube.add", "add to playlist"),
+                ("@enqueue", "queue"),
+                ("@copy_link", "copy link"),
+                ("@play_clipboard", "play link"),
+            ],
+            Focus::Library(2) => &[
+                ("@add_to_playlist", "add to playlist"),
+                ("@enqueue", "queue"),
+                ("@enter", "play from here"),
+                ("@edit_tags", "tags"),
+                ("@visual", "select"),
+            ],
+            Focus::Library(1) => &[
+                ("@add_to_playlist", "add to playlist"),
+                ("@enqueue", "queue"),
+                ("@enter", "play album"),
+                ("@edit_tags", "album tags"),
+            ],
+            Focus::Library(_) => &[("@add_to_playlist", "add to playlist"), ("@enqueue", "queue"), ("@edit_tags", "artist tags")],
+            Focus::Playlist if self.playlist_tab == 0 => &[
+                ("@enter", "play"),
+                ("@playlist.cut", "cut"),
+                ("@playlist.paste_after @playlist.paste_before", "paste"),
+                ("@playlist.move_down @playlist.move_up", "move"),
+                ("@visual", "select"),
+                ("@playlist.find", "find"),
+                ("@enqueue", "queue"),
+                ("@save_playlist", "save"),
+            ],
+            Focus::Playlist if self.playlist_tab == 1 => &[
+                ("@manage.load", "load"),
+                ("@manage.append", "append"),
+                ("@enqueue", "queue"),
+                ("@manage.rename", "rename"),
+                ("@manage.delete", "delete"),
+            ],
+            Focus::Playlist if self.playlist_tab == 2 => &[
+                ("@queue.play", "play now"),
+                ("@queue.remove", "remove"),
+                ("@queue.move_down @queue.move_up", "move"),
+                ("@clear_queue", "clear"),
+            ],
+            Focus::Player => &[("@seek_back @seek_forward", "seek")],
             _ => &[],
         };
-        let pending = self.pending.as_deref();
+        // Keys waiting for the rest of a sequence (Space, g, d d): what can
+        // follow, from the keymap, so changed keys show up here too.
+        let pending_badge = self.pending.as_ref().map(|p| format!(" {} ", self.keys.badge(p))).unwrap_or_default();
+        let pending_keys: Vec<(String, String)> = match &self.pending {
+            Some(p) => {
+                let mut v: Vec<(String, String)> = self
+                    .keys
+                    .next_keys(p, &self.key_contexts())
+                    .into_iter()
+                    .map(|(k, next)| {
+                        let what = match next {
+                            keymap::Next::Action(a) => a.def().desc,
+                            keymap::Next::Group(g) => g,
+                        };
+                        (k.label(true), what.to_string())
+                    })
+                    .collect();
+                v.push(("Esc".into(), "cancel".into()));
+                v
+            }
+            None => Vec::new(),
+        };
         let settings_keys: &[(&str, &str)] = match &self.settings_dialog {
             Some(d) if d.adding.is_some() && d.tab != settings_dialog::LIBRARY => {
                 &[("Tab", "complete"), ("⏎", "save"), ("^u", "clear"), ("Esc", "cancel")]
@@ -7393,73 +7461,8 @@ impl App {
             )
         } else if self.confirm_delete.is_some() {
             (" DELETE ", t.search, &[("y", "delete"), ("n", "keep")])
-        } else if pending == Some(" ") {
-            (
-                " LEADER ",
-                t.search,
-                &[
-                    ("p", "playlist…"),
-                    ("q", "queue…"),
-                    ("s", "sort albums…"),
-                    ("t", "tags…"),
-                    ("y", "YouTube…"),
-                    ("v", "visualizer"),
-                    (",", "settings"),
-                    ("Esc", "cancel"),
-                ],
-            )
-        } else if pending == Some(" y") {
-            (
-                " YOUTUBE ",
-                t.search,
-                &[
-                    ("s", "search"),
-                    ("p", "profile"),
-                    ("n", "next profile"),
-                    ("u", "reload lists"),
-                    ("v", "play copied link"),
-                    ("Esc", "cancel"),
-                ],
-            )
-        } else if pending == Some(" q") {
-            (" QUEUE ", t.search, &[("c", "clear"), ("Esc", "cancel")])
-        } else if pending == Some(" t") {
-            (
-                " TAGS ",
-                t.search,
-                &[("i", "edit tags"), ("b", "bulk: select tracks"), ("Esc", "cancel")],
-            )
-        } else if pending == Some(" p") {
-            (
-                " PLAYLIST ",
-                t.search,
-                &[("s", "save"), ("a", "save as"), ("c", "clear"), ("x", "close"), ("Esc", "cancel")],
-            )
-        } else if pending == Some(" s") {
-            (
-                " SORT ALBUMS ",
-                t.search,
-                &[("t", "title A–Z"), ("y", "year"), ("Esc", "cancel")],
-            )
-        } else if pending == Some("g") {
-            (
-                " GO TO ",
-                t.search,
-                &[
-                    ("c", "current track"),
-                    ("p", "playlist"),
-                    ("m", "manage"),
-                    ("q", "queue"),
-                    ("r", "artist"),
-                    ("l", "album"),
-                    ("t", "tracks"),
-                    ("g", "top"),
-                    ("Esc", "cancel"),
-                ],
-            )
-        } else if pending == Some("d") {
-            let what = if self.playlist_tab == 2 { "take out of the queue" } else { "cut (p pastes)" };
-            (" DELETE ", t.search, &[("d", what), ("Esc", "cancel")][..])
+        } else if self.pending.is_some() {
+            (pending_badge.as_str(), t.search, &[])
         } else if self.pl_searching.is_some() {
             (
                 " FIND ",
@@ -7508,16 +7511,16 @@ impl App {
                 " NORMAL ",
                 t.accent,
                 &[
-                    ("c", "play/pause"),
-                    ("hl", "seek"),
-                    ("<>", "prev/next"),
-                    ("[]", "speed"),
-                    ("⌫", "1×"),
-                    ("b", "A-B"),
-                    ("B", "type A-B"),
-                    ("+-", "vol"),
-                    ("␣v", "visualizer"),
-                    ("^hjkl", "panel"),
+                    ("@play_pause", "play/pause"),
+                    ("@seek_back @seek_forward", "seek"),
+                    ("@prev @next", "prev/next"),
+                    ("@slower @faster", "speed"),
+                    ("@normal_speed", "1×"),
+                    ("@ab_mark", "A-B"),
+                    ("@ab_type", "type A-B"),
+                    ("@volume_up @volume_down", "vol"),
+                    ("@next_visualizer", "visualizer"),
+                    ("@focus_left @focus_down @focus_up @focus_right", "panel"),
                 ],
             )
         } else if self.searching {
@@ -7540,23 +7543,23 @@ impl App {
                 " NORMAL ",
                 t.accent,
                 &[
-                    ("^hjkl", "panel"),
-                    ("jk", "move"),
-                    ("hl", "columns"),
-                    ("/", "search"),
-                    ("c", "play/pause"),
+                    ("@focus_left @focus_down @focus_up @focus_right", "panel"),
+                    ("@down @up", "move"),
+                    ("@tracks.columns_left @tracks.columns_right", "columns"),
+                    ("@search", "search"),
+                    ("@play_pause", "play/pause"),
                     ("g", "go to"),
-                    ("<>", "prev/next"),
-                    ("+-", "vol"),
-                    ("s", "shuffle"),
-                    ("r", "repeat"),
-                    ("1-6", "tabs"),
-                    ("a", "artist mode"),
-                    ("u", "rescan"),
-                    ("T", "theme"),
-                    ("␣,", "settings"),
-                    ("?", "help"),
-                    ("q", "quit"),
+                    ("@prev @next", "prev/next"),
+                    ("@volume_up @volume_down", "vol"),
+                    ("@shuffle", "shuffle"),
+                    ("@repeat", "repeat"),
+                    ("@tab_playlist-@tab_youtube", "tabs"),
+                    ("@artist_mode", "artist mode"),
+                    ("@rescan", "rescan"),
+                    ("@next_theme", "theme"),
+                    ("@settings", "settings"),
+                    ("@help", "help"),
+                    ("@quit", "quit"),
                 ],
             )
         };
@@ -7582,8 +7585,13 @@ impl App {
         } else {
             &[context, keys].concat()
         };
+        let keys: Vec<(String, String)> = if self.pending.is_some() {
+            pending_keys
+        } else {
+            keys.iter().map(|(k, d)| (self.keys.expand(k, true), d.to_string())).collect()
+        };
         for (k, d) in keys {
-            spans.push(Span::from(*k).fg(mode_color).bold());
+            spans.push(Span::from(k).fg(mode_color).bold());
             spans.push(Span::from(format!(" {d}  ")).fg(t.dim));
         }
 
@@ -7719,8 +7727,8 @@ fn draw_confirm_quit(t: &Theme, frame: &mut Frame, area: Rect) {
 /// Its size and place come from the *whole* cheatsheet, not the filtered
 /// rows, so the box stays put while you type a filter. Matches fill it
 /// from the top left.
-fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help) {
-    let section = |(name, keys): &(&str, Vec<(&'static str, &'static str)>)| {
+fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &keymap::Keymap) {
+    let section = |(name, keys): &(&str, Vec<(String, &'static str)>)| {
         let mut lines = vec![Line::from(format!(" {name}").fg(t.accent).bold())];
         lines.extend(keys.iter().map(|(k, d)| {
             Line::from(vec![
@@ -7756,7 +7764,7 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help) {
     let width = (col_width * n_columns + 2).min(area.width);
     let visible = height.saturating_sub(2) as usize;
 
-    let shown = filter_help(&h.filter);
+    let shown = filter_help(keymap, &h.filter);
     let mut columns: Vec<Vec<Line>> = vec![Vec::new(); n_columns as usize];
     if h.filter.is_empty() && two_columns {
         columns[0] = section(&shown[0]);
@@ -8361,6 +8369,7 @@ Usage: tuinamp [OPTIONS] [FOLDER...]        open the TUI, scanning FOLDERs (defa
 Options (remembered for the next start):
        --theme NAME                         color theme
        --glyphs nerd|unicode|ascii          icons: Nerd Font glyphs, plain symbols or ASCII
+       tuinamp --keys                       list every key, as config.toml's [keys] takes them
 
 Press T in the app to cycle themes, Space , for settings.";
 
@@ -8415,11 +8424,21 @@ fn main() -> Result<()> {
     // Your themes first, so config.toml's theme can be one of them.
     let theme_problems = theme::load_user(&theme::user_dir(&settings_files.config_dir()));
     let (mut settings, settings_note) = settings::load(&settings_files);
+    let (keys, key_problems) =
+        keymap::Keymap::from_config(&std::fs::read_to_string(&settings_files.config).unwrap_or_default());
     let mut roots = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-V" | "--version" => {
                 println!("tuinamp {}", version());
+                return Ok(());
+            }
+            "--keys" => {
+                // With config.toml's changes, so it shows the keys in use.
+                print!("{}", keys.listing());
+                for p in &key_problems {
+                    eprintln!("{p}");
+                }
                 return Ok(());
             }
             "-h" | "--help" => {
@@ -8465,10 +8484,16 @@ fn main() -> Result<()> {
     // Shift+drag still selects text in most terminals.
     // Bracketed paste: a pasted URL arrives as one piece, not as keys.
     let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
-    let mut app = App::new(db_path, roots, roots_from_cli, settings, settings_files);
+    let mut app = App::new(db_path, roots, roots_from_cli, settings, settings_files, keys);
     app.restore_session();
-    if let Some(note) = settings_note.or_else(|| theme_problems.into_iter().next()) {
-        app.status = note;
+    let key_note = match key_problems.len() {
+        0 => None,
+        1 => key_problems.into_iter().next(),
+        n => Some(format!("{} (and {} more: tuinamp --keys lists them)", key_problems[0], n - 1)),
+    };
+    if let Some(note) = settings_note.or_else(|| theme_problems.into_iter().next()).or(key_note) {
+        app.status = note.clone();
+        app.startup_note = Some(note);
     }
     let result = app.run(&mut terminal);
     let _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
