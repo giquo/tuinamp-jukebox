@@ -1,12 +1,30 @@
 //! User settings that survive restarts: music folders, theme, album sort,
 //! volume...
 //!
-//! Stored as plain `key = value` lines in `~/.config/tuinamp/settings.conf`,
-//! so it's easy to read or edit by hand. Unknown keys and bad values are
-//! ignored (that setting keeps its default), so an old or hand-edited file
-//! never stops the app from starting.
+//! Kept in two TOML files:
+//!
+//! - `~/.config/tuinamp/config.toml`: what you'd set by hand (music
+//!   folders, theme, fades, radio and YouTube options). The app saves a
+//!   change made in Settings by editing just that value, so your own
+//!   comments and order stay.
+//! - `~/.local/share/tuinamp/state.toml`: what the app changes as you use
+//!   it (volume, shuffle, repeat, the visualizer...). Rewritten whole, so
+//!   turning the volume up never touches your config.
+//!
+//! Unknown keys and bad values are ignored (that setting keeps its
+//! default), so an old or hand-edited file never stops the app from
+//! starting. A config that isn't valid TOML at all is moved aside to
+//! `config.toml.bad` before the app writes a new one.
+//!
+//! Before 0.7.0 everything was in `settings.conf`, as `key = value` lines;
+//! the first start of 0.7.0 moves it to the two new files (see `load`).
 
-use std::{fs, io, path::PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use toml_edit::{Array, DocumentMut, Item, TableLike, Value};
 
 use crate::{
     Repeat,
@@ -15,6 +33,7 @@ use crate::{
         browse::{AlbumSort, ArtistMode},
     },
     radio::{self, record::MAX_BACK_MINUTES},
+    settings_dialog::{expand, tilde},
     theme::{self, THEMES},
 };
 
@@ -60,10 +79,14 @@ pub const CLEAN_DAYS: [u32; 9] = [0, 7, 14, 30, 60, 90, 180, 365, 730];
 /// Longest fade out and crossfade, in tenths of a second: 5 s.
 pub const MAX_FADE: u16 = 50;
 
-/// "0.5" → 5 tenths, rounded and kept within 0..=MAX_FADE.
-fn parse_tenths(value: &str) -> Option<u16> {
-    let secs: f64 = value.trim_end_matches('s').trim().parse().ok()?;
+/// 0.5 seconds → 5 tenths, rounded and kept within 0..=MAX_FADE.
+fn secs_to_tenths(secs: f64) -> Option<u16> {
     secs.is_finite().then(|| (secs * 10.0).round().clamp(0.0, MAX_FADE as f64) as u16)
+}
+
+/// "0.5" → 5 tenths (settings.conf wrote them as text).
+fn parse_tenths(value: &str) -> Option<u16> {
+    secs_to_tenths(value.trim_end_matches('s').trim().parse().ok()?)
 }
 
 /// 5 tenths → "0.5".
@@ -94,179 +117,438 @@ impl Default for Settings {
     }
 }
 
-pub fn default_path() -> PathBuf {
-    dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("tuinamp")
-        .join("settings.conf")
+// ─────────────────────────── names in the files ───────────────────────────
+
+fn album_sort_name(s: AlbumSort) -> &'static str {
+    match s {
+        AlbumSort::Title => "title",
+        AlbumSort::Year => "year",
+    }
+}
+
+fn album_sort_parse(s: &str) -> Option<AlbumSort> {
+    match s {
+        "title" => Some(AlbumSort::Title),
+        "year" => Some(AlbumSort::Year),
+        _ => None,
+    }
+}
+
+fn artist_mode_name(m: ArtistMode) -> &'static str {
+    match m {
+        ArtistMode::AlbumArtist => "album_artist",
+        ArtistMode::Artist => "artist",
+    }
+}
+
+fn artist_mode_parse(s: &str) -> Option<ArtistMode> {
+    match s {
+        "album_artist" => Some(ArtistMode::AlbumArtist),
+        "artist" => Some(ArtistMode::Artist),
+        _ => None,
+    }
+}
+
+fn repeat_name(r: Repeat) -> &'static str {
+    match r {
+        Repeat::Playlist => "playlist",
+        Repeat::Single => "single",
+        Repeat::Off => "off",
+    }
+}
+
+fn repeat_parse(s: &str) -> Option<Repeat> {
+    match s {
+        "playlist" => Some(Repeat::Playlist),
+        "single" => Some(Repeat::Single),
+        "off" => Some(Repeat::Off),
+        _ => None,
+    }
+}
+
+// ─────────────────────────────── the files ───────────────────────────────
+
+/// Where the settings live.
+#[derive(Clone)]
+pub struct Files {
+    /// `~/.config/tuinamp/config.toml`.
+    pub config: PathBuf,
+    /// `~/.local/share/tuinamp/state.toml`, next to the library and the
+    /// session.
+    pub state: PathBuf,
+    /// `~/.config/tuinamp/settings.conf`, from before 0.7.0.
+    pub legacy: PathBuf,
+}
+
+impl Files {
+    pub fn new() -> Self {
+        let config_dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("tuinamp");
+        let data_dir = library::default_db_path()
+            .parent()
+            .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        Self {
+            config: config_dir.join("config.toml"),
+            state: data_dir.join("state.toml"),
+            legacy: config_dir.join("settings.conf"),
+        }
+    }
+
+    /// The folder config.toml is in (stations.conf and themes go there too).
+    pub fn config_dir(&self) -> PathBuf {
+        self.config.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+    }
+}
+
+/// Read the settings. Defaults for whatever is missing or can't be read.
+/// The second value is something to tell the user, if anything: the old
+/// settings.conf was moved over, or config.toml has an error.
+pub fn load(files: &Files) -> (Settings, Option<String>) {
+    let mut s = Settings::default();
+    let config = fs::read_to_string(&files.config);
+    if config.is_err()
+        && let Ok(text) = fs::read_to_string(&files.legacy)
+    {
+        // First start of 0.7.0: move settings.conf over, once.
+        let s = parse_legacy(&text);
+        let old = files.legacy.with_extension("conf.old");
+        let note = match s.save(files).and_then(|()| fs::rename(&files.legacy, &old)) {
+            Ok(()) => format!(
+                "Settings moved to {} and {}",
+                tilde(&files.config),
+                tilde(&files.state)
+            ),
+            Err(e) => format!("Couldn't move settings.conf to config.toml: {e}"),
+        };
+        return (s, Some(note));
+    }
+    let mut note = None;
+    if let Ok(text) = config
+        && let Err(e) = read_config(&text, &mut s)
+    {
+        note = Some(format!("{} has an error, using defaults: {e}", tilde(&files.config)));
+    }
+    if let Ok(text) = fs::read_to_string(&files.state) {
+        // A broken state file isn't worth a message: it's the app's own,
+        // and rewritten at the next change.
+        let _ = read_state(&text, &mut s);
+    }
+    (s, note)
 }
 
 impl Settings {
-    /// Defaults if the file doesn't exist or can't be read.
-    pub fn load(path: &PathBuf) -> Self {
-        fs::read_to_string(path)
-            .map(|text| Self::parse(&text))
-            .unwrap_or_default()
+    /// Write both files, each only if its text changed. A config.toml
+    /// that isn't valid TOML is moved to config.toml.bad first, so the
+    /// hand edits in it aren't lost.
+    pub fn save(&self, files: &Files) -> io::Result<()> {
+        let old = fs::read_to_string(&files.config).ok();
+        let doc = old.as_deref().map(str::parse::<DocumentMut>);
+        if let Some(Err(_)) = doc {
+            fs::rename(&files.config, files.config.with_extension("toml.bad"))?;
+        }
+        let doc = doc.and_then(Result::ok);
+        let config = config_text(doc, self);
+        if old.as_deref() != Some(config.as_str()) {
+            write_atomic(&files.config, &config)?;
+        }
+        let state = state_text(self);
+        if fs::read_to_string(&files.state).ok().as_deref() != Some(state.as_str()) {
+            write_atomic(&files.state, &state)?;
+        }
+        Ok(())
     }
+}
 
-    fn parse(text: &str) -> Self {
-        let mut s = Self::default();
-        // One `music_dir` line per folder. The first one replaces the
-        // default folder, the rest add to it.
-        let mut dirs = Vec::new();
-        for line in text.lines() {
-            let line = line.trim();
-            if line.starts_with('#') {
-                continue;
+/// Write to a temp file and rename it over the old one, so a crash
+/// mid-write never leaves a half-written file.
+fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path)
+}
+
+// ─────────────────────────────── config.toml ───────────────────────────────
+
+/// A new config.toml, with every setting at its default and a comment
+/// on each. `config_text` then puts the actual values in.
+fn template() -> String {
+    format!(
+        "# TUInamp config. Edit it by hand, or in the app (Space , opens Settings):\n\
+         # the app changes only the values you change there, and keeps your comments.\n\
+         # A bad value is ignored (that setting keeps its default).\n\
+         # Volume, shuffle and the like are kept in state.toml instead.\n\
+         \n\
+         # Library folders.\n\
+         music_dirs = []\n\
+         # Color theme, by name:\n\
+         {}\
+         theme = \"\"\n\
+         # Seconds (0-5, in steps of 0.1): fade out on pause and stop,\n\
+         # and crossfade between tracks (0 = off).\n\
+         fade_out = 0.5\n\
+         crossfade = 0.0\n\
+         \n\
+         [radio]\n\
+         # R records from this many minutes back (1-{MAX_BACK_MINUTES}), kept in\n\
+         # memory while a station plays.\n\
+         record_back_minutes = 5\n\
+         # Recordings folder. Empty for {}.\n\
+         record_dir = \"\"\n\
+         \n\
+         [youtube]\n\
+         # Delete cached songs not played in this many days, at startup\n\
+         # (0 = never). They're fetched again if they play.\n\
+         clean_days = 0\n\
+         # Your sign-in, to list your likes and playlists: a browser you're\n\
+         # signed in to YouTube with, or a cookies.txt file. Empty: none.\n\
+         # Browsers: {}.\n\
+         profile = \"\"\n",
+        comment_list(&theme::names()),
+        tilde(&radio::record::default_dir()),
+        crate::youtube::BROWSERS.join(", "),
+    )
+}
+
+/// "a, b, c" as `# ` comment lines no wider than a terminal, ending in ".".
+fn comment_list(items: &str) -> String {
+    let mut out = String::new();
+    let mut line = String::from("#");
+    for word in format!("{items}.").split(' ') {
+        if line.len() + 1 + word.len() > 76 {
+            out += &line;
+            out.push('\n');
+            line = String::from("#");
+        }
+        line.push(' ');
+        line += word;
+    }
+    out + &line + "\n"
+}
+
+/// The config file's text with `s`'s values: the existing document with
+/// only the values that differ changed (each keeping its comments), or
+/// the template for a new file.
+fn config_text(doc: Option<DocumentMut>, s: &Settings) -> String {
+    let mut doc = doc.unwrap_or_else(|| template().parse().expect("the template is valid TOML"));
+    let dirs: Array = s.music_dirs.iter().map(|d| tilde(d)).collect();
+    let root = doc.as_table_mut();
+    set(root, "music_dirs", Value::Array(dirs));
+    // "tokyo" for Tokyo Night stays as written.
+    let theme_now = root.get("theme").and_then(Item::as_str).and_then(theme::find);
+    if theme_now != Some(s.theme) {
+        set(root, "theme", THEMES[s.theme].name.into());
+    }
+    set(root, "fade_out", (s.fade_out as f64 / 10.0).into());
+    set(root, "crossfade", (s.crossfade as f64 / 10.0).into());
+    let record_dir = s.record_dir.as_deref().map(tilde).unwrap_or_default();
+    let radio = table(&mut doc, "radio");
+    set(radio, "record_back_minutes", (s.record_back_minutes as i64).into());
+    set(radio, "record_dir", record_dir.into());
+    let youtube = table(&mut doc, "youtube");
+    set(youtube, "clean_days", (s.yt_clean_days as i64).into());
+    set(youtube, "profile", s.yt_profile.as_str().into());
+    doc.to_string()
+}
+
+/// The table `[name]`, made if the file doesn't have it.
+fn table<'a>(doc: &'a mut DocumentMut, name: &str) -> &'a mut dyn TableLike {
+    if !doc.get(name).is_some_and(Item::is_table_like) {
+        doc[name] = toml_edit::table();
+    }
+    doc[name].as_table_like_mut().expect("just made sure it's a table")
+}
+
+/// Put `new` under `key`, unless it already holds the same value (then
+/// it stays exactly as written). A changed value keeps its comments.
+fn set(t: &mut dyn TableLike, key: &str, mut new: Value) {
+    match t.get_mut(key).and_then(Item::as_value_mut) {
+        Some(old) if same(old, &new) => {}
+        Some(old) => {
+            *new.decor_mut() = old.decor().clone();
+            *old = new;
+        }
+        None => {
+            t.insert(key, Item::Value(new));
+        }
+    }
+}
+
+/// Same value, however it's written: `2` and `2.0` are the same number,
+/// and an array spread over several lines the same as on one.
+fn same(a: &Value, b: &Value) -> bool {
+    let num = |v: &Value| v.as_float().or_else(|| v.as_integer().map(|i| i as f64));
+    match (a, b) {
+        (Value::String(x), Value::String(y)) => x.value() == y.value(),
+        (Value::Boolean(x), Value::Boolean(y)) => x.value() == y.value(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(x, y)| same(x, y))
+        }
+        _ => matches!((num(a), num(b)), (Some(x), Some(y)) if x == y),
+    }
+}
+
+/// A number, integer or not.
+fn number(v: Option<&Item>) -> Option<f64> {
+    v.and_then(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)))
+}
+
+/// A whole number that fits a u32.
+fn whole(v: Option<&Item>) -> Option<u32> {
+    v.and_then(Item::as_integer).and_then(|i| u32::try_from(i).ok())
+}
+
+/// Fill `s` from config.toml's text. Err only if it isn't TOML at all.
+fn read_config(text: &str, s: &mut Settings) -> Result<(), String> {
+    let doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.message().to_string())?;
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in doc.get("music_dirs").and_then(Item::as_array).into_iter().flatten() {
+        if let Some(d) = dir.as_str().filter(|d| !d.trim().is_empty()) {
+            let d = expand(d);
+            if !dirs.contains(&d) {
+                dirs.push(d);
             }
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            let value = value.trim();
-            match key.trim() {
-                "theme" => s.theme = theme::find(value).unwrap_or(s.theme),
-                "album_sort" => {
-                    s.album_sort = match value {
-                        "title" => AlbumSort::Title,
-                        "year" => AlbumSort::Year,
-                        _ => s.album_sort,
-                    }
-                }
-                "artist_mode" => {
-                    s.artist_mode = match value {
-                        "album_artist" => ArtistMode::AlbumArtist,
-                        "artist" => ArtistMode::Artist,
-                        _ => s.artist_mode,
-                    }
-                }
-                "volume" => s.volume = value.parse::<u16>().map_or(s.volume, |v| v.min(100)),
-                "shuffle" => s.shuffle = value.parse().unwrap_or(s.shuffle),
-                "repeat" => {
-                    s.repeat = match value {
-                        "playlist" => Repeat::Playlist,
-                        "single" => Repeat::Single,
-                        "off" => Repeat::Off,
-                        _ => s.repeat,
-                    }
-                }
-                "show_remaining" => s.show_remaining = value.parse().unwrap_or(s.show_remaining),
-                "record_back_minutes" => {
-                    s.record_back_minutes = value
-                        .parse::<u32>()
-                        .map_or(s.record_back_minutes, |m| m.clamp(1, MAX_BACK_MINUTES))
-                }
-                "fade_out" => s.fade_out = parse_tenths(value).unwrap_or(s.fade_out),
-                "crossfade" => s.crossfade = parse_tenths(value).unwrap_or(s.crossfade),
-                "youtube_clean_days" => s.yt_clean_days = value.parse().unwrap_or(s.yt_clean_days),
-                "youtube_profile" => s.yt_profile = value.to_string(),
-                "visualizer" => s.visualizer = crate::visualizer::Mode::parse(value).unwrap_or(s.visualizer),
-                "youtube_recent_profile" if !value.is_empty() => {
-                    if !s.yt_recent.iter().any(|p| p == value) && s.yt_recent.len() < RECENT_PROFILES {
-                        s.yt_recent.push(value.to_string());
-                    }
-                }
-                "record_dir" if !value.is_empty() => s.record_dir = Some(PathBuf::from(value)),
-                "music_dir" if !value.is_empty() => {
-                    let dir = PathBuf::from(value);
-                    if !dirs.contains(&dir) {
-                        dirs.push(dir);
-                    }
-                }
-                _ => {}
+        }
+    }
+    if !dirs.is_empty() {
+        s.music_dirs = dirs;
+    }
+    if let Some(i) = doc.get("theme").and_then(Item::as_str).and_then(theme::find) {
+        s.theme = i;
+    }
+    if let Some(t) = number(doc.get("fade_out")).and_then(secs_to_tenths) {
+        s.fade_out = t;
+    }
+    if let Some(t) = number(doc.get("crossfade")).and_then(secs_to_tenths) {
+        s.crossfade = t;
+    }
+    if let Some(radio) = doc.get("radio").and_then(Item::as_table_like) {
+        if let Some(m) = whole(radio.get("record_back_minutes")) {
+            s.record_back_minutes = m.clamp(1, MAX_BACK_MINUTES);
+        }
+        if let Some(d) = radio.get("record_dir").and_then(Item::as_str) {
+            s.record_dir = (!d.trim().is_empty()).then(|| expand(d));
+        }
+    }
+    if let Some(yt) = doc.get("youtube").and_then(Item::as_table_like) {
+        if let Some(d) = whole(yt.get("clean_days")) {
+            s.yt_clean_days = d;
+        }
+        if let Some(p) = yt.get("profile").and_then(Item::as_str) {
+            s.yt_profile = p.trim().to_string();
+        }
+    }
+    Ok(())
+}
+
+// ─────────────────────────────── state.toml ───────────────────────────────
+
+fn state_text(s: &Settings) -> String {
+    let mut doc = DocumentMut::new();
+    doc.decor_mut().set_prefix(
+        "# Kept by TUInamp as you use it: rewritten whenever one of these changes.\n\
+         # Your own settings are in config.toml.\n",
+    );
+    doc["volume"] = toml_edit::value(s.volume as i64);
+    doc["shuffle"] = toml_edit::value(s.shuffle);
+    doc["repeat"] = toml_edit::value(repeat_name(s.repeat));
+    doc["show_remaining"] = toml_edit::value(s.show_remaining);
+    doc["visualizer"] = toml_edit::value(s.visualizer.name());
+    doc["album_sort"] = toml_edit::value(album_sort_name(s.album_sort));
+    doc["artist_mode"] = toml_edit::value(artist_mode_name(s.artist_mode));
+    let recent: Array = s.yt_recent.iter().map(String::as_str).collect();
+    doc["youtube_recent"] = toml_edit::value(recent);
+    doc.to_string()
+}
+
+fn read_state(text: &str, s: &mut Settings) -> Result<(), toml_edit::TomlError> {
+    let doc: DocumentMut = text.parse()?;
+    let str_of = |key| doc.get(key).and_then(Item::as_str);
+    let bool_of = |key| doc.get(key).and_then(Item::as_bool);
+    if let Some(v) = whole(doc.get("volume")) {
+        s.volume = v.min(100) as u16;
+    }
+    s.shuffle = bool_of("shuffle").unwrap_or(s.shuffle);
+    s.repeat = str_of("repeat").and_then(repeat_parse).unwrap_or(s.repeat);
+    s.show_remaining = bool_of("show_remaining").unwrap_or(s.show_remaining);
+    s.visualizer = str_of("visualizer").and_then(crate::visualizer::Mode::parse).unwrap_or(s.visualizer);
+    s.album_sort = str_of("album_sort").and_then(album_sort_parse).unwrap_or(s.album_sort);
+    s.artist_mode = str_of("artist_mode").and_then(artist_mode_parse).unwrap_or(s.artist_mode);
+    for p in doc.get("youtube_recent").and_then(Item::as_array).into_iter().flatten() {
+        if let Some(p) = p.as_str().filter(|p| !p.is_empty())
+            && !s.yt_recent.iter().any(|r| r == p)
+            && s.yt_recent.len() < RECENT_PROFILES
+        {
+            s.yt_recent.push(p.to_string());
+        }
+    }
+    Ok(())
+}
+
+// ───────────────────────── settings.conf (before 0.7.0) ─────────────────────────
+
+/// Read the old `key = value` settings.conf.
+fn parse_legacy(text: &str) -> Settings {
+    let mut s = Settings::default();
+    // One `music_dir` line per folder. The first one replaces the
+    // default folder, the rest add to it.
+    let mut dirs = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        match key.trim() {
+            "theme" => s.theme = theme::find(value).unwrap_or(s.theme),
+            "album_sort" => s.album_sort = album_sort_parse(value).unwrap_or(s.album_sort),
+            "artist_mode" => s.artist_mode = artist_mode_parse(value).unwrap_or(s.artist_mode),
+            "volume" => s.volume = value.parse::<u16>().map_or(s.volume, |v| v.min(100)),
+            "shuffle" => s.shuffle = value.parse().unwrap_or(s.shuffle),
+            "repeat" => s.repeat = repeat_parse(value).unwrap_or(s.repeat),
+            "show_remaining" => s.show_remaining = value.parse().unwrap_or(s.show_remaining),
+            "record_back_minutes" => {
+                s.record_back_minutes = value
+                    .parse::<u32>()
+                    .map_or(s.record_back_minutes, |m| m.clamp(1, MAX_BACK_MINUTES))
             }
+            "fade_out" => s.fade_out = parse_tenths(value).unwrap_or(s.fade_out),
+            "crossfade" => s.crossfade = parse_tenths(value).unwrap_or(s.crossfade),
+            "youtube_clean_days" => s.yt_clean_days = value.parse().unwrap_or(s.yt_clean_days),
+            "youtube_profile" => s.yt_profile = value.to_string(),
+            "visualizer" => s.visualizer = crate::visualizer::Mode::parse(value).unwrap_or(s.visualizer),
+            "youtube_recent_profile" if !value.is_empty() => {
+                if !s.yt_recent.iter().any(|p| p == value) && s.yt_recent.len() < RECENT_PROFILES {
+                    s.yt_recent.push(value.to_string());
+                }
+            }
+            "record_dir" if !value.is_empty() => s.record_dir = Some(PathBuf::from(value)),
+            "music_dir" if !value.is_empty() => {
+                let dir = PathBuf::from(value);
+                if !dirs.contains(&dir) {
+                    dirs.push(dir);
+                }
+            }
+            _ => {}
         }
-        if !dirs.is_empty() {
-            s.music_dirs = dirs;
-        }
-        s
     }
-
-    fn to_text(&self) -> String {
-        let album_sort = match self.album_sort {
-            AlbumSort::Title => "title",
-            AlbumSort::Year => "year",
-        };
-        let artist_mode = match self.artist_mode {
-            ArtistMode::AlbumArtist => "album_artist",
-            ArtistMode::Artist => "artist",
-        };
-        let repeat = match self.repeat {
-            Repeat::Playlist => "playlist",
-            Repeat::Single => "single",
-            Repeat::Off => "off",
-        };
-        let music_dirs: String = self
-            .music_dirs
-            .iter()
-            .map(|d| format!("music_dir = {}\n", d.display()))
-            .collect();
-        let yt_recent: String = self.yt_recent.iter().map(|p| format!("youtube_recent_profile = {p}\n")).collect();
-        format!(
-            "# TUInamp settings. Saved by the app whenever one changes.\n\
-             # Library folders, one line each (Space , in the app to change them).\n\
-             {music_dirs}\
-             theme = {}\n\
-             album_sort = {album_sort}\n\
-             artist_mode = {artist_mode}\n\
-             volume = {}\n\
-             shuffle = {}\n\
-             repeat = {repeat}\n\
-             show_remaining = {}\n\
-             # The visualizer: bars, mirror, line, scope, meter, led, dots or lumi.\n\
-             visualizer = {}\n\
-             # Seconds (0-5, in steps of 0.1): fade out on pause and stop,\n\
-             # and crossfade between tracks (0 = off).\n\
-             fade_out = {}\n\
-             crossfade = {}\n\
-             # Radio: R records from this many minutes back (1-{MAX_BACK_MINUTES}),\n\
-             # kept in memory while a station plays.\n\
-             record_back_minutes = {}\n\
-             # Radio recordings folder. Empty for {}.\n\
-             record_dir = {}\n\
-             # YouTube: delete cached songs not played in this many days,\n\
-             # at startup (0 = never). They're fetched again if they play.\n\
-             youtube_clean_days = {}\n\
-             # YouTube: your sign-in, to list your likes and playlists. A browser\n\
-             # you're signed in to YouTube with, or a cookies.txt file. Empty: none.\n\
-             # Browsers: {}.\n\
-             youtube_profile = {}\n\
-             # Profiles used before, for P in My YouTube (most recent first).\n\
-             {yt_recent}",
-            THEMES[self.theme].name,
-            self.volume,
-            self.shuffle,
-            self.show_remaining,
-            self.visualizer.name(),
-            tenths(self.fade_out),
-            tenths(self.crossfade),
-            self.record_back_minutes,
-            radio::record::default_dir().display(),
-            self.record_dir.as_ref().map(|d| d.display().to_string()).unwrap_or_default(),
-            self.yt_clean_days,
-            crate::youtube::BROWSERS.join(", "),
-            self.yt_profile,
-        )
+    if !dirs.is_empty() {
+        s.music_dirs = dirs;
     }
-
-    /// Write to a temp file and rename it over the old one, so a crash
-    /// mid-write never leaves a half-written settings file.
-    pub fn save(&self, path: &PathBuf) -> io::Result<()> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("conf.tmp");
-        fs::write(&tmp, self.to_text())?;
-        fs::rename(&tmp, path)
-    }
+    s
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn round_trip() {
-        let s = Settings {
+    fn sample() -> Settings {
+        Settings {
             music_dirs: vec![PathBuf::from("/music/a"), PathBuf::from("/mnt/b c")],
             theme: THEMES.len() - 1,
             album_sort: AlbumSort::Year,
@@ -283,23 +565,76 @@ mod tests {
             yt_profile: "chrome:Profile 1".into(),
             yt_recent: vec!["firefox:/home/me/.mozilla/firefox/x.default".into(), "/home/me/cookies.txt".into()],
             visualizer: crate::visualizer::Mode::Scope,
-        };
-        assert!(Settings::parse(&s.to_text()) == s);
+        }
+    }
+
+    /// Both files' text, read back.
+    fn round(s: &Settings, config: Option<&str>) -> (Settings, String) {
+        let config = config_text(config.map(|c| c.parse().unwrap()), s);
+        let mut back = Settings::default();
+        read_config(&config, &mut back).unwrap();
+        read_state(&state_text(s), &mut back).unwrap();
+        (back, config)
+    }
+
+    /// A folder of its own under the system temp dir, emptied first.
+    fn temp_files(name: &str) -> Files {
+        let dir = std::env::temp_dir().join(format!("tuinamp-settings-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Files {
+            config: dir.join("config.toml"),
+            state: dir.join("data/state.toml"),
+            legacy: dir.join("settings.conf"),
+        }
+    }
+
+    #[test]
+    fn round_trip() {
+        let s = sample();
+        assert!(round(&s, None).0 == s);
+        let d = Settings::default();
+        assert!(round(&d, None).0 == d);
+    }
+
+    #[test]
+    fn saving_keeps_comments_and_unchanged_values() {
+        let mine = "# my comment\nmusic_dirs = [\n  \"/music/a\",\n  \"/mnt/b c\",\n]\n\
+                    theme = \"synthwave\" # short name\nfade_out = 0 # silence\n";
+        let (back, text) = round(&sample(), Some(mine));
+        assert!(back == sample());
+        assert!(text.starts_with("# my comment\nmusic_dirs = [\n  \"/music/a\",\n"), "{text}");
+        // Same theme by a shorter name: left as written.
+        assert!(text.contains("theme = \"synthwave\" # short name"), "{text}");
+        assert!(text.contains("fade_out = 0 # silence"), "{text}");
+        // A changed value keeps its comment.
+        let mut s = sample();
+        s.fade_out = 12;
+        let (_, text) = round(&s, Some(mine));
+        assert!(text.contains("fade_out = 1.2 # silence"), "{text}");
     }
 
     #[test]
     fn bad_values_keep_defaults() {
-        let s = Settings::parse("theme = nope\nvolume = loud\nrepeat=single\ngarbage\n");
-        assert!(s.theme == 0 && s.volume == 70);
-        assert!(s.repeat == Repeat::Single);
+        let mut s = Settings::default();
+        read_config(
+            "theme = \"nope\"\nfade_out = \"loud\"\nmusic_dirs = 3\n[radio]\nrecord_back_minutes = -4\n",
+            &mut s,
+        )
+        .unwrap();
+        read_state("volume = \"loud\"\nrepeat = \"single\"\nshuffle = 1\n", &mut s).unwrap();
+        assert!(s.theme == 0 && s.volume == 70 && s.fade_out == 5 && !s.shuffle);
+        assert!(s.repeat == Repeat::Single && s.record_back_minutes == 5);
         assert!(s.music_dirs == vec![library::default_music_dir()]);
+        assert!(read_config("theme = = 3", &mut s).is_err());
     }
 
     #[test]
     fn fades_in_tenths() {
-        let s = Settings::parse("fade_out = 1.25\ncrossfade = 9\n");
+        let mut s = Settings::default();
+        read_config("fade_out = 1.25\ncrossfade = 9\n", &mut s).unwrap();
         assert!(s.fade_out == 13 && s.crossfade == MAX_FADE);
-        let s = Settings::parse("fade_out = -1\ncrossfade = nope\n");
+        let s = parse_legacy("fade_out = -1\ncrossfade = nope\n");
         assert!(s.fade_out == 0 && s.crossfade == 0);
         assert_eq!(tenths(5), "0.5");
         assert_eq!(tenths(50), "5.0");
@@ -307,7 +642,54 @@ mod tests {
 
     #[test]
     fn music_dirs_skip_duplicates() {
-        let s = Settings::parse("music_dir = /a\nmusic_dir = /b\nmusic_dir = /a\nmusic_dir =\n");
+        let mut s = Settings::default();
+        read_config("music_dirs = [\"/a\", \"/b\", \"/a\", \"\"]\n", &mut s).unwrap();
         assert!(s.music_dirs == vec![PathBuf::from("/a"), PathBuf::from("/b")]);
+        let s = parse_legacy("music_dir = /a\nmusic_dir = /b\nmusic_dir = /a\nmusic_dir =\n");
+        assert!(s.music_dirs == vec![PathBuf::from("/a"), PathBuf::from("/b")]);
+    }
+
+    #[test]
+    fn settings_conf_moves_over() {
+        let f = temp_files("migrate");
+        fs::write(
+            &f.legacy,
+            "music_dir = /m/one\nmusic_dir = /m/two\ntheme = Dracula\nvolume = 42\n\
+             repeat = single\nfade_out = 1.5\nyoutube_recent_profile = firefox\n",
+        )
+        .unwrap();
+        let (s, note) = load(&f);
+        assert!(note.is_some_and(|n| n.starts_with("Settings moved")));
+        assert!(!f.legacy.exists() && f.legacy.with_extension("conf.old").exists());
+        assert!(f.config.exists() && f.state.exists());
+        // And it reads back the same from the new files.
+        let (again, note) = load(&f);
+        assert!(note.is_none() && again == s);
+        assert!(s.music_dirs == vec![PathBuf::from("/m/one"), PathBuf::from("/m/two")]);
+        assert!(THEMES[s.theme].name == "Dracula" && s.volume == 42 && s.fade_out == 15);
+        assert!(s.repeat == Repeat::Single && s.yt_recent == ["firefox"]);
+    }
+
+    #[test]
+    fn state_changes_leave_config_alone() {
+        let f = temp_files("state");
+        let mut s = sample();
+        s.save(&f).unwrap();
+        fs::write(&f.config, fs::read_to_string(&f.config).unwrap() + "# mine\n").unwrap();
+        s.volume = 99;
+        s.save(&f).unwrap();
+        assert!(fs::read_to_string(&f.config).unwrap().ends_with("# mine\n"));
+        assert!(load(&f).0 == s);
+    }
+
+    #[test]
+    fn a_broken_config_is_kept_aside() {
+        let f = temp_files("broken");
+        fs::write(&f.config, "theme = = oops\n").unwrap();
+        let (s, note) = load(&f);
+        assert!(note.is_some_and(|n| n.contains("has an error")));
+        s.save(&f).unwrap();
+        assert!(fs::read_to_string(f.config.with_extension("toml.bad")).unwrap() == "theme = = oops\n");
+        assert!(load(&f).1.is_none());
     }
 }

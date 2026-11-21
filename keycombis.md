@@ -43,7 +43,7 @@
 - `d` / `Del` - delete it (asks first)
 - `J` / `K` - move it down / up
 - `r` - record from now; again: stop
-- `R` - record from minutes back (`record_back_minutes` in settings.conf, default 5)
+- `R` - record from minutes back (`record_back_minutes` under `[radio]` in config.toml, default 5)
 
 #### playlist (tab `1`)
 - `dd` / `Del` - cut the track; the playing one keeps playing on its own

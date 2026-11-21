@@ -791,7 +791,7 @@ struct App {
     saved_state: TableState,
     /// Index into `theme::THEMES`.
     theme: usize,
-    settings_path: PathBuf,
+    settings_files: settings::Files,
     /// Settings as last written to disk, to tell when they need saving.
     saved_settings: Settings,
 
@@ -989,7 +989,7 @@ impl App {
         roots: Vec<PathBuf>,
         roots_from_cli: bool,
         settings: Settings,
-        settings_path: PathBuf,
+        settings_files: settings::Files,
     ) -> Self {
         // Load the cached library from SQLite: instant, no files are opened.
         // Then rescan in the background to pick up changes since last time.
@@ -1018,7 +1018,7 @@ impl App {
         browser.rebuild(&lib);
         let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone(), lib.len()));
         let music_dirs = settings.music_dirs.clone();
-        let stations = radio::Stations::load(settings_path.with_file_name("stations.conf"));
+        let stations = radio::Stations::load(settings_files.config_dir().join("stations.conf"));
         let station_state =
             TableState::default().with_selected((!stations.list.is_empty()).then_some(0));
         // A bare `firefox` from before the picker: pin it to a profile (see
@@ -1089,7 +1089,7 @@ impl App {
             playlist_state: TableState::default(),
             saved_state: TableState::default().with_selected(Some(0)),
             theme: settings.theme,
-            settings_path,
+            settings_files,
             saved_settings: settings,
             lib,
             browser,
@@ -1188,7 +1188,7 @@ impl App {
         if now == self.saved_settings {
             return;
         }
-        match now.save(&self.settings_path) {
+        match now.save(&self.settings_files) {
             Ok(()) => self.saved_settings = now,
             Err(e) => self.status = format!("Couldn't save settings: {e}"),
         }
@@ -8226,8 +8226,8 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let scan_mode = args.next_if(|a| a == "scan").is_some();
-    let settings_path = settings::default_path();
-    let mut settings = Settings::load(&settings_path);
+    let settings_files = settings::Files::new();
+    let (mut settings, settings_note) = settings::load(&settings_files);
     let mut roots = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -8247,7 +8247,7 @@ fn main() -> Result<()> {
                 };
                 // Remembered, as if picked with T.
                 settings.theme = found;
-                let _ = settings.save(&settings_path);
+                let _ = settings.save(&settings_files);
             }
             _ => roots.push(PathBuf::from(arg)),
         }
@@ -8268,8 +8268,11 @@ fn main() -> Result<()> {
     // Shift+drag still selects text in most terminals.
     // Bracketed paste: a pasted URL arrives as one piece, not as keys.
     let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
-    let mut app = App::new(db_path, roots, roots_from_cli, settings, settings_path);
+    let mut app = App::new(db_path, roots, roots_from_cli, settings, settings_files);
     app.restore_session();
+    if let Some(note) = settings_note {
+        app.status = note;
+    }
     let result = app.run(&mut terminal);
     let _ = execute!(std::io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
