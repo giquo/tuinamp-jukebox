@@ -85,17 +85,17 @@ const fn def(label: &'static str, kind: Kind, bulk: bool) -> Def {
 }
 
 pub const FIELDS: [Def; N] = [
-    def("Title", Kind::Text, false),
-    def("Artist", Kind::Text, true),
-    def("Album artist", Kind::Text, true),
-    def("Album", Kind::Text, true),
-    def("Year", Kind::Number(4), true),
-    def("Genre", Kind::Text, true),
-    def("Track", Kind::Number(3), false),
-    def("Track total", Kind::Number(3), true),
-    def("Disc", Kind::Number(2), true),
-    def("Disc total", Kind::Number(2), true),
-    def("Compilation", Kind::Flag, true),
+    def(n!("Title"), Kind::Text, false),
+    def(n!("Artist"), Kind::Text, true),
+    def(n!("Album artist"), Kind::Text, true),
+    def(n!("Album"), Kind::Text, true),
+    def(n!("Year"), Kind::Number(4), true),
+    def(n!("Genre"), Kind::Text, true),
+    def(n!("Track"), Kind::Number(3), false),
+    def(n!("Track total"), Kind::Number(3), true),
+    def(n!("Disc"), Kind::Number(2), true),
+    def(n!("Disc total"), Kind::Number(2), true),
+    def(n!("Compilation"), Kind::Flag, true),
 ];
 
 /// Width of the labels column.
@@ -194,7 +194,7 @@ pub fn write(path: &Path, changes: &[(usize, String)]) -> Result<(), String> {
     }
     let tag = tagged
         .primary_tag_mut()
-        .ok_or("this format can't hold tags")?;
+        .ok_or(t!("this format can't hold tags"))?;
     for (field, value) in changes {
         apply(tag, *field, value.trim());
     }
@@ -605,17 +605,17 @@ impl TagEditor {
     pub fn changed_labels(&self) -> Vec<String> {
         let mut out: Vec<String> = (0..N)
             .filter(|&i| self.rows[i].changed() && !self.from_name_sets(i))
-            .map(|i| FIELDS[i].label.to_lowercase())
+            .map(|i| crate::i18n::tr(FIELDS[i].label).to_lowercase())
             .collect();
         if self.renumber {
-            out.push("track numbers".into());
+            out.push(t!("track numbers").into());
         }
         if let Some(Ok(p)) = self.reading() {
-            let fields: Vec<String> = p.fields().iter().map(|&i| FIELDS[i].label.to_lowercase()).collect();
-            out.push(format!("{} from the file names", join_labels(&fields)));
+            let fields: Vec<String> = p.fields().iter().map(|&i| crate::i18n::tr(FIELDS[i].label).to_lowercase()).collect();
+            out.push(t!("{fields} from the file names", fields = join_labels(&fields)));
         }
         if let Some(Ok(_)) = self.naming() {
-            out.push("renaming the files".into());
+            out.push(t!("renaming the files").into());
         }
         out
     }
@@ -630,10 +630,10 @@ impl TagEditor {
     /// A pattern that can't be used, as the error to show.
     pub fn pattern_error(&self) -> Option<String> {
         if let Some(Err(e)) = self.reading() {
-            return Some(format!("From file name: {e}"));
+            return Some(t!("From file name: {e}", e = e));
         }
         if let Some(Err(e)) = self.naming() {
-            return Some(format!("Rename files: {e}"));
+            return Some(t!("Rename files: {e}", e = e));
         }
         None
     }
@@ -692,7 +692,7 @@ impl TagEditor {
             if let Some(Ok(to)) = &j.to
                 && seen[to] > 1
             {
-                j.to = Some(Err(format!("another file would be named {} too", crate::file_name(to))));
+                j.to = Some(Err(t!("another file would be named {file} too", file = crate::file_name(to))));
             }
         }
         jobs
@@ -706,7 +706,7 @@ impl TagEditor {
         }
         let plan = self.plan();
         if plan.is_empty() {
-            self.error = Some("Nothing to change: the files already have these values".into());
+            self.error = Some(t!("Nothing to change: the files already have these values").into());
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -735,7 +735,7 @@ impl TagEditor {
                 Err(TryRecvError::Empty) => return None,
                 Err(TryRecvError::Disconnected) => {
                     self.saving = None;
-                    self.error = Some("Saving stopped unexpectedly".into());
+                    self.error = Some(t!("Saving stopped unexpectedly").into());
                     return None;
                 }
             }
@@ -755,14 +755,14 @@ fn run(job: Job) -> Done {
     }
     match job.to {
         None => {}
-        Some(Err(why)) => done.error = Some(format!("not renamed: {why}")),
+        Some(Err(why)) => done.error = Some(t!("not renamed: {why}", why = why)),
         // Never over another file. (`rename` would replace it.)
         Some(Ok(to)) if to.exists() => {
-            done.error = Some(format!("not renamed: {} is already there", crate::file_name(&to)));
+            done.error = Some(t!("not renamed: {file} is already there", file = crate::file_name(&to)));
         }
         Some(Ok(to)) => match std::fs::rename(&done.path, &to) {
             Ok(()) => done.moved = Some(to),
-            Err(e) => done.error = Some(format!("not renamed: {e}")),
+            Err(e) => done.error = Some(t!("not renamed: {e}", e = e)),
         },
     }
     done
@@ -804,18 +804,18 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, ed: &mut TagEditor, hits: 
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
     let title = if ed.bulk() {
-        format!(" Edit {} tracks ", ed.files.len())
+        t!(" Edit {n} tracks ", n = ed.files.len())
     } else {
-        " Track info ".to_string()
+        t!(" Track info ").to_string()
     };
     let hint = if ed.saving.is_some() {
-        " Saving… "
+        t!(" Saving… ")
     } else if !ed.failed.is_empty() {
-        " Esc close "
+        t!(" Esc close ")
     } else if ed.ask.is_some() {
-        " y yes · n no "
+        t!(" y yes · n no ")
     } else {
-        " Tab next · ^s save · Esc close "
+        t!(" Tab next · ^s save · Esc close ")
     };
     let block = panel(t, &title, true)
         .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
@@ -868,14 +868,14 @@ fn row_line(t: &Theme, ed: &TagEditor, i: usize, box_w: usize) -> Line<'static> 
 
     if i == FROM_NAME || i == RENAME {
         let (name, f, p) = if i == FROM_NAME {
-            ("From filename", &ed.from_name, ed.reading())
+            (t!("From filename"), &ed.from_name, ed.reading())
         } else {
-            ("Rename files", &ed.rename, ed.naming())
+            (t!("Rename files"), &ed.rename, ed.naming())
         };
         let bad = matches!(p, Some(Err(_)));
         if f.text.is_empty() && !focused {
             let mut spans = vec![label(name, false)];
-            spans.extend(boxed("e.g. %track% - %title%".into(), base.fg(t.dim)));
+            spans.extend(boxed(t!("e.g. %track% - %title%").into(), base.fg(t.dim)));
             return Line::from(spans);
         }
         let mut line = field_line(t, "", 0, f, focused, box_w);
@@ -887,9 +887,9 @@ fn row_line(t: &Theme, ed: &TagEditor, i: usize, box_w: usize) -> Line<'static> 
     }
     if i == RENUMBER {
         let n = ed.files.len();
-        let mut spans = vec![label("Number tracks", ed.renumber)];
+        let mut spans = vec![label(t!("Number tracks"), ed.renumber)];
         let check = if ed.renumber { "[x]" } else { "[ ]" };
-        let text = format!("{check} 1–{n} in list order");
+        let text = t!("{check} 1–{n} in list order", check = check, n = n);
         let style = if focused { base.bg(t.accent).fg(t.on_accent) } else { base };
         spans.extend(boxed(text, style));
         return Line::from(spans);
@@ -905,14 +905,14 @@ fn row_line(t: &Theme, ed: &TagEditor, i: usize, box_w: usize) -> Line<'static> 
             _ => None,
         };
         let text = match read {
-            None => "from each file name".to_string(),
-            Some(None) => "the name doesn't fit".to_string(),
+            None => t!("from each file name").to_string(),
+            Some(None) => t!("the name doesn't fit").to_string(),
             Some(Some(vals)) => match vals.into_iter().find(|(k, _)| *k == i) {
                 Some((_, v)) => v,
-                None => "(empty in the name: kept)".to_string(),
+                None => t!("(empty in the name: kept)").to_string(),
             },
         };
-        let mut spans = vec![label(def.label, true)];
+        let mut spans = vec![label(crate::i18n::tr(def.label), true)];
         spans.extend(boxed(text, Style::new().bg(t.bg).fg(t.search)));
         return Line::from(spans);
     }
@@ -920,11 +920,11 @@ fn row_line(t: &Theme, ed: &TagEditor, i: usize, box_w: usize) -> Line<'static> 
     // Locked in bulk: title, and track unless numbered.
     if !ed.editable(i) {
         let text = match (i, &row.orig) {
-            (TRACK, _) if ed.renumber => "1, 2, 3… in list order".to_string(),
+            (TRACK, _) if ed.renumber => t!("1, 2, 3… in list order").to_string(),
             (_, Some(v)) => v.clone(),
-            (_, None) => "differs per track".to_string(),
+            (_, None) => t!("differs per track").to_string(),
         };
-        let mut spans = vec![Span::styled(format!("  {:<LABEL$}", def.label), Style::new().fg(t.dim))];
+        let mut spans = vec![Span::styled(format!("  {:<LABEL$}", crate::i18n::tr(def.label)), Style::new().fg(t.dim))];
         let color = if i == TRACK && ed.renumber { t.search } else { t.dim };
         spans.extend(boxed(text, Style::new().bg(t.bg).fg(color)));
         return Line::from(spans);
@@ -932,12 +932,12 @@ fn row_line(t: &Theme, ed: &TagEditor, i: usize, box_w: usize) -> Line<'static> 
 
     if def.kind == Kind::Flag {
         let text = match (row.touched, &row.orig) {
-            (false, None) => "[-] some tracks".to_string(),
+            (false, None) => t!("[-] some tracks").to_string(),
             _ if row.text.text.is_empty() => "[ ] no".to_string(),
-            _ => "[x] yes".to_string(),
+            _ => t!("[x] yes").to_string(),
         };
         let style = if focused { base.bg(t.accent).fg(t.on_accent) } else { base };
-        let mut spans = vec![label(def.label, changed)];
+        let mut spans = vec![label(crate::i18n::tr(def.label), changed)];
         spans.extend(boxed(text, style));
         return Line::from(spans);
     }
@@ -945,27 +945,27 @@ fn row_line(t: &Theme, ed: &TagEditor, i: usize, box_w: usize) -> Line<'static> 
     // Differs per track and cleared with Ctrl+u: say so, as an empty box
     // would look like there's nothing to change.
     if row.orig.is_none() && row.touched && row.text.text.is_empty() && !focused {
-        let mut spans = vec![label(def.label, true)];
-        spans.extend(boxed("<cleared on all>".into(), base.fg(t.search)));
+        let mut spans = vec![label(crate::i18n::tr(def.label), true)];
+        spans.extend(boxed(t!("<cleared on all>").into(), base.fg(t.search)));
         return Line::from(spans);
     }
 
     // Differs per track and not typed in yet.
     if row.orig.is_none() && !row.touched {
-        let mut spans = vec![label(def.label, false)];
+        let mut spans = vec![label(crate::i18n::tr(def.label), false)];
         if focused {
             // The cursor, then the placeholder in the rest of the box.
             spans.push(Span::styled(" ", base.bg(t.accent)));
-            spans.extend(boxed_in("<multiple values>".into(), base.fg(t.dim), box_w.saturating_sub(1)));
+            spans.extend(boxed_in(t!("<multiple values>").into(), base.fg(t.dim), box_w.saturating_sub(1)));
         } else {
-            spans.extend(boxed("<multiple values>".into(), base.fg(t.dim)));
+            spans.extend(boxed(t!("<multiple values>").into(), base.fg(t.dim)));
         }
         return Line::from(spans);
     }
 
     let mut line = field_line(t, "", 0, &row.text, focused, box_w);
     // field_line starts with its own "  label"; ours goes in its place.
-    line.spans[0] = label(def.label, changed);
+    line.spans[0] = label(crate::i18n::tr(def.label), changed);
     line
 }
 
@@ -974,24 +974,24 @@ fn info_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
     let room = w.saturating_sub(LABEL + 4);
     let mut out = Vec::new();
     if let [f] = ed.files.as_slice() {
-        out.push(Line::from(vec![key("File"), Span::from(shorten(&tilde(&f.path), room)).fg(t.muted)]));
+        out.push(Line::from(vec![key(t!("File")), Span::from(shorten(&tilde(&f.path), room)).fg(t.muted)]));
         let i = &f.info;
         let mut parts = vec![i.format.clone(), clock(i.duration_ms / 1000)];
         if let Some(b) = i.bitrate {
-            parts.push(format!("{b} kbps"));
+            parts.push(t!("{b} kbps", b = b));
         }
         if let Some(r) = i.sample_rate {
             parts.push(format!("{:.1} kHz", r as f64 / 1000.0));
         }
         parts.push(format!("{:.1} MB", i.size as f64 / 1_000_000.0));
-        out.push(Line::from(vec![key("Format"), Span::from(parts.join(" · ")).fg(t.muted)]));
+        out.push(Line::from(vec![key(t!("Format")), Span::from(parts.join(" · ")).fg(t.muted)]));
         if let Some((n, last)) = ed.plays {
             let text = match (n, last) {
-                (0, _) => "never".to_string(),
-                (n, Some(at)) => format!("{n} · last {}", ago(at)),
+                (0, _) => t!("never").to_string(),
+                (n, Some(at)) => t!("{n} · last {when}", n = n, when = ago(at)),
                 (n, None) => n.to_string(),
             };
-            out.push(Line::from(vec![key("Plays"), Span::from(text).fg(t.muted)]));
+            out.push(Line::from(vec![key(t!("Plays")), Span::from(text).fg(t.muted)]));
         }
     } else {
         let dir = ed.files[0].path.parent();
@@ -1002,11 +1002,11 @@ fn info_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
                 let mut dirs: Vec<_> = ed.files.iter().filter_map(|f| f.path.parent()).collect();
                 dirs.sort();
                 dirs.dedup();
-                format!("in {} folders", dirs.len())
+                t!("in {n} folders", n = dirs.len())
             }
         };
         out.push(Line::from(vec![
-            key("Files"),
+            key(t!("Files")),
             Span::from(format!("{} · {where_}", ed.files.len())).fg(t.muted),
         ]));
         let mut formats: Vec<&str> = ed.files.iter().map(|f| f.info.format.as_str()).collect();
@@ -1014,17 +1014,18 @@ fn info_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
         formats.dedup();
         let secs: u64 = ed.files.iter().map(|f| f.info.duration_ms / 1000).sum();
         out.push(Line::from(vec![
-            key("Format"),
-            Span::from(format!("{} · {} total", formats.join(", "), clock(secs))).fg(t.muted),
+            key(t!("Format")),
+            Span::from(t!("{formats} · {time} total", formats = formats.join(", "), time = clock(secs))).fg(t.muted),
         ]));
     }
     if !ed.unreadable.is_empty() {
         let n = ed.unreadable.len();
-        let s = if n == 1 { "" } else { "s" };
-        out.push(Line::from(
-            format!("  {n} file{s} can't be read and {} left out", if n == 1 { "is" } else { "are" })
-                .fg(REC_RED),
-        ));
+        let text = if n == 1 {
+            t!("  1 file can't be read and is left out").to_string()
+        } else {
+            t!("  {n} files can't be read and are left out", n = n)
+        };
+        out.push(Line::from(text.fg(REC_RED)));
     }
     out
 }
@@ -1039,12 +1040,12 @@ fn message_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
         Line::from(spans)
     };
     if let Some(s) = &ed.saving {
-        return vec![Line::from(format!("  Saving {}/{}…", s.done, s.total).fg(t.fg))];
+        return vec![Line::from(t!("  Saving {done}/{total}…", done = s.done, total = s.total).fg(t.fg))];
     }
     if !ed.failed.is_empty() {
         let n = ed.failed.len();
         let mut out = vec![Line::from(
-            format!("  Couldn't write {n} file{}:", if n == 1 { "" } else { "s" })
+            if n == 1 { t!("  Couldn't write 1 file:").to_string() } else { t!("  Couldn't write {n} files:", n = n) }
                 .fg(REC_RED)
                 .bold(),
         )];
@@ -1053,7 +1054,7 @@ fn message_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
             out.push(Line::from(shorten_end(&format!("    {name}: {why}"), w).fg(t.muted)));
         }
         if n > 4 {
-            out.push(Line::from(format!("    and {} more", n - 4).fg(t.dim)));
+            out.push(Line::from(t!("    and {n} more", n = n - 4).fg(t.dim)));
         }
         return out;
     }
@@ -1064,15 +1065,19 @@ fn message_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
             let mut chars = what.chars();
             let what: String = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
             return vec![
-                Line::from(format!("  Save the changes to {n} file{}?", if n == 1 { "" } else { "s" }).fg(t.fg).bold()),
+                Line::from(
+                    if n == 1 { t!("  Save the changes to 1 file?").to_string() } else { t!("  Save the changes to {n} files?", n = n) }
+                        .fg(t.fg)
+                        .bold(),
+                ),
                 Line::from(shorten_end(&format!("  {what}"), w).fg(t.muted)),
-                keys(&[("y", "save"), ("n", "keep editing")]),
+                keys(&[("y", t!("save")), ("n", t!("keep editing"))]),
             ];
         }
         Some(Ask::Discard) => {
             return vec![
-                Line::from("  Discard your changes?".fg(t.fg).bold()),
-                keys(&[("y", "discard"), ("n", "keep editing")]),
+                Line::from(t!("  Discard your changes?").fg(t.fg).bold()),
+                keys(&[("y", t!("discard")), ("n", t!("keep editing"))]),
             ];
         }
         None => {}
@@ -1086,20 +1091,20 @@ fn message_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
         return pattern_lines(t, ed, w);
     }
     let hint = match ed.rows.get(ed.focus) {
-        _ if ed.focus == RENUMBER => "Space toggles; the track total is a field of its own".to_string(),
+        _ if ed.focus == RENUMBER => t!("Space toggles; the track total is a field of its own").to_string(),
         Some(r) if r.orig.is_none() && !r.touched => {
             if FIELDS[ed.focus].kind == Kind::Flag {
-                format!("Differs per track · Space sets it on all {n}")
+                t!("Differs per track · Space sets it on all {n}", n = n)
             } else {
-                format!("Differs per track · type to set it on all {n} · ^u clears it on all")
+                t!("Differs per track · type to set it on all {n} · ^u clears it on all", n = n)
             }
         }
         Some(r) if r.orig.is_none() && r.text.text.is_empty() => {
-            format!("Will be cleared on all {n} tracks · ^r undo")
+            t!("Will be cleared on all {n} tracks · ^r undo", n = n)
         }
-        Some(r) if r.changed() => "^r undo this field".to_string(),
-        Some(_) if FIELDS[ed.focus].kind == Kind::Flag => "Space toggles".to_string(),
-        _ => "Empty removes the tag".to_string(),
+        Some(r) if r.changed() => t!("^r undo this field").to_string(),
+        Some(_) if FIELDS[ed.focus].kind == Kind::Flag => t!("Space toggles").to_string(),
+        _ => t!("Empty removes the tag").to_string(),
     };
     vec![Line::from(format!("  {hint}").fg(t.dim))]
 }
@@ -1113,11 +1118,11 @@ fn pattern_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
     let p = if reading { ed.reading().map(|r| r.map(|_| ())) } else { ed.naming().map(|r| r.map(|_| ())) };
     match p {
         None if reading => vec![
-            dim("Tags from each file's name; a / takes folders too".into()),
+            dim(t!("Tags from each file's name; a / takes folders too").into()),
             fields,
         ],
         None => vec![
-            dim("Names each file after its tags (as saved), in its folder".into()),
+            dim(t!("Names each file after its tags (as saved), in its folder").into()),
             Line::from(shorten_end(&format!("  {}", tag_pattern::HELP), w).fg(t.dim)),
         ],
         Some(Err(e)) => vec![Line::from(shorten_end(&format!("  {e}"), w).fg(REC_RED)), fields],
@@ -1129,32 +1134,32 @@ fn pattern_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
             if reading {
                 let Some(Ok(p)) = ed.reading() else { return out };
                 let first = match p.read(&f.path) {
-                    None => format!("{name}: doesn't fit"),
+                    None => t!("{name}: doesn't fit", name = name),
                     Some(vals) => {
                         let parts: Vec<String> =
-                            vals.iter().map(|(i, v)| format!("{} {v}", FIELDS[*i].label)).collect();
+                            vals.iter().map(|(i, v)| format!("{} {v}", crate::i18n::tr(FIELDS[*i].label))).collect();
                         format!("{name} → {}", parts.join(" · "))
                     }
                 };
                 out.push(Line::from(shorten_end(&format!("  {first}"), w).fg(t.fg)));
                 match ed.unmatched() {
-                    0 => out.push(dim("^u turns it off".into())),
+                    0 => out.push(dim(t!("^u turns it off").into())),
                     m => out.push(Line::from(
-                        format!("  {m} of {n} names don't fit: those tracks keep their tags").fg(t.search),
+                        t!("  {m} of {n} names don't fit: those tracks keep their tags", m = m, n = n).fg(t.search),
                     )),
                 }
             } else {
                 let plan = ed.plan();
                 let first = match plan.iter().find(|j| j.path == f.path).and_then(|j| j.to.as_ref()) {
-                    None => format!("{name} keeps its name"),
+                    None => t!("{name} keeps its name", name = name),
                     Some(Ok(to)) => format!("{name} → {}", crate::file_name(to)),
                     Some(Err(why)) => format!("{name}: {why}"),
                 };
                 out.push(Line::from(shorten_end(&format!("  {first}"), w).fg(t.fg)));
                 let bad = plan.iter().filter(|j| matches!(j.to, Some(Err(_)))).count();
                 match bad {
-                    0 => out.push(dim("Tracks numbered 01, 02…; ^u turns it off".into())),
-                    m => out.push(Line::from(format!("  {m} of {n} files can't be renamed").fg(t.search))),
+                    0 => out.push(dim(t!("Tracks numbered 01, 02…; ^u turns it off").into())),
+                    m => out.push(Line::from(t!("  {m} of {n} files can't be renamed", m = m, n = n).fg(t.search))),
                 }
             }
             out
@@ -1167,7 +1172,7 @@ fn join_labels(labels: &[String]) -> String {
     match labels {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [rest @ .., last] => t!("{rest} and {last}", rest = rest.join(", "), last = last),
     }
 }
 
@@ -1192,11 +1197,11 @@ fn clock(secs: u64) -> String {
 fn ago(at: i64) -> String {
     let days = (crate::library::scan::unix_now() - at).max(0) / 86_400;
     match days {
-        0 => "today".into(),
-        1 => "yesterday".into(),
-        d if d < 60 => format!("{d} days ago"),
-        d if d < 730 => format!("{} months ago", d / 30),
-        d => format!("{} years ago", d / 365),
+        0 => t!("today").into(),
+        1 => t!("yesterday").into(),
+        d if d < 60 => t!("{d} days ago", d = d),
+        d if d < 730 => t!("{n} months ago", n = d / 30),
+        d => t!("{n} years ago", n = d / 365),
     }
 }
 

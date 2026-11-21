@@ -91,7 +91,7 @@ impl Recorder {
             && let Err(e) = a.out.write_all(bytes)
         {
             self.file = None;
-            return Err(format!("Recording stopped: {e}"));
+            return Err(t!("Recording stopped: {e}", e = e));
         }
         Ok(())
     }
@@ -100,10 +100,10 @@ impl Recorder {
     /// still in memory), at the first whole frame of `ext` audio.
     pub fn start(&mut self, path: PathBuf, from: From, ext: &str) -> Result<(), String> {
         if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| format!("Can't create {}: {e}", dir.display()))?;
+            fs::create_dir_all(dir).map_err(|e| t!("Can't create {path}: {e}", path = dir.display(), e = e))?;
         }
         let file =
-            File::create(&path).map_err(|e| format!("Can't create {}: {e}", path.display()))?;
+            File::create(&path).map_err(|e| t!("Can't create {path}: {e}", path = path.display(), e = e))?;
         let mut out = BufWriter::new(file);
         let start = match from {
             From::Back => 0,
@@ -129,7 +129,7 @@ impl Recorder {
         let skip = frame_start(&head, ext);
         first_byte += skip as u64;
         out.write_all(&head[skip..])
-            .map_err(|e| format!("Can't write {}: {e}", path.display()))?;
+            .map_err(|e| t!("Can't write {path}: {e}", path = path.display(), e = e))?;
         let back_secs = match from {
             From::Back => first.map_or(0, |at: Instant| at.elapsed().as_secs()),
             From::Byte(_) => 0,

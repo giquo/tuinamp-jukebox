@@ -174,19 +174,19 @@ pub fn file_for(dir: &Path, name: &str) -> PathBuf {
 pub fn clean_name(name: &str) -> Result<String, String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err("Type a name".into());
+        return Err(t!("Type a name").into());
     }
     if name.contains(['/', '\\']) {
-        return Err("A name can't have / or \\ in it".into());
+        return Err(t!("A name can't have / or \\ in it").into());
     }
     if name.starts_with('.') {
-        return Err("A name can't start with a dot".into());
+        return Err(t!("A name can't start with a dot").into());
     }
     if name.chars().any(char::is_control) {
-        return Err("A name can't have control characters".into());
+        return Err(t!("A name can't have control characters").into());
     }
     if name.chars().count() > MAX_NAME {
-        return Err(format!("Keep it under {MAX_NAME} characters"));
+        return Err(t!("Keep it under {max} characters", max = MAX_NAME));
     }
     Ok(name.to_string())
 }

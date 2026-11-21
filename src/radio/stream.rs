@@ -297,12 +297,12 @@ fn pump(
     while !shared.stop.load(Ordering::Relaxed) {
         let n = reader
             .read(&mut buf)
-            .map_err(|e| format!("Connection lost: {e}"))?;
+            .map_err(|e| t!("Connection lost: {e}", e = e))?;
         if n == 0 && finite {
             return Ok(());
         }
         if n == 0 {
-            return Err("The station stopped sending".into());
+            return Err(t!("The station stopped sending").into());
         }
         if let Some(t) = reader.new_title.take() {
             *shared.title.lock().unwrap() = t;
@@ -339,9 +339,9 @@ fn open(url: &str) -> Result<ureq::Response, String> {
             .call()
             .map_err(|e| match e {
                 ureq::Error::Status(code, r) => {
-                    format!("The station answered {code} {}", r.status_text())
+                    t!("The station answered {code} {text}", code = code, text = r.status_text())
                 }
-                ureq::Error::Transport(t) => format!("Can't connect: {t}"),
+                ureq::Error::Transport(t) => t!("Can't connect: {t}", t = t),
             })?;
         let mime = resp.content_type().to_ascii_lowercase();
         let path = url
@@ -350,7 +350,7 @@ fn open(url: &str) -> Result<ureq::Response, String> {
             .unwrap_or("")
             .to_ascii_lowercase();
         if mime == "application/vnd.apple.mpegurl" || path.ends_with(".m3u8") {
-            return Err("HLS streams (.m3u8) aren't supported yet".into());
+            return Err(t!("HLS streams (.m3u8) aren't supported yet").into());
         }
         let playlist = mime.contains("mpegurl")
             || mime.contains("scpls")
@@ -364,13 +364,13 @@ fn open(url: &str) -> Result<ureq::Response, String> {
         resp.into_reader()
             .take(PLAYLIST_MAX_BYTES)
             .read_to_string(&mut text)
-            .map_err(|e| format!("Can't read the playlist: {e}"))?;
+            .map_err(|e| t!("Can't read the playlist: {e}", e = e))?;
         if text.contains("#EXT-X-") {
-            return Err("HLS streams (.m3u8) aren't supported yet".into());
+            return Err(t!("HLS streams (.m3u8) aren't supported yet").into());
         }
-        url = first_stream_in_playlist(&text).ok_or("The playlist has no stream in it")?;
+        url = first_stream_in_playlist(&text).ok_or(t!("The playlist has no stream in it"))?;
     }
-    Err("Too many playlists pointing at playlists".into())
+    Err(t!("Too many playlists pointing at playlists").into())
 }
 
 /// The first web address in an M3U (one per line) or PLS (`File1=...`).
@@ -469,8 +469,8 @@ fn decode(rx: Receiver<Vec<u8>>, mime: &str, shared: &Shared) {
     let decoder = match builder.build() {
         Ok(d) => d,
         Err(e) => {
-            let what = if mime.is_empty() { "this stream" } else { mime };
-            return shared.fail(format!("Can't play {what}: {e}"));
+            let what = if mime.is_empty() { t!("this stream") } else { mime };
+            return shared.fail(t!("Can't play {what}: {e}", what = what, e = e));
         }
     };
     let (channels, rate) = (decoder.channels(), decoder.sample_rate());

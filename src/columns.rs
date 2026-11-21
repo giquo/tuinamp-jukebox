@@ -48,15 +48,15 @@ impl Col {
     pub fn header(self) -> &'static str {
         match self {
             Col::Num => "#",
-            Col::Title => "Title",
-            Col::Artist => "Artist",
-            Col::Album => "Album",
-            Col::Year => "Year",
-            Col::Genre => "Genre",
-            Col::Plays => "Plays",
-            Col::Bitrate => "Bitrate",
-            Col::SampleRate => "Rate",
-            Col::Time => "Time",
+            Col::Title => t!("Title"),
+            Col::Artist => t!("Artist"),
+            Col::Album => t!("Album"),
+            Col::Year => t!("Year"),
+            Col::Genre => t!("Genre"),
+            Col::Plays => t!("Plays"),
+            Col::Bitrate => t!("Bitrate"),
+            Col::SampleRate => t!("Rate"),
+            Col::Time => t!("Time"),
         }
     }
 

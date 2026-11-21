@@ -429,14 +429,14 @@ fn last_error(stderr: &str) -> Option<String> {
 
 fn failure(out: &std::process::Output) -> String {
     last_error(&String::from_utf8_lossy(&out.stderr))
-        .unwrap_or_else(|| format!("yt-dlp failed ({})", out.status))
+        .unwrap_or_else(|| t!("yt-dlp failed ({status})", status = out.status))
 }
 
 fn not_installed(e: std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::NotFound {
-        "yt-dlp isn't installed (it's needed for YouTube)".into()
+        t!("yt-dlp isn't installed (it's needed for YouTube)").into()
     } else {
-        format!("can't run yt-dlp: {e}")
+        t!("can't run yt-dlp: {e}", e = e)
     }
 }
 
@@ -474,9 +474,9 @@ pub enum ListKind {
 pub fn fixed_lists() -> Vec<List> {
     let list = |id: &str, title: &str, kind| List { id: id.into(), title: title.into(), kind };
     vec![
-        list("LL", "Liked videos", ListKind::Liked),
-        list("LM", "Liked music", ListKind::MusicLiked),
-        list("WL", "Watch later", ListKind::WatchLater),
+        list("LL", t!("Liked videos"), ListKind::Liked),
+        list("LM", t!("Liked music"), ListKind::MusicLiked),
+        list("WL", t!("Watch later"), ListKind::WatchLater),
     ]
 }
 
@@ -518,12 +518,12 @@ pub fn check_profile(text: &str) -> Result<String, String> {
         return if path.is_file() {
             Ok(path.display().to_string())
         } else if path.is_dir() {
-            Err("That's a folder: point to the cookies.txt file itself".into())
+            Err(t!("That's a folder: point to the cookies.txt file itself").into())
         } else {
-            Err(format!("There's no {}", crate::settings_dialog::tilde(&path)))
+            Err(t!("There's no {file}", file = crate::settings_dialog::tilde(&path)))
         };
     }
-    Err(format!("Not a browser yt-dlp knows ({}), nor a file", BROWSERS.join(", ")))
+    Err(t!("Not a browser yt-dlp knows ({browsers}), nor a file", browsers = BROWSERS.join(", ")))
 }
 
 // ─────────────────────── the browsers' own profiles ───────────────────────
@@ -829,7 +829,7 @@ fn parse_lists(text: &str) -> Vec<List> {
 /// they're left out like live streams.
 fn run_list(profile: &str, id: &str) -> Result<Vec<Song>, String> {
     if !valid_list_id(id) {
-        return Err(format!("not a YouTube playlist id: {id}"));
+        return Err(t!("not a YouTube playlist id: {id}", id = id));
     }
     let out = yt_dlp()
         .args(profile_args(profile))
@@ -860,7 +860,7 @@ fn run_search(query: &str) -> Result<Vec<Song>, String> {
 
 fn run_lookup(id: &str) -> Result<Vec<Song>, String> {
     if !valid_id(id) {
-        return Err(format!("not a YouTube video id: {id}"));
+        return Err(t!("not a YouTube video id: {id}", id = id));
     }
     // `--no-playlist`: a watch?v=…&list=… link is the video, not its list.
     let out = yt_dlp()
@@ -873,7 +873,7 @@ fn run_lookup(id: &str) -> Result<Vec<Song>, String> {
     }
     let songs = parse_results(&String::from_utf8_lossy(&out.stdout));
     if songs.is_empty() {
-        return Err("that video is a live stream, which can't be played yet".into());
+        return Err(t!("that video is a live stream, which can't be played yet").into());
     }
     Ok(songs)
 }
@@ -902,12 +902,12 @@ fn parse_results(text: &str) -> Vec<Song> {
 /// song never looks like a finished one.
 fn run_fetch(id: &str, download: &Download) -> Result<(), String> {
     if !valid_id(id) {
-        return Err(format!("not a YouTube video id: {id}"));
+        return Err(t!("not a YouTube video id: {id}", id = id));
     }
     let dir = cache_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
+    std::fs::create_dir_all(&dir).map_err(|e| t!("can't create {dir}: {e}", dir = dir.display(), e = e))?;
     let (path, part) = (&download.path, &download.part);
-    let mut file = File::create(part).map_err(|e| format!("can't write {}: {e}", part.display()))?;
+    let mut file = File::create(part).map_err(|e| t!("can't write {file}: {e}", file = part.display(), e = e))?;
     let mut child = yt_dlp()
         .args(["--no-playlist", "--no-warnings", "--quiet", "--no-progress", "-f", FORMAT, "-o", "-"])
         .arg(link(id))
@@ -928,11 +928,11 @@ fn run_fetch(id: &str, download: &Download) -> Result<(), String> {
             Ok(0) => break Ok(()),
             Ok(n) => {
                 if let Err(e) = file.write_all(&buf[..n]) {
-                    break Err(format!("can't write {}: {e}", part.display()));
+                    break Err(t!("can't write {file}: {e}", file = part.display(), e = e));
                 }
                 download.update(|p| p.written += n as u64);
             }
-            Err(e) => break Err(format!("download broke off: {e}")),
+            Err(e) => break Err(t!("download broke off: {e}", e = e)),
         }
     };
     if copied.is_err() {
@@ -942,14 +942,14 @@ fn run_fetch(id: &str, download: &Download) -> Result<(), String> {
     let errors = errors.join().unwrap_or_default();
     let result = copied.and_then(|()| {
         if !status.success() {
-            return Err(last_error(&errors).unwrap_or_else(|| format!("yt-dlp failed ({status})")));
+            return Err(last_error(&errors).unwrap_or_else(|| t!("yt-dlp failed ({status})", status = status)));
         }
         if download.state.lock().unwrap().written == 0 {
-            return Err("yt-dlp finished but sent nothing".into());
+            return Err(t!("yt-dlp finished but sent nothing").into());
         }
         file.flush()
             .and_then(|()| std::fs::rename(part, path))
-            .map_err(|e| format!("can't save {}: {e}", path.display()))
+            .map_err(|e| t!("can't save {file}: {e}", file = path.display(), e = e))
     });
     if result.is_err() {
         let _ = std::fs::remove_file(part);

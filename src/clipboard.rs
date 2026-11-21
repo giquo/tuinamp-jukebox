@@ -62,7 +62,7 @@ pub fn copy(text: &str) -> Result<&'static str, String> {
             return Ok(prog);
         }
     }
-    osc52(text).map(|()| "the terminal (OSC 52)").map_err(|e| format!("can't reach the clipboard: {e}"))
+    osc52(text).map(|()| "the terminal (OSC 52)").map_err(|e| t!("can't reach the clipboard: {e}", e = e))
 }
 
 /// What's on the clipboard, from the first tool that works.
@@ -78,9 +78,9 @@ pub fn paste() -> Result<String, String> {
         }
     }
     Err(if tried {
-        "the clipboard is empty or holds no text".into()
+        t!("the clipboard is empty or holds no text").into()
     } else {
-        "no clipboard tool found (wl-paste, xclip or xsel); paste with Ctrl+Shift+V instead".into()
+        t!("no clipboard tool found (wl-paste, xclip or xsel); paste with Ctrl+Shift+V instead").into()
     })
 }
 

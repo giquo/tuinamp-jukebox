@@ -241,14 +241,14 @@ actions! {
 /// Names for the start of a sequence, shown while it waits for the rest.
 const GROUPS: &[(&str, &str, &str)] = &[
     // keys, status line badge, as listed after the key before
-    ("Space", "LEADER", ""),
-    ("Space p", "PLAYLIST", "playlist…"),
-    ("Space q", "QUEUE", "queue…"),
-    ("Space s", "SORT ALBUMS", "sort albums…"),
-    ("Space t", "TAGS", "tags…"),
-    ("Space y", "YOUTUBE", "YouTube…"),
-    ("g", "GO TO", ""),
-    ("d", "DELETE", ""),
+    ("Space", " LEADER ", ""),
+    ("Space p", " PLAYLIST ", "playlist…"),
+    ("Space q", " QUEUE ", "queue…"),
+    ("Space s", " SORT ALBUMS ", "sort albums…"),
+    ("Space t", " TAGS ", "tags…"),
+    ("Space y", " YOUTUBE ", "YouTube…"),
+    ("g", " GO TO ", ""),
+    ("d", " DELETE ", ""),
 ];
 
 impl Action {
@@ -426,7 +426,7 @@ impl Keymap {
             // A table of a place's keys, or a global action.
             if let Some(sub) = item.as_table_like() {
                 let Some(ctx) = Ctx::ALL.into_iter().find(|c| *c != Ctx::Global && c.name() == name) else {
-                    problems.push(format!("Keys: there's no [keys.{name}]"));
+                    problems.push(t!("Keys: there's no [keys.{name}]", name = name));
                     continue;
                 };
                 for (name, item) in sub.iter() {
@@ -442,13 +442,8 @@ impl Keymap {
         while let Some((a, b)) = map.clash(&changed) {
             let (keep, undo) = if changed.contains(&a) { (b, a) } else { (a, b) };
             let shared = map.shared(undo, keep);
-            problems.push(format!(
-                "Keys: {} for {} is {}'s already, so {} keeps its own",
-                seq_config(&shared),
-                undo.def().id(),
-                keep.def().id(),
-                undo.def().id(),
-            ));
+            let (keys, action, other) = (seq_config(&shared), undo.def().id(), keep.def().id());
+            problems.push(t!("Keys: {keys} for {action} is {other}'s already, so {action} keeps its own", keys = keys, action = action, other = other));
             map.keys.insert(undo, Keymap::default().keys[&undo].clone());
             changed.retain(|c| *c != undo);
         }
@@ -459,14 +454,14 @@ impl Keymap {
     fn change(&mut self, ctx: Ctx, name: &str, item: &Item, changed: &mut Vec<Action>, problems: &mut Vec<String>) {
         let id = if ctx == Ctx::Global { name.to_string() } else { format!("{}.{name}", ctx.name()) };
         let Some(def) = DEFS.iter().find(|d| d.ctx == ctx && d.name == name) else {
-            problems.push(format!("Keys: there's no action called {id}"));
+            problems.push(t!("Keys: there's no action called {id}", id = id));
             return;
         };
         let texts: Vec<&str> = match item.as_value() {
             Some(Value::String(s)) => vec![s.value().as_str()],
             Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
             _ => {
-                problems.push(format!("Keys: {id} wants a key like \"c\" or a list of them"));
+                problems.push(t!("Keys: {id} wants a key like \"c\" or a list of them", id = id));
                 return;
             }
         };
@@ -476,7 +471,7 @@ impl Keymap {
                 Some(seq) if !seqs.contains(&seq) => seqs.push(seq),
                 Some(_) => {}
                 None => {
-                    problems.push(format!("Keys: {id}: {t:?} isn't a key"));
+                    problems.push(t!("Keys: {id}: “{key}” isn't a key", id = id, key = t));
                     return;
                 }
             }
@@ -564,9 +559,9 @@ impl Keymap {
         out
     }
 
-    /// The badge for keys waiting for more ("GO TO"), or "KEYS".
+    /// The badge for keys waiting for more (" GO TO "), or " KEYS ".
     pub fn badge(&self, seq: &[Key]) -> &'static str {
-        group(seq).map_or("KEYS", |(badge, _)| badge)
+        group(seq).map_or(" KEYS ", |(badge, _)| badge)
     }
 
     #[cfg(test)]
@@ -642,6 +637,14 @@ fn join_labels(labels: &[String], short: bool) -> String {
         .map(|(i, l)| if all_ctrl && i > 0 { &l[ctrl.len()..] } else { l.as_str() })
         .collect();
     parts.join(if short { "" } else { " " })
+}
+
+/// The groups' names, for the translation tests.
+#[cfg(test)]
+pub fn group_names() -> Vec<&'static str> {
+    let mut v: Vec<&str> = GROUPS.iter().flat_map(|(_, badge, item)| [*badge, *item]).filter(|s| !s.is_empty()).collect();
+    v.push(" KEYS ");
+    v
 }
 
 /// The named group these keys start, if any.
@@ -763,8 +766,21 @@ mod tests {
         assert!(next.iter().any(|(k, n)| *k == Key::parse(",").unwrap() && matches!(n, Next::Action(Action::Settings))));
         let order: Vec<String> = next.iter().map(|(k, _)| k.label(true)).collect();
         assert_eq!(order, ["p", "q", "s", "t", "y", "v", ","]);
-        assert_eq!(map.badge(&seq("Space y")), "YOUTUBE");
-        assert_eq!(map.badge(&seq("z")), "KEYS");
+        assert_eq!(map.badge(&seq("Space y")), " YOUTUBE ");
+        assert_eq!(map.badge(&seq("z")), " KEYS ");
+    }
+
+    #[test]
+    fn every_key_reference_names_an_action() {
+        // `@id`s in the cheatsheet and status line (see `Keymap::expand`).
+        let src = include_str!("main.rs");
+        for (i, _) in src.match_indices("\"@") {
+            let text: String = src[i + 1..].chars().take_while(|c| *c != '"').collect();
+            for id in text.split(|c: char| c.is_whitespace() || c == '-').filter(|w| !w.is_empty()) {
+                let id = id.trim_start_matches('@');
+                assert!(DEFS.iter().any(|d| d.id() == id), "no action {id} (in {text:?})");
+            }
+        }
     }
 
     #[test]

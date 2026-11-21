@@ -27,12 +27,13 @@ use crate::{
     youtube::{self, BrowserProfile, Cached},
 };
 
-pub const TABS: [&str; 5] = ["Library", "Theme", "Radio", "Playback", "YouTube"];
+pub const TABS: [&str; 6] = [n!("Library"), n!("Theme"), n!("Radio"), n!("Playback"), n!("YouTube"), n!("Language")];
 pub const LIBRARY: usize = 0;
 pub const THEME: usize = 1;
 pub const RADIO: usize = 2;
 pub const PLAYBACK: usize = 3;
 pub const YOUTUBE: usize = 4;
+pub const LANGUAGE: usize = 5;
 /// Playback tab rows.
 pub const FADE_OUT: usize = 0;
 pub const CROSSFADE: usize = 1;
@@ -88,6 +89,8 @@ pub struct SettingsDialog {
     pub picker: Option<ProfilePicker>,
     /// Opened by `␣ y p` for the picker alone: closes once it's done.
     pub quick: bool,
+    /// Language tab: the selected language (index into `Lang::ALL`).
+    pub language: usize,
     /// Theme tab: making or changing one of your themes.
     pub theme_edit: Option<crate::theme_edit::ThemeEditor>,
     /// Theme tab: asking whether to delete this theme of yours.
@@ -182,6 +185,7 @@ impl SettingsDialog {
             quick: false,
             theme_edit: None,
             confirm_delete_theme: None,
+            language: crate::i18n::Lang::ALL.iter().position(|l| *l == crate::i18n::current()).unwrap_or(0),
         }
     }
 
@@ -393,37 +397,39 @@ pub fn draw(
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
     let hint = if d.adding.is_some() && d.tab != LIBRARY {
-        " Tab complete · Enter save · Esc cancel "
+        t!(" Tab complete · Enter save · Esc cancel ")
     } else if d.adding.is_some() {
-        " Tab complete · Enter add · Esc cancel "
+        t!(" Tab complete · Enter add · Esc cancel ")
     } else if d.confirm_remove.is_some() {
-        " y remove · n keep "
+        t!(" y remove · n keep ")
     } else if d.tab == LIBRARY {
-        " a add · d remove · Tab next · Esc close "
+        t!(" a add · d remove · Tab next · Esc close ")
     } else if d.tab == RADIO {
-        " Enter edit · d default · - + minutes · Esc close "
+        t!(" Enter edit · d default · - + minutes · Esc close ")
     } else if d.tab == PLAYBACK {
-        " j k move · - + 0.1 s · d off · Esc close "
+        t!(" j k move · - + 0.1 s · d off · Esc close ")
     } else if d.tab == THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == crate::theme_edit::FILE) {
-        " h l move · v select · y copy · ↑ ↓ fields · Enter save · Esc cancel "
+        t!(" h l move · v select · y copy · ↑ ↓ fields · Enter save · Esc cancel ")
     } else if d.tab == THEME && d.theme_edit.is_some() {
-        " ↑ ↓ Tab fields · Enter save · Esc cancel "
+        t!(" ↑ ↓ Tab fields · Enter save · Esc cancel ")
     } else if d.tab == THEME && d.confirm_delete_theme.is_some() {
-        " y delete · n keep "
+        t!(" y delete · n keep ")
     } else if d.confirm_clear {
-        " y delete all · n keep "
+        t!(" y delete all · n keep ")
     } else if d.tab == YOUTUBE && d.picker.is_some() {
-        " Enter choose · Esc back "
+        t!(" Enter choose · Esc back ")
     } else if d.tab == YOUTUBE && d.yt_row == PROFILE {
-        " Enter choose · d none · Esc close "
+        t!(" Enter choose · d none · Esc close ")
     } else if d.tab == YOUTUBE && d.yt_row == CLEAN {
-        " - + days · D delete all · Esc close "
+        t!(" - + days · D delete all · Esc close ")
     } else if d.tab == YOUTUBE {
-        " s sort · S reverse · h l scroll · d delete · D delete all · Esc close "
+        t!(" s sort · S reverse · h l scroll · d delete · D delete all · Esc close ")
+    } else if d.tab == LANGUAGE {
+        t!(" Enter apply · Tab next · Esc close ")
     } else {
-        " Enter apply · n new · c copy · e edit · d delete · i icons · Esc close "
+        t!(" Enter apply · n new · c copy · e edit · d delete · i icons · Esc close ")
     };
-    let block = panel(t, " Settings ", true)
+    let block = panel(t, t!(" Settings "), true)
         .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
         .style(Style::new().bg(t.bg).fg(t.fg));
     let inner = block.inner(dialog);
@@ -439,7 +445,7 @@ pub fn draw(
     .areas(inner);
     let tab_line = Line::from(
         std::iter::once(Span::raw(" "))
-            .chain(tabs(t, &TABS, d.tab).spans)
+            .chain(tabs(t, &TABS.map(crate::i18n::tr), d.tab).spans)
             .collect::<Vec<_>>(),
     );
     let tab_hits = std::iter::once(None).chain((0..TABS.len()).map(|i| Some(Hit::SettingsTab(i))));
@@ -450,6 +456,7 @@ pub fn draw(
         LIBRARY => draw_library(t, frame, body, d, &view.folders, view.from_cli, hits),
         RADIO => draw_radio(t, frame, body, d, view, hits),
         PLAYBACK => draw_playback(t, frame, body, d, view, hits),
+        LANGUAGE => draw_languages(t, frame, body, d, hits),
         YOUTUBE => draw_youtube(t, frame, body, d, view, hits),
         _ => draw_themes(t, frame, body, d, view, hits),
     }
@@ -465,13 +472,13 @@ fn draw_library(
     hits: &mut Vec<(Rect, Hit)>,
 ) {
     let w = area.width as usize;
-    let mut lines = vec![Line::from(" Music folders".fg(t.accent).bold())];
+    let mut lines = vec![Line::from(t!(" Music folders").fg(t.accent).bold())];
     for (i, f) in folders.iter().enumerate() {
         let selected = i == d.folder && d.adding.is_none();
         let (right, right_color) = if !f.exists {
-            ("not found".to_string(), crate::radio::art::REC_RED)
+            (t!("not found").to_string(), crate::radio::art::REC_RED)
         } else {
-            (format!("{} tracks", thousands(f.tracks)), t.dim)
+            (t!("{n} tracks", n = thousands(f.tracks)), t.dim)
         };
         let path = tilde(&f.path);
         // Room for "  " before, the count after, and a space between.
@@ -490,7 +497,7 @@ fn draw_library(
         }
         lines.push(line);
     }
-    let add = Line::from("  + Add folder").fg(if d.folder == folders.len() { t.accent } else { t.muted });
+    let add = Line::from(t!("  + Add folder")).fg(if d.folder == folders.len() { t.accent } else { t.muted });
     lines.push(if d.folder == folders.len() && d.adding.is_none() { add.bg(t.surface) } else { add });
     // Rows 1.. are the folders and the Add row, for taps.
     for i in 0..=folders.len() {
@@ -502,32 +509,32 @@ fn draw_library(
     lines.push(Line::default());
 
     if let Some(field) = &d.adding {
-        lines.push(field_line(t, "Path", 6, field, true, w.saturating_sub(10)));
-        lines.push(Line::from("  A folder with music in it; subfolders count too".fg(t.dim)));
+        lines.push(field_line(t, t!("Path"), 6, field, true, w.saturating_sub(10)));
+        lines.push(Line::from(t!("  A folder with music in it; subfolders count too").fg(t.dim)));
     } else if let Some(i) = d.confirm_remove
         && let Some(f) = folders.get(i)
     {
         let path = shorten(&tilde(&f.path), w.saturating_sub(12));
-        lines.push(Line::from(format!("  Remove {path}?").fg(t.fg).bold()));
+        lines.push(Line::from(t!("  Remove {path}?", path = path).fg(t.fg).bold()));
         lines.push(Line::from(
-            format!("  Its {} tracks leave the library, with their play counts.", thousands(f.tracks))
+            t!("  Its {n} tracks leave the library, with their play counts.", n = thousands(f.tracks))
                 .fg(t.muted),
         ));
-        lines.push(Line::from("  The files themselves stay where they are.".fg(t.dim)));
+        lines.push(Line::from(t!("  The files themselves stay where they are.").fg(t.dim)));
         lines.push(Line::default());
         lines.push(Line::from(vec![
             Span::from("  y").fg(t.accent).bold(),
-            Span::from(" remove    ").fg(t.dim),
+            Span::from(t!(" remove    ")).fg(t.dim),
             Span::from("n").fg(t.accent).bold(),
-            Span::from(" keep it").fg(t.dim),
+            Span::from(t!(" keep it")).fg(t.dim),
         ]));
     } else {
-        lines.push(Line::from("  Changes rescan the library right away.".fg(t.dim)));
+        lines.push(Line::from(t!("  Changes rescan the library right away.").fg(t.dim)));
         if from_cli {
             lines.push(Line::from(
-                "  This session scans the folders given on the command line;".fg(t.dim),
+                t!("  This session scans the folders given on the command line;").fg(t.dim),
             ));
-            lines.push(Line::from("  a change here switches to these.".fg(t.dim)));
+            lines.push(Line::from(t!("  a change here switches to these.").fg(t.dim)));
         }
     }
     if let Some(e) = &d.error {
@@ -560,14 +567,14 @@ fn draw_radio(
         if selected { line.bg(t.surface) } else { line }
     };
     let mut lines = vec![
-        Line::from(" Recordings".fg(t.accent).bold()),
+        Line::from(t!(" Recordings").fg(t.accent).bold()),
         row(
             RECORD_DIR,
-            "Folder",
+            t!("Folder"),
             tilde(&view.record_dir),
-            if view.record_default { "default" } else { "" },
+            if view.record_default { t!("default") } else { "" },
         ),
-        row(BACK_MINUTES, "From back", format!("{} min", view.back_minutes), "- +"),
+        row(BACK_MINUTES, t!("From back"), t!("{n} min", n = view.back_minutes), "- +"),
     ];
     for i in [RECORD_DIR, BACK_MINUTES] {
         let y = area.y + 1 + i as u16;
@@ -577,16 +584,16 @@ fn draw_radio(
     }
     lines.push(Line::default());
     if let Some(field) = &d.adding {
-        lines.push(field_line(t, "Path", 6, field, true, w.saturating_sub(10)));
-        lines.push(Line::from("  Created on the first recording if it isn't there yet".fg(t.dim)));
-        lines.push(Line::from("  Empty: back to the default folder".fg(t.dim)));
+        lines.push(field_line(t, t!("Path"), 6, field, true, w.saturating_sub(10)));
+        lines.push(Line::from(t!("  Created on the first recording if it isn't there yet").fg(t.dim)));
+        lines.push(Line::from(t!("  Empty: back to the default folder").fg(t.dim)));
     } else if d.radio_row == RECORD_DIR {
-        lines.push(Line::from("  Where r and R in the Radio tab save their files,".fg(t.dim)));
-        lines.push(Line::from("  named after the station, song and time.".fg(t.dim)));
+        lines.push(Line::from(t!("  Where r and R in the Radio tab save their files,").fg(t.dim)));
+        lines.push(Line::from(t!("  named after the station, song and time.").fg(t.dim)));
     } else {
-        lines.push(Line::from("  How far back R starts a recording. The radio keeps".fg(t.dim)));
-        lines.push(Line::from("  that much audio, so a change counts from the next".fg(t.dim)));
-        lines.push(Line::from("  station you tune in.".fg(t.dim)));
+        lines.push(Line::from(t!("  How far back R starts a recording. The radio keeps").fg(t.dim)));
+        lines.push(Line::from(t!("  that much audio, so a change counts from the next").fg(t.dim)));
+        lines.push(Line::from(t!("  station you tune in.").fg(t.dim)));
     }
     if let Some(e) = &d.error {
         lines.push(Line::default());
@@ -605,7 +612,7 @@ fn draw_playback(
 ) {
     let w = area.width as usize;
     let secs = |tenths: u16| {
-        if tenths == 0 { "off".to_string() } else { format!("{} s", crate::settings::tenths(tenths)) }
+        if tenths == 0 { t!("off").to_string() } else { format!("{} s", crate::settings::tenths(tenths)) }
     };
     let row = |i: usize, label: &str, value: String| {
         let selected = d.playback_row == i;
@@ -620,9 +627,9 @@ fn draw_playback(
         if selected { line.bg(t.surface) } else { line }
     };
     let mut lines = vec![
-        Line::from(" Fades".fg(t.accent).bold()),
-        row(FADE_OUT, "Fade out", secs(view.fade_out)),
-        row(CROSSFADE, "Crossfade", secs(view.crossfade)),
+        Line::from(t!(" Fades").fg(t.accent).bold()),
+        row(FADE_OUT, t!("Fade out"), secs(view.fade_out)),
+        row(CROSSFADE, t!("Crossfade"), secs(view.crossfade)),
     ];
     for i in [FADE_OUT, CROSSFADE] {
         let y = area.y + 1 + i as u16;
@@ -633,14 +640,14 @@ fn draw_playback(
     lines.push(Line::default());
     let help: &[&str] = if d.playback_row == FADE_OUT {
         &[
-            "  How long pause and stop take to fade to silence,",
-            "  0 to 5 s. Play always starts right away, at full volume.",
+            t!("  How long pause and stop take to fade to silence,"),
+            t!("  0 to 5 s. Play always starts right away, at full volume."),
         ]
     } else {
         &[
-            "  How long one track fades into the next, 0 to 5 s.",
-            "  Only when a track plays to its end, not on next / prev,",
-            "  and not after the last track (it plays out as it is).",
+            t!("  How long one track fades into the next, 0 to 5 s."),
+            t!("  Only when a track plays to its end, not on next / prev,"),
+            t!("  and not after the last track (it plays out as it is)."),
         ]
     };
     lines.extend(help.iter().map(|&l| Line::from(l.fg(t.dim))));
@@ -650,9 +657,9 @@ fn draw_playback(
 /// "after 30 days unplayed" / "never".
 pub fn clean_days(days: u32) -> String {
     match days {
-        0 => "never".into(),
-        1 => "after 1 day unplayed".into(),
-        d => format!("after {d} days unplayed"),
+        0 => t!("never").into(),
+        1 => t!("after 1 day unplayed").into(),
+        d => t!("after {d} days unplayed", d = d),
     }
 }
 
@@ -660,10 +667,10 @@ pub fn clean_days(days: u32) -> String {
 fn ago(t: std::time::SystemTime) -> String {
     let days = t.elapsed().map_or(0, |e| e.as_secs() / (24 * 60 * 60));
     match days {
-        0 => "today".into(),
-        1..=59 => format!("{days} d ago"),
-        60..=729 => format!("{} mo ago", days / 30),
-        _ => format!("{} y ago", days / 365),
+        0 => t!("today").into(),
+        1..=59 => t!("{days} d ago", days = days),
+        60..=729 => t!("{n} mo ago", n = days / 30),
+        _ => t!("{n} y ago", n = days / 365),
     }
 }
 
@@ -694,36 +701,36 @@ fn draw_youtube(
         if selected { line.bg(t.surface) } else { line }
     };
     let profile = match (&d.adding, view.yt_profile.as_str()) {
-        (Some(field), _) => field_line(t, "Profile", 16, field, true, w.saturating_sub(20)),
-        (None, "") => row(PROFILE, "Profile", Span::from("none").fg(t.dim), "Enter"),
+        (Some(field), _) => field_line(t, t!("Profile"), 16, field, true, w.saturating_sub(20)),
+        (None, "") => row(PROFILE, t!("Profile"), Span::from(t!("none")).fg(t.dim), t!("Enter")),
         (None, _) => {
             let label = shorten(&view.yt_profile_label, w.saturating_sub(28));
-            row(PROFILE, "Profile", Span::from(label).fg(t.fg), "Enter")
+            row(PROFILE, t!("Profile"), Span::from(label).fg(t.fg), t!("Enter"))
         }
     };
     let profile_help: [&str; 2] = if d.adding.is_some() {
-        ["  A browser's name, or a cookies.txt file (Tab completes).", "  Empty: no profile."]
+        [t!("  A browser's name, or a cookies.txt file (Tab completes)."), t!("  Empty: no profile.")]
     } else {
-        ["  For your likes and playlists: the browser profile you're", "  signed in to YouTube with, or a cookies.txt (see ?)."]
+        [t!("  For your likes and playlists: the browser profile you're"), t!("  signed in to YouTube with, or a cookies.txt (see ?).")]
     };
     let mut lines = vec![
-        Line::from(" Your account".fg(t.accent).bold()),
+        Line::from(t!(" Your account").fg(t.accent).bold()),
         profile,
         Line::from(profile_help[0].fg(t.dim)),
         Line::from(profile_help[1].fg(t.dim)),
         Line::default(),
-        Line::from(" Cache".fg(t.accent).bold()),
-        row(CLEAN, "Clean up", Span::from(clean_days(view.yt_clean_days)).fg(t.fg), "- +"),
-        Line::from("  At startup, songs not played that long are deleted;".fg(t.dim)),
-        Line::from("  they download again if they play.".fg(t.dim)),
+        Line::from(t!(" Cache").fg(t.accent).bold()),
+        row(CLEAN, t!("Clean up"), Span::from(clean_days(view.yt_clean_days)).fg(t.fg), "- +"),
+        Line::from(t!("  At startup, songs not played that long are deleted;").fg(t.dim)),
+        Line::from(t!("  they download again if they play.").fg(t.dim)),
         Line::default(),
     ];
     hits.push((Rect { y: area.y + 1, height: 1, ..area }, Hit::SettingsRow(PROFILE)));
     hits.push((Rect { y: area.y + 6, height: 1, ..area }, Hit::SettingsRow(CLEAN)));
     let summary = match songs.len() {
-        0 => "Nothing in it".to_string(),
-        1 => format!("1 song · {}", youtube::size(total)),
-        n => format!("{} songs · {}", thousands(n), youtube::size(total)),
+        0 => t!("Nothing in it").to_string(),
+        1 => t!("1 song · {size}", size = youtube::size(total)),
+        n => t!("{n} songs · {size}", n = thousands(n), size = youtube::size(total)),
     };
     let dir = shorten(&tilde(&youtube::cache_dir()), w.saturating_sub(summary.chars().count() + 6));
     let pad = w.saturating_sub(summary.chars().count() + dir.chars().count() + 5);
@@ -739,10 +746,10 @@ fn draw_youtube(
             (true, true) => "▼",
             (true, false) => "▲",
         };
-        let name = format!("Song {}", arrow(CacheSort::Title));
+        let name = t!("Song {arrow}", arrow = arrow(CacheSort::Title));
         let pad = w.saturating_sub(SONG_RIGHT + 4 + cols(&name));
-        let size = format!("{} Size", arrow(CacheSort::Size));
-        let played = format!("{} Played", arrow(CacheSort::Played));
+        let size = t!("{arrow} Size", arrow = arrow(CacheSort::Size));
+        let played = t!("{arrow} Played", arrow = arrow(CacheSort::Played));
         let line = format!("  {name}{}  {size:>7}  {played:>9}  ", " ".repeat(pad));
         lines.push(Line::from(line.fg(t.muted)));
     }
@@ -750,18 +757,18 @@ fn draw_youtube(
     if d.confirm_clear {
         lines.push(Line::default());
         let what = match songs.len() {
-            1 => "the 1 song".to_string(),
-            n => format!("all {n} songs"),
+            1 => t!("the 1 song").to_string(),
+            n => t!("all {n} songs", n = n),
         };
-        lines.push(Line::from(format!("  Delete {what} ({})?", youtube::size(total)).fg(t.fg).bold()));
-        lines.push(Line::from("  The one playing (or downloading) stays. Playlists".fg(t.muted)));
-        lines.push(Line::from("  keep them; they download again when they play.".fg(t.muted)));
+        lines.push(Line::from(t!("  Delete {what} ({size})?", what = what, size = youtube::size(total)).fg(t.fg).bold()));
+        lines.push(Line::from(t!("  The one playing (or downloading) stays. Playlists").fg(t.muted)));
+        lines.push(Line::from(t!("  keep them; they download again when they play.").fg(t.muted)));
         lines.push(Line::default());
         lines.push(Line::from(vec![
             Span::from("  y").fg(t.accent).bold(),
-            Span::from(" delete all    ").fg(t.dim),
+            Span::from(t!(" delete all    ")).fg(t.dim),
             Span::from("n").fg(t.accent).bold(),
-            Span::from(" keep them").fg(t.dim),
+            Span::from(t!(" keep them")).fg(t.dim),
         ]));
         frame.render_widget(Paragraph::new(lines), area);
         return;
@@ -815,7 +822,7 @@ fn draw_youtube(
         let size = format!("{:>7}", youtube::size(total));
         let rule = w.saturating_sub(size.chars().count() + 9 + 13);
         lines.push(Line::from(vec![
-            Span::from("  Total ").fg(t.accent).bold(),
+            Span::from(t!("  Total ")).fg(t.accent).bold(),
             Span::from("─".repeat(rule)).fg(t.dim),
             Span::raw(" "),
             Span::from(size).fg(t.fg).bold(),
@@ -840,8 +847,8 @@ fn draw_picker(
 ) {
     let w = area.width as usize;
     let mut lines = vec![
-        Line::from(" Choose your YouTube profile".fg(t.accent).bold()),
-        Line::from("  The browser profile you're signed in to YouTube with:".fg(t.dim)),
+        Line::from(t!(" Choose your YouTube profile").fg(t.accent).bold()),
+        Line::from(t!("  The browser profile you're signed in to YouTube with:").fg(t.dim)),
     ];
     let mut rows: Vec<(usize, String, bool)> = Vec::new();
     for (i, f) in p.found.iter().enumerate() {
@@ -849,7 +856,7 @@ fn draw_picker(
     }
     let n = p.found.len();
     if n == 0 {
-        lines.push(Line::from("  (none found on this device)".fg(t.muted)));
+        lines.push(Line::from(t!("  (none found on this device)").fg(t.muted)));
     }
     let mut row_line = |lines: &mut Vec<Line>, i: usize, label: String, here: bool| {
         let y = area.y + lines.len() as u16;
@@ -874,24 +881,24 @@ fn draw_picker(
     lines.push(Line::default());
     lines.push(Line::from("  Or:".fg(t.dim)));
     let file_here = !current.is_empty() && !p.found.iter().any(|f| f.profile == current) && current.contains('/');
-    row_line(&mut lines, n, "A cookies.txt file…".into(), file_here);
-    row_line(&mut lines, n + 1, "Type it…".into(), false);
-    row_line(&mut lines, n + 2, "No profile".into(), current.is_empty());
+    row_line(&mut lines, n, t!("A cookies.txt file…").into(), file_here);
+    row_line(&mut lines, n + 1, t!("Type it…").into(), false);
+    row_line(&mut lines, n + 2, t!("No profile").into(), current.is_empty());
     lines.push(Line::default());
     let help: &[&str] = match p.pick(p.row) {
         Pick::Found(_) => &[
-            "  yt-dlp reads that profile's cookies to sign in. Sign in",
-            "  to youtube.com there first. The browser can stay open.",
+            t!("  yt-dlp reads that profile's cookies to sign in. Sign in"),
+            t!("  to youtube.com there first. The browser can stay open."),
         ],
         Pick::File => &[
-            "  Cookies exported from a browser, for devices without",
-            "  one (Termux). ? in the main screen tells how.",
+            t!("  Cookies exported from a browser, for devices without"),
+            t!("  one (Termux). ? in the main screen tells how."),
         ],
         Pick::Type => &[
-            "  A browser as yt-dlp takes it (firefox, chrome:Profile 1…)",
-            "  or a file's path.",
+            t!("  A browser as yt-dlp takes it (firefox, chrome:Profile 1…)"),
+            t!("  or a file's path."),
         ],
-        Pick::None => &["  My YouTube stays empty."],
+        Pick::None => &[t!("  My YouTube stays empty.")],
     };
     lines.extend(help.iter().map(|&l| Line::from(l.fg(t.dim))));
     frame.render_widget(Paragraph::new(lines), area);
@@ -918,7 +925,7 @@ fn draw_themes(
     draw_glyph_row(t, frame, icons, view.glyphs, hits);
     // "Delete theme X?", or why a key didn't work, under the list.
     let below = match (d.confirm_delete_theme, &d.error) {
-        (Some(i), _) => Some(format!(" Delete the theme {} (and its file)? y / n", theme::get(i).name)),
+        (Some(i), _) => Some(t!(" Delete the theme {name} (and its file)? y / n", name = theme::get(i).name)),
         (None, Some(e)) => Some(format!(" {e}")),
         (None, None) => None,
     };
@@ -952,7 +959,7 @@ fn draw_themes(
     for (n, row) in rows.iter().enumerate().skip(d.theme_top).take(height) {
         let y = area.y + (n - d.theme_top) as u16;
         match row {
-            ThemeRow::Header(name) => lines.push(Line::from(format!(" {name}").fg(t.accent).bold())),
+            ThemeRow::Header(name) => lines.push(Line::from(format!(" {}", crate::i18n::tr(name)).fg(t.accent).bold())),
             ThemeRow::Theme(i) => {
                 let th = theme::get(*i);
                 let mark = if *i == current { "● " } else { "  " };
@@ -974,6 +981,26 @@ fn draw_themes(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
+/// Each language by its own name, the one in use marked.
+fn draw_languages(t: &Theme, frame: &mut Frame, area: Rect, d: &SettingsDialog, hits: &mut Vec<(Rect, Hit)>) {
+    let now = crate::i18n::current();
+    let mut lines = Vec::new();
+    for (i, lang) in crate::i18n::Lang::ALL.into_iter().enumerate() {
+        let on = lang == now;
+        let mut line = Line::from(vec![
+            Span::raw("  "),
+            Span::from(if on { "● " } else { "  " }).fg(t.accent),
+            Span::from(lang.name()).fg(if on { t.fg } else { t.muted }),
+        ]);
+        if i == d.language {
+            line = line.bg(t.surface);
+        }
+        lines.push(line);
+        hits.push((Rect { y: area.y + i as u16, height: 1, ..area }, Hit::SettingsRow(i)));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
 /// "Icons  ● Nerd Font  ○ Unicode  ○ ASCII", each one clickable, with
 /// a sample of the set picked.
 fn draw_glyph_row(
@@ -983,7 +1010,7 @@ fn draw_glyph_row(
     now: crate::glyphs::Mode,
     hits: &mut Vec<(Rect, Hit)>,
 ) {
-    let mut spans = vec![Span::from(" Icons ").fg(t.accent).bold()];
+    let mut spans = vec![Span::from(t!(" Icons ")).fg(t.accent).bold()];
     let mut picks = vec![None];
     for m in crate::glyphs::Mode::ALL {
         let on = m == now;

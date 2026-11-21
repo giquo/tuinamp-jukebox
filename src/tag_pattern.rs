@@ -57,14 +57,14 @@ impl Pattern {
                     }
                     let after = &rest[at + 1..];
                     let Some(end) = after.find('%') else {
-                        return Err("A % is missing its closing %".into());
+                        return Err(t!("A % is missing its closing %").into());
                     };
                     let name = after[..end].to_lowercase();
                     let field = match name.as_str() {
                         "skip" => None,
                         _ => match NAMES.iter().find(|(n, _)| *n == name) {
                             Some(&(_, i)) => Some(i),
-                            None => return Err(format!("No field called %{}%", &after[..end])),
+                            None => return Err(t!("No field called %{field}%", field = &after[..end])),
                         },
                     };
                     toks.push(Tok::Field(field));
@@ -73,7 +73,7 @@ impl Pattern {
             }
         }
         if !toks.iter().any(|t| matches!(t, Tok::Field(Some(_)))) {
-            return Err("Put a field in it, like %title%".into());
+            return Err(t!("Put a field in it, like %title%").into());
         }
         Ok(Self { toks })
     }
@@ -191,10 +191,10 @@ impl Pattern {
     /// The patterns for renaming can't have folders in them or `%skip%`.
     pub fn check_for_rename(&self) -> Result<(), String> {
         if self.slashes() > 0 {
-            return Err("Renaming keeps files in their folder: no / in it".into());
+            return Err(t!("Renaming keeps files in their folder: no / in it").into());
         }
         if self.toks.contains(&Tok::Field(None)) {
-            return Err("%skip% only works for reading names".into());
+            return Err(t!("%skip% only works for reading names").into());
         }
         Ok(())
     }
@@ -210,7 +210,7 @@ impl Pattern {
                 Tok::Field(Some(f)) => {
                     let v = values[*f].trim();
                     if v.is_empty() {
-                        return Err(format!("no {} to name it with", FIELDS[*f].label.to_lowercase()));
+                        return Err(t!("no {field} to name it with", field = crate::i18n::tr(FIELDS[*f].label).to_lowercase()));
                     }
                     if *f == tag_edit::TRACK {
                         // 01, 02… so the files sort in order; three digits
@@ -225,7 +225,7 @@ impl Pattern {
         }
         let name = name.trim().trim_end_matches('.').trim_end().to_string();
         if name.is_empty() || name.starts_with('.') {
-            return Err("the new name would be empty or hidden".into());
+            return Err(t!("the new name would be empty or hidden").into());
         }
         let mut file = name;
         if let Some(ext) = path.extension() {

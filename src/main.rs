@@ -5,6 +5,8 @@
 //! `spectrum.rs`) are real. Still fake: saved playlists (the Manage tab)
 //! and shuffle.
 
+#[macro_use]
+mod i18n;
 mod art;
 mod clipboard;
 mod columns;
@@ -239,7 +241,7 @@ enum YtFilter {
 fn filter_line(t: &Theme, filter: &str, typing: bool) -> Vec<Span<'static>> {
     if typing {
         vec![
-            Span::from(" FILTER ").bg(t.search).fg(t.on_accent).bold(),
+            Span::from(t!(" FILTER ")).bg(t.search).fg(t.on_accent).bold(),
             Span::from(" /").fg(t.search).bold(),
             Span::from(filter.to_string()).fg(t.fg).bold(),
             Span::from("█").fg(t.search),
@@ -247,7 +249,7 @@ fn filter_line(t: &Theme, filter: &str, typing: bool) -> Vec<Span<'static>> {
     } else {
         vec![
             Span::from(format!(" /{} ", filter)).fg(t.search).bold(),
-            Span::from(" Esc clears").fg(t.dim),
+            Span::from(t!(" Esc clears")).fg(t.dim),
         ]
     }
 }
@@ -290,229 +292,229 @@ struct YtStream {
 /// The `?` cheatsheet: sections of (keys, what they do).
 const HELP: &[(&str, &[(&str, &str)])] = &[
     (
-        "Normal",
+        n!("Normal"),
         &[
-            ("@down @up", "move"),
-            ("@page_up @page_down", "move a page"),
-            ("@half_page_down @half_page_up", "move half a page"),
-            ("@top @bottom", "top / bottom"),
-            ("@focus_left @focus_down @focus_up @focus_right", "move between panels"),
-            ("@tab_playlist @tab_manage @tab_queue", "Playlist · Manage · Queue"),
-            ("@tab_library @tab_radio @tab_youtube", "Library · Radio · Youtube"),
-            ("@enter", "play selected track or album (else play/pause)"),
-            ("@play_pause", "play / pause"),
-            ("@stop", "stop"),
-            ("@prev @next", "previous / next track"),
-            ("@seek_back @seek_forward", "Player: seek ∓5 s · Tracks: columns"),
-            ("@slower @faster", "slower / faster: 0.25× to 2×, same pitch"),
-            ("@normal_speed", "back to 1×"),
-            ("@ab_mark", "A-B repeat: set A · set B · off"),
-            ("@ab_type", "A-B repeat: type A and B (m:ss)"),
-            ("@toggle_time", "elapsed / remaining time"),
-            ("@volume_up @volume_down", "volume"),
-            ("@mute", "mute"),
-            ("@shuffle", "shuffle"),
-            ("@repeat", "repeat: all / one / off"),
-            ("@add_to_playlist", "add to playlist"),
-            ("@enqueue", "add to the queue (plays next)"),
-            ("@edit_tags", "track info · edit tags"),
-            ("@visual @visual_all", "select tracks · all (Tracks)"),
-            ("@search", "search the library (playlist: find in it)"),
-            ("@clear_search", "clear search"),
-            ("@artist_mode", "artist / album artist"),
-            ("@rescan", "rescan library"),
-            ("@next_theme", "next theme (light or dark)"),
-            ("@next_visualizer", "next visualizer: bars, mirror, line, scope, meter, LED, dots, lumi"),
-            ("@settings", "settings: folders, theme, fades, radio, YouTube"),
-            ("@help", "this cheatsheet (type to filter it)"),
-            ("@quit", "quit"),
+            ("@down @up", n!("move")),
+            ("@page_up @page_down", n!("move a page")),
+            ("@half_page_down @half_page_up", n!("move half a page")),
+            ("@top @bottom", n!("top / bottom")),
+            ("@focus_left @focus_down @focus_up @focus_right", n!("move between panels")),
+            ("@tab_playlist @tab_manage @tab_queue", n!("Playlist · Manage · Queue")),
+            ("@tab_library @tab_radio @tab_youtube", n!("Library · Radio · Youtube")),
+            ("@enter", n!("play selected track or album (else play/pause)")),
+            ("@play_pause", n!("play / pause")),
+            ("@stop", n!("stop")),
+            ("@prev @next", n!("previous / next track")),
+            ("@player.seek_back @player.seek_forward", n!("Player: seek ∓5 s · Tracks: columns")),
+            ("@slower @faster", n!("slower / faster: 0.25× to 2×, same pitch")),
+            ("@normal_speed", n!("back to 1×")),
+            ("@ab_mark", n!("A-B repeat: set A · set B · off")),
+            ("@ab_type", n!("A-B repeat: type A and B (m:ss)")),
+            ("@toggle_time", n!("elapsed / remaining time")),
+            ("@volume_up @volume_down", n!("volume")),
+            ("@mute", n!("mute")),
+            ("@shuffle", n!("shuffle")),
+            ("@repeat", n!("repeat: all / one / off")),
+            ("@add_to_playlist", n!("add to playlist")),
+            ("@enqueue", n!("add to the queue (plays next)")),
+            ("@edit_tags", n!("track info · edit tags")),
+            ("@visual @visual_all", n!("select tracks · all (Tracks)")),
+            ("@search", n!("search the library (playlist: find in it)")),
+            ("@clear_search", n!("clear search")),
+            ("@artist_mode", n!("artist / album artist")),
+            ("@rescan", n!("rescan library")),
+            ("@next_theme", n!("next theme (light or dark)")),
+            ("@next_visualizer", n!("next visualizer: bars, mirror, line, scope, meter, LED, dots, lumi")),
+            ("@settings", n!("settings: folders, theme, fades, radio, YouTube")),
+            ("@help", n!("this cheatsheet (type to filter it)")),
+            ("@quit", n!("quit")),
         ],
     ),
     (
-        "Go to   g …",
+        n!("Go to   g …"),
         &[
-            ("@go_current", "current track"),
-            ("@go_playlist", "playlist"),
-            ("@go_manage", "manage"),
-            ("@go_queue", "queue"),
-            ("@go_artist", "artists"),
-            ("@go_album", "albums"),
-            ("@go_tracks", "tracks"),
-            ("@top", "top of the list"),
+            ("@go_current", n!("current track")),
+            ("@go_playlist", n!("playlist")),
+            ("@go_manage", n!("manage")),
+            ("@go_queue", n!("queue")),
+            ("@go_artist", n!("artists")),
+            ("@go_album", n!("albums")),
+            ("@go_tracks", n!("tracks")),
+            ("@top", n!("top of the list")),
         ],
     ),
     (
-        "Playlist   tab 1",
+        n!("Playlist   tab 1"),
         &[
-            ("@playlist.cut", "cut the track (it keeps playing)"),
-            ("@playlist.paste_after @playlist.paste_before", "paste after / before the cursor"),
-            ("@playlist.move_down @playlist.move_up", "move the track down / up"),
-            ("@visual @visual_all", "select tracks · all"),
-            ("", "VISUAL: d cut, J K move them, e queue"),
-            ("@playlist.find", "find a track: jumps as you type"),
-            ("@next_match @prev_match", "next / previous match"),
-            ("@playlist.clear_find", "clear the match colors"),
+            ("@playlist.cut", n!("cut the track (it keeps playing)")),
+            ("@playlist.paste_after @playlist.paste_before", n!("paste after / before the cursor")),
+            ("@playlist.move_down @playlist.move_up", n!("move the track down / up")),
+            ("@visual @visual_all", n!("select tracks · all")),
+            ("", n!("VISUAL: d cut, J K move them, e queue")),
+            ("@playlist.find", n!("find a track: jumps as you type")),
+            ("@next_match @prev_match", n!("next / previous match")),
+            ("@playlist.clear_find", n!("clear the match colors")),
         ],
     ),
     (
-        "Playlists   1 2",
+        n!("Playlists   1 2"),
         &[
-            ("@save_playlist", "save over the one it came from"),
-            ("@save_as", "save as a new one"),
-            ("name*", "* = unsaved changes"),
-            ("@manage.load", "Manage: load (replaces the playlist)"),
-            ("@manage.append", "Manage: append to the playlist"),
-            ("@manage.rename", "Manage: rename"),
-            ("@manage.delete", "Manage: delete (asks first)"),
+            ("@save_playlist", n!("save over the one it came from")),
+            ("@save_as", n!("save as a new one")),
+            ("name*", n!("* = unsaved changes")),
+            ("@manage.load", n!("Manage: load (replaces the playlist)")),
+            ("@manage.append", n!("Manage: append to the playlist")),
+            ("@manage.rename", n!("Manage: rename")),
+            ("@manage.delete", n!("Manage: delete (asks first)")),
         ],
     ),
     (
-        "Queue   tab 3",
+        n!("Queue   tab 3"),
         &[
-            ("@enqueue", "queue a track, album, artist or playlist"),
-            ("", "queued tracks play before the playlist"),
-            ("", "goes on, and leave once played"),
-            ("@queue.play", "play this one now"),
-            ("@queue.remove", "take it out (the playing one: skip)"),
-            ("@queue.move_down @queue.move_up", "move it down / up"),
-            ("@clear_queue", "clear the queue"),
+            ("@enqueue", n!("queue a track, album, artist or playlist")),
+            ("", n!("queued tracks play before the playlist")),
+            ("", n!("goes on, and leave once played")),
+            ("@queue.play", n!("play this one now")),
+            ("@queue.remove", n!("take it out (the playing one: skip)")),
+            ("@queue.move_down @queue.move_up", n!("move it down / up")),
+            ("@clear_queue", n!("clear the queue")),
         ],
     ),
     (
-        "Visual   v … (Tracks)",
+        n!("Visual   v … (Tracks)"),
         &[
-            ("j k", "move; with a range open, extend it"),
-            ("Space", "pick / unpick a track · end the range"),
-            ("v", "end the range · start a new one"),
-            ("V", "select all"),
-            ("i Enter", "edit their tags"),
-            ("p", "add them to the playlist"),
-            ("e", "add them to the queue"),
-            ("Esc", "cancel"),
+            ("j k", n!("move; with a range open, extend it")),
+            ("Space", n!("pick / unpick a track · end the range")),
+            ("v", n!("end the range · start a new one")),
+            ("V", n!("select all")),
+            ("i Enter", n!("edit their tags")),
+            ("p", n!("add them to the playlist")),
+            ("e", n!("add them to the queue")),
+            ("Esc", n!("cancel")),
         ],
     ),
     (
-        "Tag editor   i",
+        n!("Tag editor   i"),
         &[
-            ("on a track", "its tags"),
-            ("on an album", "all its tracks (artist too)"),
-            ("Tab ↑ ↓", "next / previous field"),
-            ("Enter", "next field · save on the last"),
-            ("Space", "toggle a checkbox"),
-            ("Ctrl+s", "save (several: asks first)"),
-            ("Ctrl+u", "clear (differs: on all)"),
-            ("Ctrl+r", "undo the field"),
-            ("Esc", "close"),
+            (n!("on a track"), n!("its tags")),
+            (n!("on an album"), n!("all its tracks (artist too)")),
+            ("Tab ↑ ↓", n!("next / previous field")),
+            ("Enter", n!("next field · save on the last")),
+            ("Space", n!("toggle a checkbox")),
+            ("Ctrl+s", n!("save (several: asks first)")),
+            ("Ctrl+u", n!("clear (differs: on all)")),
+            ("Ctrl+r", n!("undo the field")),
+            ("Esc", n!("close")),
         ],
     ),
     (
-        "Youtube   tab 6",
+        n!("Youtube   tab 6"),
         &[
-            ("@youtube.filter", "search YouTube (Enter runs it)"),
-            ("@youtube.play", "play the song now"),
-            ("@youtube.add", "add it to the playlist"),
-            ("@enqueue", "add it to the queue"),
-            ("@copy_link", "copy its link (also in Playlist, Queue)"),
-            ("@play_clipboard", "play the link on the clipboard"),
-            ("", "pasting a link plays it too"),
-            ("", "plays while it downloads (yt-dlp);"),
-            ("", "seeking works once it's downloaded"),
-            ("@focus_left @focus_right", "My YouTube pane · the results"),
-            ("@my_youtube.open", "My YouTube: show the list's songs"),
-            ("", "Enter on one plays the rest after it"),
-            ("", "(search results: just that one)"),
-            ("@my_youtube.filter", "My YouTube: filter your lists"),
-            ("", "on a list's songs: filter them"),
-            ("", "(Enter keeps it, Esc clears it)"),
-            ("@my_youtube.reload", "My YouTube: load the lists again"),
-            ("@my_youtube.next_profile", "My YouTube: next profile used"),
+            ("@youtube.filter", n!("search YouTube (Enter runs it)")),
+            ("@youtube.play", n!("play the song now")),
+            ("@youtube.add", n!("add it to the playlist")),
+            ("@enqueue", n!("add it to the queue")),
+            ("@copy_link", n!("copy its link (also in Playlist, Queue)")),
+            ("@play_clipboard", n!("play the link on the clipboard")),
+            ("", n!("pasting a link plays it too")),
+            ("", n!("plays while it downloads (yt-dlp);")),
+            ("", n!("seeking works once it's downloaded")),
+            ("@focus_left @focus_right", n!("My YouTube pane · the results")),
+            ("@my_youtube.open", n!("My YouTube: show the list's songs")),
+            ("", n!("Enter on one plays the rest after it")),
+            ("", n!("(search results: just that one)")),
+            ("@my_youtube.filter", n!("My YouTube: filter your lists")),
+            ("", n!("on a list's songs: filter them")),
+            ("", n!("(Enter keeps it, Esc clears it)")),
+            ("@my_youtube.reload", n!("My YouTube: load the lists again")),
+            ("@my_youtube.next_profile", n!("My YouTube: next profile used")),
         ],
     ),
     (
-        "YouTube   Space y …",
+        n!("YouTube   Space y …"),
         &[
-            ("@youtube_search", "search YouTube (from any tab)"),
-            ("@youtube_profile", "choose your profile"),
-            ("@youtube_next_profile", "next profile used (P)"),
-            ("@youtube_reload", "load My YouTube again"),
-            ("@play_clipboard", "play the copied link (Ctrl+v)"),
+            ("@youtube_search", n!("search YouTube (from any tab)")),
+            ("@youtube_profile", n!("choose your profile")),
+            ("@youtube_next_profile", n!("next profile used (P)")),
+            ("@youtube_reload", n!("load My YouTube again")),
+            ("@play_clipboard", n!("play the copied link (Ctrl+v)")),
         ],
     ),
     (
-        "My YouTube: set it up",
+        n!("My YouTube: set it up"),
         &[
-            ("1", "sign in to youtube.com in Firefox"),
-            ("", "(or Chrome, Brave, Edge…)"),
-            ("2", "Space y p: the profile picker"),
-            ("", "(also in Settings → YouTube)"),
-            ("3", "pick the browser profile you signed"),
-            ("", "in with, Enter"),
-            ("4", "6: your lists are on the left"),
-            ("", "several accounts? one browser profile"),
-            ("", "each; P in My YouTube switches"),
+            ("1", n!("sign in to youtube.com in Firefox")),
+            ("", n!("(or Chrome, Brave, Edge…)")),
+            ("2", n!("Space y p: the profile picker")),
+            ("", n!("(also in Settings → YouTube)")),
+            ("3", n!("pick the browser profile you signed")),
+            ("", n!("in with, Enter")),
+            ("4", n!("6: your lists are on the left")),
+            ("", n!("several accounts? one browser profile")),
+            ("", n!("each; P in My YouTube switches")),
             ("", ""),
-            ("Termux", "no browser there: use a cookies.txt"),
-            ("1", "on a computer, add the browser add-on"),
-            ("", "“Get cookies.txt LOCALLY”, allowed in"),
-            ("", "private windows"),
-            ("2", "private window: sign in to youtube.com,"),
-            ("", "add-on → Export (youtube.com_cookies.txt)"),
-            ("3", "close the window (don't sign out)"),
-            ("4", "copy it to the phone; in the Profile"),
-            ("", "picker: A cookies.txt file… (Tab"),
-            ("", "completes the path)"),
+            ("Termux", n!("no browser there: use a cookies.txt")),
+            ("1", n!("on a computer, add the browser add-on")),
+            ("", n!("“Get cookies.txt LOCALLY”, allowed in")),
+            ("", n!("private windows")),
+            ("2", n!("private window: sign in to youtube.com,")),
+            ("", n!("add-on → Export (youtube.com_cookies.txt)")),
+            ("3", n!("close the window (don't sign out)")),
+            ("4", n!("copy it to the phone; in the Profile")),
+            ("", n!("picker: A cookies.txt file… (Tab")),
+            ("", n!("completes the path)")),
         ],
     ),
     (
-        "Radio   tab 5",
+        n!("Radio   tab 5"),
         &[
-            ("@radio.play", "play the station · again: stop"),
-            ("@play_pause @stop", "stop / play it again"),
-            ("@prev @next", "previous / next station"),
-            ("@radio.add", "add a station"),
-            ("@radio.edit", "edit its name and URL"),
-            ("@radio.delete", "delete a station"),
-            ("@radio.move_down @radio.move_up", "move it down / up"),
-            ("@radio.record", "record from now · again: stop"),
-            ("@radio.record_back", "record from minutes back"),
+            ("@radio.play", n!("play the station · again: stop")),
+            ("@play_pause @stop", n!("stop / play it again")),
+            ("@prev @next", n!("previous / next station")),
+            ("@radio.add", n!("add a station")),
+            ("@radio.edit", n!("edit its name and URL")),
+            ("@radio.delete", n!("delete a station")),
+            ("@radio.move_down @radio.move_up", n!("move it down / up")),
+            ("@radio.record", n!("record from now · again: stop")),
+            ("@radio.record_back", n!("record from minutes back")),
         ],
     ),
     (
-        "Leader   Space …",
+        n!("Leader   Space …"),
         &[
-            ("@save_playlist", "save playlist (Ctrl+s)"),
-            ("@save_as", "save playlist as…"),
-            ("@clear_playlist", "clear playlist"),
-            ("@close_playlist", "close playlist (back to Untitled)"),
-            ("@clear_queue", "clear the queue"),
-            ("@edit_tags", "edit tags"),
-            ("@bulk_tags", "bulk edit: select tracks"),
-            ("@sort_title", "sort albums by title"),
-            ("@sort_year", "sort albums by year"),
-            ("@next_visualizer", "next visualizer look"),
-            ("␣ y …", "YouTube (see YouTube   Space y)"),
-            ("@settings", "settings"),
+            ("@save_playlist", n!("save playlist (Ctrl+s)")),
+            ("@save_as", n!("save playlist as…")),
+            ("@clear_playlist", n!("clear playlist")),
+            ("@close_playlist", n!("close playlist (back to Untitled)")),
+            ("@clear_queue", n!("clear the queue")),
+            ("@edit_tags", n!("edit tags")),
+            ("@bulk_tags", n!("bulk edit: select tracks")),
+            ("@sort_title", n!("sort albums by title")),
+            ("@sort_year", n!("sort albums by year")),
+            ("@next_visualizer", n!("next visualizer look")),
+            ("␣ y …", n!("YouTube (see YouTube   Space y)")),
+            ("@settings", n!("settings")),
         ],
     ),
     (
-        "Search   / …",
+        n!("Search   / …"),
         &[
-            ("words", "match anywhere"),
-            ("a: aa:", "artist · album artist"),
-            ("al: t:", "album · title"),
-            ("\"…\"", "exact phrase"),
-            ("Enter", "keep the filter"),
-            ("Esc", "clear it"),
+            (n!("words"), n!("match anywhere")),
+            ("a: aa:", n!("artist · album artist")),
+            ("al: t:", n!("album · title")),
+            ("\"…\"", n!("exact phrase")),
+            ("Enter", n!("keep the filter")),
+            ("Esc", n!("clear it")),
         ],
     ),
     (
-        "Mouse / touch",
+        n!("Mouse / touch"),
         &[
-            ("tap", "select, focus, press"),
-            ("tap again", "open / play the selected row"),
-            ("tap a bar", "seek · set volume"),
-            ("tap the viz", "next visualizer look"),
-            ("wheel/swipe", "scroll"),
+            (n!("tap"), n!("select, focus, press")),
+            (n!("tap again"), n!("open / play the selected row")),
+            (n!("tap a bar"), n!("seek · set volume")),
+            (n!("tap the viz"), n!("next visualizer look")),
+            (n!("wheel/swipe"), n!("scroll")),
         ],
     ),
 ];
@@ -542,9 +544,13 @@ fn filter_help(keymap: &keymap::Keymap, filter: &str) -> Vec<(&'static str, Vec<
         .map(|&(name, keys)| {
             // `@name` in the keys column: that action's keys, as changed
             // in config.toml.
+            let name = i18n::tr(name);
             let rows = keys
                 .iter()
-                .map(|&(k, d)| (keymap.expand(k, false), d))
+                .map(|&(k, d)| {
+                    let k = if k.contains('@') { keymap.expand(k, false) } else { i18n::tr(k).to_string() };
+                    (k, if d.is_empty() { d } else { i18n::tr(d) })
+                })
                 .filter(|(k, d)| {
                     let hay = library::normalize(&format!("{name} {k} {d}"));
                     words.iter().all(|w| hay.contains(w.as_str()))
@@ -998,9 +1004,9 @@ impl App {
         let (db, tracks, mut status) = match library::db::open(&db_path) {
             Ok(c) => match library::db::load_all(&c) {
                 Ok(t) => (Some(c), t, String::new()),
-                Err(e) => (Some(c), Vec::new(), format!("Library DB error: {e}")),
+                Err(e) => (Some(c), Vec::new(), t!("Library DB error: {e}", e = e)),
             },
-            Err(e) => (None, Vec::new(), format!("Library DB error: {e}")),
+            Err(e) => (None, Vec::new(), t!("Library DB error: {e}", e = e)),
         };
         let volume = settings.volume;
         let audio = match Audio::new() {
@@ -1009,7 +1015,7 @@ impl App {
                 Some(a)
             }
             Err(e) => {
-                status = format!("No sound output: {e}");
+                status = t!("No sound output: {e}", e = e);
                 None
             }
         };
@@ -1190,6 +1196,7 @@ impl App {
             yt_recent: self.yt_recent.clone(),
             visualizer: self.vis.mode,
             glyphs: self.glyphs,
+            language: i18n::current(),
         }
     }
 
@@ -1201,7 +1208,7 @@ impl App {
         }
         match now.save(&self.settings_files) {
             Ok(()) => self.saved_settings = now,
-            Err(e) => self.status = format!("Couldn't save settings: {e}"),
+            Err(e) => self.status = t!("Couldn't save settings: {e}", e = e),
         }
     }
 
@@ -1243,7 +1250,7 @@ impl App {
         let queue = (now.1 != self.session_saved.1).then_some(self.play_queue.entries.as_slice());
         match session::save(&self.session_dir(), &now.2, playlist, queue) {
             Ok(()) => self.session_saved = now,
-            Err(e) => self.status = format!("Couldn't save the session: {e}"),
+            Err(e) => self.status = t!("Couldn't save the session: {e}", e = e),
         }
     }
 
@@ -1294,10 +1301,11 @@ impl App {
             self.position = s.position;
         }
         if missing > 0 {
-            self.status = format!(
-                "{missing} track{} in the playlist or queue can't be found",
-                if missing == 1 { "" } else { "s" }
-            );
+            self.status = if missing == 1 {
+                t!("A track in the playlist or queue can't be found").to_string()
+            } else {
+                t!("{missing} tracks in the playlist or queue can't be found", missing = missing)
+            };
         }
         // What's on disk now, so the first check doesn't rewrite it.
         self.session_saved = self.session_now();
@@ -1313,7 +1321,7 @@ impl App {
                     self.mpris = mpris::Mpris::start();
                 }
             }
-            Err(e) => self.status = format!("Media keys off: {e}"),
+            Err(e) => self.status = t!("Media keys off: {e}", e = e),
         }
         // Keys, media keys and background work are looked at every tick,
         // but the screen is only drawn when something may have changed:
@@ -1475,7 +1483,7 @@ impl App {
         }
         match np {
             Some(n) => remote::notify(&n.title, &n.artist, self.playing),
-            None => remote::notify("TUInamp Jukebox", "Nothing loaded", false),
+            None => remote::notify("TUInamp Jukebox", t!("Nothing loaded"), false),
         }
         self.notified = Some(now);
     }
@@ -1488,7 +1496,7 @@ impl App {
                 key: format!("{}\n{}", st.url, song.as_deref().unwrap_or("")),
                 title: song.unwrap_or_else(|| st.name.clone()),
                 artist: st.name.clone(),
-                album: "Radio".into(),
+                album: t!("Radio").into(),
                 secs: 0.0,
             });
         }
@@ -1601,7 +1609,7 @@ impl App {
         {
             match self.seek_to(a) {
                 Ok(()) => self.position = a,
-                Err(e) => self.status = format!("A-B repeat: {e}"),
+                Err(e) => self.status = t!("A-B repeat: {e}", e = e),
             }
             return;
         }
@@ -1744,7 +1752,7 @@ impl App {
                     start,
                     attached: false,
                 });
-                self.status = format!("Loading “{title}” from YouTube…");
+                self.status = t!("Loading “{title}” from YouTube…", title = title);
                 return true;
             }
         }
@@ -1753,7 +1761,7 @@ impl App {
             self.shuffled.record(&entry.path);
         }
         let Some(audio) = &self.audio else {
-            self.status = "No sound output".into();
+            self.status = t!("No sound output").into();
             return false;
         };
         match audio.load(&entry.path) {
@@ -1766,7 +1774,7 @@ impl App {
                 true
             }
             Err(e) => {
-                self.status = format!("Can't play “{}”: {e}", entry.title);
+                self.status = t!("Can't play “{title}”: {e}", title = entry.title, e = e);
                 false
             }
         }
@@ -1964,7 +1972,7 @@ impl App {
             && !y.attached
         {
             y.start = !y.start;
-            self.status = if y.start { "Plays once it's loaded" } else { "Paused (still loading)" }.into();
+            self.status = if y.start { t!("Plays once it's loaded") } else { t!("Paused (still loading)") }.into();
             return;
         }
         if self.playing {
@@ -2043,7 +2051,7 @@ impl App {
         let mut q = Playlist::default();
         q.add(tracks.iter().map(|&i| Entry::from_item(&lib.items[i])));
         if q.is_empty() {
-            self.status = "Nothing to play".into();
+            self.status = t!("Nothing to play").into();
             return;
         }
         self.library_order = q.entries.iter().map(|e| e.path.clone()).collect();
@@ -2053,9 +2061,9 @@ impl App {
         }
         q.current = Some(0);
         self.status = if self.browser.sel[1] == 0 {
-            format!("Playing all {} tracks", q.len())
+            t!("Playing all {n} tracks", n = q.len())
         } else {
-            format!("Playing album “{}”", lib.items[tracks[0]].album)
+            t!("Playing album “{album}”", album = lib.items[tracks[0]].album)
         };
         self.play_from = PlayFrom::Library(q);
         self.load_current(true);
@@ -2076,7 +2084,7 @@ impl App {
         let target = (self.position + delta).clamp(0.0, len);
         match self.seek_to(target) {
             Ok(()) => self.position = target,
-            Err(e) => self.status = format!("Can't seek: {e}"),
+            Err(e) => self.status = t!("Can't seek: {e}", e = e),
         }
     }
 
@@ -2090,7 +2098,7 @@ impl App {
     /// Play at `speed`, keeping the pitch. Not the radio: it's live.
     fn set_speed(&mut self, speed: f32) {
         if self.radio_resume.is_some() {
-            self.status = "The radio is live: it plays at 1×".into();
+            self.status = t!("The radio is live: it plays at 1×").into();
             return;
         }
         self.speed = speed;
@@ -2098,33 +2106,33 @@ impl App {
             a.set_speed(speed);
         }
         self.status = match speed {
-            1.0 => "Speed 1× (normal)".into(),
-            _ => format!("Speed {speed}× · same pitch · [ ] change it, Backspace back to 1×"),
+            1.0 => t!("Speed 1× (normal)").into(),
+            _ => t!("Speed {speed}× · same pitch · [ ] change it, Backspace back to 1×", speed = speed),
         };
     }
 
     /// `b`: set A where it's playing, then B, then turn A-B repeat off.
     fn mark_ab(&mut self) {
         if self.radio_resume.is_some() || self.loaded.is_none() {
-            self.status = "A-B repeat needs a track playing".into();
+            self.status = t!("A-B repeat needs a track playing").into();
             return;
         }
         let here = self.position;
         self.ab = match self.ab {
             None => {
-                self.status = format!("A at {} · b again sets B", mmss(here));
+                self.status = t!("A at {time} · b again sets B", time = mmss(here));
                 Some((here, None))
             }
             Some((a, None)) if here > a + 0.5 => {
-                self.status = format!("Looping {}–{} · b turns it off", mmss(a), mmss(here));
+                self.status = t!("Looping {a}–{b} · b turns it off", a = mmss(a), b = mmss(here));
                 Some((a, Some(here)))
             }
             Some((a, None)) => {
-                self.status = format!("B has to come after A ({}): seek past it first", mmss(a));
+                self.status = t!("B has to come after A ({a}): seek past it first", a = mmss(a));
                 Some((a, None))
             }
             Some((_, Some(_))) => {
-                self.status = "A-B repeat off".into();
+                self.status = t!("A-B repeat off").into();
                 None
             }
         };
@@ -2133,7 +2141,7 @@ impl App {
     /// `B`: type A and B, starting from the ones set (or A here).
     fn open_ab_dialog(&mut self) {
         if self.radio_resume.is_some() || self.loaded.is_none() {
-            self.status = "A-B repeat needs a track playing".into();
+            self.status = t!("A-B repeat needs a track playing").into();
             return;
         }
         let (a, b) = match self.ab {
@@ -2176,31 +2184,31 @@ impl App {
         if ta.is_empty() && tb.is_empty() {
             self.ab_dialog = None;
             self.ab = None;
-            self.status = "A-B repeat off".into();
+            self.status = t!("A-B repeat off").into();
             return;
         }
         let len = self.queue().current_entry().map_or(0.0, Entry::secs);
         let Some(d) = &mut self.ab_dialog else { return };
         let (a, b) = match (parse_time(&ta), parse_time(&tb)) {
             (Some(a), Some(b)) => (a, b),
-            (None, _) => return d.error = Some("A: a time like 1:23 (or 83 seconds)".into()),
-            (_, None) => return d.error = Some("B: a time like 1:23 (or 83 seconds)".into()),
+            (None, _) => return d.error = Some(t!("A: a time like 1:23 (or 83 seconds)").into()),
+            (_, None) => return d.error = Some(t!("B: a time like 1:23 (or 83 seconds)").into()),
         };
         if b <= a {
-            return d.error = Some("B has to come after A".into());
+            return d.error = Some(t!("B has to come after A").into());
         }
         if len > 0.0 && a >= len {
-            return d.error = Some(format!("A is past the end ({})", mmss(len)));
+            return d.error = Some(t!("A is past the end ({length})", length = mmss(len)));
         }
         let b = if len > 0.0 { b.min(len) } else { b };
         self.ab_dialog = None;
         self.ab = Some((a, Some(b)));
-        self.status = format!("Looping {}–{} · b turns it off", mmss(a), mmss(b));
+        self.status = t!("Looping {a}–{b} · b turns it off", a = mmss(a), b = mmss(b));
         // Outside the loop: start it now.
         if self.position < a || self.position >= b {
             match self.seek_to(a) {
                 Ok(()) => self.position = a,
-                Err(e) => self.status = format!("A-B repeat: {e}"),
+                Err(e) => self.status = t!("A-B repeat: {e}", e = e),
             }
         }
     }
@@ -2240,7 +2248,7 @@ impl App {
         if let Some(db) = &self.db
             && let Err(e) = library::db::record_play(db, &path, now)
         {
-            self.status = format!("Couldn't save play count: {e}");
+            self.status = t!("Couldn't save play count: {e}", e = e);
         }
         // Update the in-memory copy too, so the Plays column changes now
         // and not only after the next rescan.
@@ -2280,12 +2288,12 @@ impl App {
         }
         let skipped = picked.len() - n;
         self.status = match (picked, n) {
-            ([], _) => "Nothing to add".into(),
-            ([i], 1) => format!("Added “{}”", lib.items[*i].title),
-            ([i], _) => format!("“{}” is already in the playlist", lib.items[*i].title),
-            (_, 0) => format!("All {skipped} tracks are already in the playlist"),
-            (_, n) if skipped > 0 => format!("Added {n} tracks ({skipped} already there)"),
-            (_, n) => format!("Added {n} tracks"),
+            ([], _) => t!("Nothing to add").into(),
+            ([i], 1) => t!("Added “{title}”", title = lib.items[*i].title),
+            ([i], _) => t!("“{title}” is already in the playlist", title = lib.items[*i].title),
+            (_, 0) => t!("All {skipped} tracks are already in the playlist", skipped = skipped),
+            (_, n) if skipped > 0 => t!("Added {n} tracks ({skipped} already there)", n = n, skipped = skipped),
+            (_, n) => t!("Added {n} tracks", n = n),
         };
         // Step to the next track, so pressing p repeatedly adds a run of
         // songs. Also when it was already there, so you never get stuck.
@@ -2323,8 +2331,8 @@ impl App {
         let len = self.playlist.len();
         self.playlist_state.select((len > 0).then(|| first.min(len - 1)));
         self.status = match self.cut.as_slice() {
-            [e] => format!("Cut “{}” · p pastes it", e.title),
-            c => format!("Cut {} tracks · p pastes them", c.len()),
+            [e] => t!("Cut “{title}” · p pastes it", title = e.title),
+            c => t!("Cut {n} tracks · p pastes them", n = c.len()),
         };
     }
 
@@ -2332,7 +2340,7 @@ impl App {
     /// cut tracks back in.
     fn paste_playlist(&mut self, after: bool) {
         if self.cut.is_empty() {
-            self.status = "Nothing to paste: dd cuts a track".into();
+            self.status = t!("Nothing to paste: dd cuts a track").into();
             return;
         }
         let at = match self.playlist_state.selected() {
@@ -2355,10 +2363,10 @@ impl App {
         let n = landed.len();
         self.playlist_state.select((n > 0).then_some(landed.start).or(self.playlist_state.selected()));
         self.status = match (n, total - n) {
-            (0, _) => "They're all in the playlist again already".into(),
-            (1, 0) => format!("Pasted “{}”", self.playlist.entries[landed.start].title),
-            (n, 0) => format!("Pasted {n} tracks"),
-            (n, skipped) => format!("Pasted {n} tracks ({skipped} were already back in)"),
+            (0, _) => t!("They're all in the playlist again already").into(),
+            (1, 0) => t!("Pasted “{title}”", title = self.playlist.entries[landed.start].title),
+            (n, 0) => t!("Pasted {n} tracks", n = n),
+            (n, skipped) => t!("Pasted {n} tracks ({skipped} were already back in)", n = n, skipped = skipped),
         };
     }
 
@@ -2398,10 +2406,10 @@ impl App {
         self.end_radio();
         self.stop();
         if self.audio.is_none() {
-            self.status = "No sound output".into();
+            self.status = t!("No sound output").into();
             return;
         }
-        self.status = format!("Tuning in to {}…", st.name);
+        self.status = t!("Tuning in to {name}…", name = st.name);
         self.live = Some(Live {
             stream: radio::stream::Stream::start(st.url.clone(), self.record_back_minutes),
             station: st.clone(),
@@ -2422,7 +2430,7 @@ impl App {
             a.stop(self.fade_secs());
         }
         self.playing = false;
-        let saved = live.stream.stop_recording().map(|p| format!("Saved “{}”", file_name(&p)));
+        let saved = live.stream.stop_recording().map(|p| t!("Saved “{name}”", name = file_name(&p)));
         if let Some(s) = &saved {
             self.status = s.clone();
         }
@@ -2453,10 +2461,10 @@ impl App {
                     match result {
                         Ok(songs) => {
                             self.status = match (songs.len(), self.open_list_title()) {
-                                (0, Some(list)) => format!("Nothing playable in “{list}”"),
-                                (n, Some(list)) => format!("{n} songs in “{list}”"),
-                                (0, None) => format!("Nothing found for “{query}”"),
-                                (n, None) => format!("{n} results for “{query}”"),
+                                (0, Some(list)) => t!("Nothing playable in “{list}”", list = list),
+                                (n, Some(list)) => t!("{n} songs in “{list}”", n = n, list = list),
+                                (0, None) => t!("Nothing found for “{query}”", query = query),
+                                (n, None) => t!("{n} results for “{query}”", n = n, query = query),
                             };
                             self.yt_state.select(None);
                             *self.yt_state.offset_mut() = 0;
@@ -2467,13 +2475,13 @@ impl App {
                             }
                         }
                         Err(e) if self.yt_play_found.take().is_some() => {
-                            self.status = format!("Can't play that link: {e}")
+                            self.status = t!("Can't play that link: {e}", e = e)
                         }
                         Err(e) if self.yt_open.is_some() => {
                             self.clear_yt_results();
-                            self.status = format!("Couldn't load the list: {e}")
+                            self.status = t!("Couldn't load the list: {e}", e = e)
                         }
-                        Err(e) => self.status = format!("YouTube search failed: {e}"),
+                        Err(e) => self.status = t!("YouTube search failed: {e}", e = e),
                     }
                 }
                 youtube::Event::Lists { profile, result } => {
@@ -2509,7 +2517,7 @@ impl App {
                             self.wave_failed = None;
                         }
                     }
-                    Err(e) => self.status = format!("Couldn't fetch a YouTube song: {e}"),
+                    Err(e) => self.status = t!("Couldn't fetch a YouTube song: {e}", e = e),
                 },
                 youtube::Event::Named { id, title, channel } => {
                     if let Some(d) = &mut self.settings_dialog
@@ -2534,7 +2542,7 @@ impl App {
         if let Some(e) = y.stream.error() {
             // Once: the stream goes. If it was playing, the song ends there
             // and the next track plays.
-            self.status = format!("YouTube: {e}");
+            self.status = t!("YouTube: {e}", e = e);
             self.yt_stream = None;
             return;
         }
@@ -2558,7 +2566,7 @@ impl App {
         let Some(audio) = &self.audio else { return Ok(()) };
         if let Some(y) = &self.yt_stream {
             if !y.path.exists() {
-                return Err("still downloading, try again in a moment".into());
+                return Err(t!("still downloading, try again in a moment").into());
             }
             audio.load(&y.path)?;
             if self.playing {
@@ -2635,11 +2643,12 @@ impl App {
         let (n, bytes) = youtube::clean(self.yt_clean_days, &self.yt_in_use());
         if n > 0 {
             let days = self.yt_clean_days;
-            let s = if n == 1 { "" } else { "s" };
-            self.status = format!(
-                "Cleaned up {n} YouTube song{s} not played in {days} days ({})",
-                youtube::size(bytes)
-            );
+            let size = youtube::size(bytes);
+            self.status = if n == 1 {
+                t!("Cleaned up a YouTube song not played in {days} days ({size})", days = days, size = size)
+            } else {
+                t!("Cleaned up {n} YouTube songs not played in {days} days ({size})", n = n, days = days, size = size)
+            };
         }
     }
 
@@ -2649,8 +2658,8 @@ impl App {
         let at = steps.iter().position(|&d| d >= self.yt_clean_days).unwrap_or(steps.len() - 1) as isize;
         self.yt_clean_days = steps[(at + delta).clamp(0, steps.len() as isize - 1) as usize];
         self.status = match self.yt_clean_days {
-            0 => "YouTube songs stay in the cache until you delete them".into(),
-            _ => format!("YouTube songs {} are deleted at startup", settings_dialog::clean_days(self.yt_clean_days)),
+            0 => t!("YouTube songs stay in the cache until you delete them").into(),
+            _ => t!("YouTube songs {when} are deleted at startup", when = settings_dialog::clean_days(self.yt_clean_days)),
         };
     }
 
@@ -2660,19 +2669,19 @@ impl App {
         let Some(d) = &mut self.settings_dialog else { return };
         let Some(song) = d.yt_selected().cloned() else { return };
         if in_use.contains(&song.id) {
-            d.error = Some("That one is playing; it stays".into());
+            d.error = Some(t!("That one is playing; it stays").into());
             return;
         }
         match youtube::remove(&song.id) {
             Ok(()) => {
                 let name = if song.title.is_empty() { song.id.clone() } else { song.title.clone() };
-                self.status = format!("Deleted “{name}” from the cache ({})", youtube::size(song.bytes));
+                self.status = t!("Deleted “{name}” from the cache ({size})", name = name, size = youtube::size(song.bytes));
                 if let Some(list) = &mut d.yt_cache {
                     list.retain(|s| s.id != song.id);
                 }
                 d.move_yt(0);
             }
-            Err(e) => d.error = Some(format!("Can't delete it: {e}")),
+            Err(e) => d.error = Some(t!("Can't delete it: {e}", e = e)),
         }
     }
 
@@ -2690,8 +2699,12 @@ impl App {
         }
         d.yt_row = settings_dialog::CLEAN;
         d.yt_top = 0;
-        let s = if n == 1 { "" } else { "s" };
-        self.status = format!("Deleted {n} YouTube song{s} from the cache ({})", youtube::size(bytes));
+        let size = youtube::size(bytes);
+        self.status = if n == 1 {
+            t!("Deleted a YouTube song from the cache ({size})", size = size)
+        } else {
+            t!("Deleted {n} YouTube songs from the cache ({size})", n = n, size = size)
+        };
     }
 
     /// Ask for your playlists (again), with the profile.
@@ -2738,7 +2751,7 @@ impl App {
         self.yt_query = format!("list:{}", list.id);
         self.yt_searching = true;
         self.clear_yt_results();
-        self.status = format!("Loading “{}”…", list.title);
+        self.status = t!("Loading “{title}”…", title = list.title);
         self.yt.open_list(&self.yt_profile, &self.yt_query, &list.id);
     }
 
@@ -2789,12 +2802,12 @@ impl App {
     fn profile_changed(&mut self, old: String) {
         self.yt_profile_label = youtube::profile_label(&self.yt_profile, &youtube::browser_profiles());
         self.status = if self.yt_profile.is_empty() {
-            "No YouTube profile: My YouTube stays empty".into()
+            t!("No YouTube profile: My YouTube stays empty").into()
         } else if self.yt_recent.is_empty() {
-            format!("YouTube profile: {} · your lists are in My YouTube (tab 6)", self.yt_profile_label)
+            t!("YouTube profile: {profile} · your lists are in My YouTube (tab 6)", profile = self.yt_profile_label)
         } else {
             let n = self.yt_recent.len() + 1;
-            format!("YouTube profile: {} · P in My YouTube switches ({n} profiles)", self.yt_profile_label)
+            t!("YouTube profile: {profile} · P in My YouTube switches ({n} profiles)", profile = self.yt_profile_label, n = n)
         };
         if old == self.yt_profile {
             return;
@@ -2923,11 +2936,11 @@ impl App {
     /// `␣ y u`: load My YouTube's lists again, from any tab.
     fn reload_yt_lists(&mut self) {
         if self.yt_profile.is_empty() {
-            self.status = "No YouTube profile: ␣ y p chooses one".into();
+            self.status = t!("No YouTube profile: ␣ y p chooses one").into();
             return;
         }
         self.load_yt_lists();
-        self.status = "Loading your YouTube lists again…".into();
+        self.status = t!("Loading your YouTube lists again…").into();
     }
 
     /// Enter in the profile picker.
@@ -2976,7 +2989,7 @@ impl App {
                 self.yt_filter.clear();
                 self.yt_query = q;
                 self.yt_searching = true;
-                self.status = format!("Searching YouTube for “{}”…", self.yt_query);
+                self.status = t!("Searching YouTube for “{query}”…", query = self.yt_query);
                 self.yt.search(&self.yt_query);
             }
             KeyCode::Esc => self.yt_typing = false,
@@ -3002,7 +3015,7 @@ impl App {
         self.yt_query = youtube::link(id);
         self.yt_searching = true;
         self.yt_play_found = Some(self.yt_query.clone());
-        self.status = "Looking up the YouTube link…".into();
+        self.status = t!("Looking up the YouTube link…").into();
         self.yt.fetch(id);
         self.yt.lookup(&self.yt_query, id);
     }
@@ -3012,9 +3025,9 @@ impl App {
         match clipboard::paste() {
             Ok(text) => match youtube::id_from_link(&text) {
                 Some(id) => self.play_link(&id),
-                None => self.status = "There's no YouTube link on the clipboard".into(),
+                None => self.status = t!("There's no YouTube link on the clipboard").into(),
             },
-            Err(e) => self.status = format!("Clipboard: {e}"),
+            Err(e) => self.status = t!("Clipboard: {e}", e = e),
         }
     }
 
@@ -3025,15 +3038,15 @@ impl App {
             let Some(list) = self.selected_yt_list() else { return };
             let title = list.title.clone();
             self.status = match clipboard::copy(&youtube::list_link(&list.id)) {
-                Ok(_) => format!("Copied the link to “{title}”"),
-                Err(e) => format!("Clipboard: {e}"),
+                Ok(_) => t!("Copied the link to “{title}”", title = title),
+                Err(e) => t!("Clipboard: {e}", e = e),
             };
             return;
         }
         let (path, title) = match self.focus {
             Focus::Library(_) if self.main_tab == 2 => match self.selected_song_entry() {
                 Some(e) => (e.path, e.title),
-                None => return self.status = "Nothing to copy".into(),
+                None => return self.status = t!("Nothing to copy").into(),
             },
             Focus::Playlist if self.playlist_tab != 1 => {
                 let (list, sel) = if self.playlist_tab == 0 {
@@ -3043,21 +3056,21 @@ impl App {
                 };
                 match sel.and_then(|i| list.entries.get(i)) {
                     Some(e) => (e.path.clone(), e.title.clone()),
-                    None => return self.status = "Nothing to copy".into(),
+                    None => return self.status = t!("Nothing to copy").into(),
                 }
             }
             _ => match self.queue().current_entry() {
                 Some(e) if self.radio_resume.is_none() => (e.path.clone(), e.title.clone()),
-                _ => return self.status = "Nothing to copy".into(),
+                _ => return self.status = t!("Nothing to copy").into(),
             },
         };
         let Some(id) = youtube::id_of(&path) else {
-            return self.status = "That's not a YouTube song: it has no link".into();
+            return self.status = t!("That's not a YouTube song: it has no link").into();
         };
         self.status = match clipboard::copy(&youtube::link(id)) {
-            Ok(_) if title.is_empty() => "Copied its YouTube link".into(),
-            Ok(_) => format!("Copied the link to “{title}”"),
-            Err(e) => format!("Clipboard: {e}"),
+            Ok(_) if title.is_empty() => t!("Copied its YouTube link").into(),
+            Ok(_) => t!("Copied the link to “{title}”", title = title),
+            Err(e) => t!("Clipboard: {e}", e = e),
         };
     }
 
@@ -3088,15 +3101,15 @@ impl App {
     /// then step down, like `p` in the Tracks pane.
     fn add_song(&mut self) {
         let Some(entry) = self.selected_song_entry() else {
-            self.status = "Nothing to add".into();
+            self.status = t!("Nothing to add").into();
             return;
         };
         let title = entry.title.clone();
         self.prefetch(std::slice::from_ref(&entry));
         self.status = if self.playlist.add([entry]) == 1 {
-            format!("Added “{title}”")
+            t!("Added “{title}”", title = title)
         } else {
-            format!("“{title}” is already in the playlist")
+            t!("“{title}” is already in the playlist", title = title)
         };
         if self.playlist_state.selected().is_none() {
             self.playlist_state.select(self.playlist.current);
@@ -3127,16 +3140,16 @@ impl App {
                     audio.play();
                     live.attached = true;
                     live.on_air = Some(Instant::now());
-                    self.status = format!("On air: {name}");
+                    self.status = t!("On air: {name}", name = name);
                     None
                 }
                 _ if live.since.elapsed() > TUNE_IN_TIMEOUT => {
-                    Some(format!("no sound after {} s", TUNE_IN_TIMEOUT.as_secs()))
+                    Some(t!("no sound after {secs} s", secs = TUNE_IN_TIMEOUT.as_secs()))
                 }
                 _ => None,
             }
         } else if self.audio.as_ref().is_some_and(Audio::finished) {
-            Some("the station stopped sending".into())
+            Some(t!("the station stopped sending").into())
         } else {
             None
         };
@@ -3153,20 +3166,20 @@ impl App {
     /// `from_back`, from minutes ago), or stop recording.
     fn toggle_recording(&mut self, from_back: bool) {
         let Some(live) = &self.live else {
-            self.status = "Play a station first (Enter), then r records it".into();
+            self.status = t!("Play a station first (Enter), then r records it").into();
             return;
         };
         if let Some(p) = live.stream.stop_recording() {
-            self.status = format!("Saved “{}”", file_name(&p));
+            self.status = t!("Saved “{name}”", name = file_name(&p));
             return;
         }
         if !live.attached {
-            self.status = "Wait until the station is playing".into();
+            self.status = t!("Wait until the station is playing").into();
             return;
         }
         let dir = self.record_dir.clone().unwrap_or_else(radio::record::default_dir);
         self.status = match live.stream.start_recording(&dir, &live.station.name, from_back) {
-            Ok(p) => format!("Recording to “{}”", file_name(&p)),
+            Ok(p) => t!("Recording to “{file}”", file = file_name(&p)),
             Err(e) => e,
         };
     }
@@ -3187,7 +3200,7 @@ impl App {
     /// it's the one on air.
     fn enter_in_radio(&mut self) {
         let Some(i) = self.selected_station() else {
-            self.status = "No stations yet: press a to add one".into();
+            self.status = t!("No stations yet: press a to add one").into();
             return;
         };
         let st = self.stations.list[i].clone();
@@ -3221,7 +3234,7 @@ impl App {
 
     fn save_stations(&mut self) {
         if let Err(e) = self.stations.save() {
-            self.status = format!("Couldn't save the stations: {e}");
+            self.status = t!("Couldn't save the stations: {e}", e = e);
         }
     }
 
@@ -3314,7 +3327,7 @@ impl App {
         let Some(ed) = &mut self.station_edit else { return };
         let url = ed.url.text.trim().to_string();
         if !radio::valid_url(&url) {
-            ed.error = Some("The URL should start with http:// or https://".into());
+            ed.error = Some(t!("The URL should start with http:// or https://").into());
             ed.on_url = true;
             return;
         }
@@ -3325,7 +3338,7 @@ impl App {
             .enumerate()
             .find(|(i, s)| s.url == url && Some(*i) != ed.index)
         {
-            ed.error = Some(format!("Already in the list, as “{}”", other.1.name));
+            ed.error = Some(t!("Already in the list, as “{name}”", name = other.1.name));
             return;
         }
         let name = match ed.name.text.trim() {
@@ -3336,12 +3349,12 @@ impl App {
         let i = match ed.index {
             Some(i) if i < self.stations.list.len() => {
                 self.stations.list[i] = st.clone();
-                self.status = format!("Saved “{}”", st.name);
+                self.status = t!("Saved “{name}”", name = st.name);
                 i
             }
             _ => {
                 self.stations.list.push(st.clone());
-                self.status = format!("Added “{}”", st.name);
+                self.status = t!("Added “{title}”", title = st.name);
                 self.stations.list.len() - 1
             }
         };
@@ -3360,7 +3373,7 @@ impl App {
                 }
                 // Playing it doesn't stop: the radio has its own copy.
                 let st = self.stations.list.remove(i);
-                self.status = format!("Deleted “{}”", st.name);
+                self.status = t!("Deleted “{name}”", name = st.name);
                 let len = self.stations.list.len();
                 self.station_state.select((len > 0).then(|| i.min(len - 1)));
                 self.save_stations();
@@ -3402,13 +3415,13 @@ impl App {
                     return;
                 }
                 Ok(ScanEvent::Failed(e)) => {
-                    self.status = format!("Scan failed: {e}");
+                    self.status = t!("Scan failed: {e}", e = e);
                     self.finish_scan();
                     return;
                 }
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
-                    self.status = "Scan stopped unexpectedly".into();
+                    self.status = t!("Scan stopped unexpectedly").into();
                     self.finish_scan();
                     return;
                 }
@@ -3441,8 +3454,8 @@ impl App {
     /// between them, pick one in Settings (`␣ ,`).
     fn cycle_theme(&mut self) {
         self.theme = theme::next_alike(self.theme);
-        let kind = if self.t().light { "light" } else { "dark" };
-        self.status = format!("Theme: {} · {kind} themes · ␣ , for all", self.t().name);
+        let kind = if self.t().light { t!("light") } else { t!("dark") };
+        self.status = t!("Theme: {name} · {kind} themes · ␣ , for all", name = self.t().name, kind = kind);
     }
 
     // ───────────────────────────── input ─────────────────────────────
@@ -3637,8 +3650,8 @@ impl App {
                         let text = ed.yanked();
                         ed.path_anchor = None;
                         self.status = match clipboard::copy(&text) {
-                            Ok(_) => format!("Copied {text}"),
-                            Err(e) => format!("Couldn't copy: {e}"),
+                            Ok(_) => t!("Copied {text}", text = text),
+                            Err(e) => t!("Couldn't copy: {e}", e = e),
                         };
                     }
                     _ => {}
@@ -3681,7 +3694,7 @@ impl App {
                 KeyCode::Tab => {
                     let files = d.tab == YOUTUBE;
                     if settings_dialog::complete(field, files) == 0 {
-                        d.error = Some(if files { "No file starts like that" } else { "No folder starts like that" }.into());
+                        d.error = Some(if files { t!("No file starts like that") } else { t!("No folder starts like that") }.into());
                     }
                 }
                 KeyCode::Char('u') if ctrl => *field = Field::default(),
@@ -3744,7 +3757,18 @@ impl App {
             KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => {
                 d.tab = (d.tab + TABS.len() - 1) % TABS.len()
             }
-            KeyCode::Char(c @ '1'..='5') => d.tab = c as usize - '1' as usize,
+            KeyCode::Char(c @ '1'..='6') => d.tab = c as usize - '1' as usize,
+            _ if d.tab == settings_dialog::LANGUAGE => match key.code {
+                KeyCode::Char('j') | KeyCode::Down => d.language = (d.language + 1).min(i18n::Lang::ALL.len() - 1),
+                KeyCode::Char('k') | KeyCode::Up => d.language = d.language.saturating_sub(1),
+                KeyCode::Char('g') | KeyCode::Home => d.language = 0,
+                KeyCode::Char('G') | KeyCode::End => d.language = i18n::Lang::ALL.len() - 1,
+                KeyCode::Enter | KeyCode::Char(' ') => {
+                    let lang = i18n::Lang::ALL[d.language];
+                    self.set_language(lang);
+                }
+                _ => {}
+            },
             _ if d.tab == YOUTUBE => match key.code {
                 KeyCode::Char('j') | KeyCode::Down => d.move_yt(1),
                 KeyCode::Char('k') | KeyCode::Up => d.move_yt(-1),
@@ -3787,7 +3811,7 @@ impl App {
                 KeyCode::Char('d') | KeyCode::Delete if d.radio_row == RECORD_DIR => {
                     self.record_dir = None;
                     let dir = settings_dialog::tilde(&radio::record::default_dir());
-                    self.status = format!("Recordings go to {dir} (the default)");
+                    self.status = t!("Recordings go to {dir} (the default)", dir = dir);
                 }
                 KeyCode::Char('+' | '=') | KeyCode::Enter if d.radio_row == BACK_MINUTES => {
                     self.change_back_minutes(1)
@@ -3808,16 +3832,16 @@ impl App {
                 }
                 KeyCode::Char('i') => self.set_glyphs(self.glyphs.next()),
                 KeyCode::Char('n') => {
-                    d.theme_edit = Some(ThemeEditor::new(themes_dir, "My theme", None))
+                    d.theme_edit = Some(ThemeEditor::new(themes_dir, t!("My theme"), None))
                 }
                 KeyCode::Char('c') => {
                     let from = theme::get(d.theme);
-                    d.theme_edit = Some(ThemeEditor::new(themes_dir, &format!("{} copy", from.name), Some(from)));
+                    d.theme_edit = Some(ThemeEditor::new(themes_dir, &t!("{name} copy", name = from.name), Some(from)));
                 }
                 KeyCode::Char('e') | KeyCode::Char('d') | KeyCode::Delete => {
                     let th = theme::get(d.theme);
                     if th.file.is_none() {
-                        d.error = Some(format!("{} is built in, so it can't be changed: c makes a copy you can", th.name));
+                        d.error = Some(t!("{name} is built in, so it can't be changed: c makes a copy you can", name = th.name));
                     } else if key.code == KeyCode::Char('e') {
                         d.theme_edit = Some(ThemeEditor::edit(themes_dir, th));
                     } else {
@@ -3835,7 +3859,7 @@ impl App {
                 KeyCode::Enter if d.folder == folders => d.adding = Some(Field::new("~/")),
                 KeyCode::Char('d') | KeyCode::Delete if d.folder < folders => {
                     if folders == 1 {
-                        d.error = Some("That's the only folder; add another one first".into());
+                        d.error = Some(t!("That's the only folder; add another one first").into());
                     } else {
                         d.confirm_remove = Some(d.folder);
                     }
@@ -3860,12 +3884,12 @@ impl App {
         }
         let path = settings_dialog::expand(&field.text);
         if path.exists() && !path.is_dir() {
-            d.error = Some(format!("{} is a file, not a folder", tilde(&path)));
+            d.error = Some(t!("{path} is a file, not a folder", path = tilde(&path)));
             return;
         }
         d.adding = None;
-        let note = if path.is_dir() { "" } else { " (created on the first recording)" };
-        self.status = format!("Recordings go to {}{note}", tilde(&path));
+        let note = if path.is_dir() { "" } else { t!(" (created on the first recording)") };
+        self.status = t!("Recordings go to {folder}{note}", folder = tilde(&path), note = note);
         self.record_dir = (path != radio::record::default_dir()).then_some(path);
     }
 
@@ -3874,8 +3898,8 @@ impl App {
     fn change_back_minutes(&mut self, delta: i32) {
         let max = radio::record::MAX_BACK_MINUTES as i32;
         self.record_back_minutes = (self.record_back_minutes as i32 + delta).clamp(1, max) as u32;
-        let note = if self.live.is_some() { " · from the next station you tune in" } else { "" };
-        self.status = format!("R records from {} min back{note}", self.record_back_minutes);
+        let note = if self.live.is_some() { t!(" · from the next station you tune in") } else { "" };
+        self.status = t!("R records from {minutes} min back{note}", minutes = self.record_back_minutes, note = note);
     }
 
     /// `-` / `+` on a Playback row: `delta` tenths of a second, 0 to 5 s.
@@ -3886,16 +3910,16 @@ impl App {
         *v = (*v as i32).saturating_add(delta).clamp(0, settings::MAX_FADE as i32) as u16;
         let secs = settings::tenths(*v);
         self.status = match (crossfade, *v) {
-            (true, 0) => "Crossfade off".into(),
-            (true, _) => format!("Crossfade {secs} s"),
-            (false, 0) => "Pause and stop at once (no fade out)".into(),
-            (false, _) => format!("Fade out {secs} s on pause and stop"),
+            (true, 0) => t!("Crossfade off").into(),
+            (true, _) => t!("Crossfade {secs} s", secs = secs),
+            (false, 0) => t!("Pause and stop at once (no fade out)").into(),
+            (false, _) => t!("Fade out {secs} s on pause and stop", secs = secs),
         };
     }
 
     fn apply_theme(&mut self, i: usize) {
         self.theme = i;
-        self.status = format!("Theme: {}", self.t().name);
+        self.status = t!("Theme: {name}", name = self.t().name);
     }
 
     /// `~/.config/tuinamp/themes/`.
@@ -3914,7 +3938,7 @@ impl App {
         {
             current = new.to_string();
             if let Err(e) = settings::rename_theme(&self.settings_files, old, new) {
-                return Some(format!("Couldn't save settings: {e}"));
+                return Some(t!("Couldn't save settings: {e}", e = e));
             }
         }
         let problems = theme::load_user(&self.themes_dir());
@@ -3932,11 +3956,11 @@ impl App {
         let taken = theme::named(&name).is_some_and(|i| Some(theme::get(i).name.as_ref()) != ed.editing.as_deref());
         let colors = ed.parsed();
         let err = if name.is_empty() {
-            Some("Give it a name".to_string())
+            Some(t!("Give it a name").to_string())
         } else if taken {
-            Some(format!("There's already a theme called {name}"))
+            Some(t!("There's already a theme called {name}", name = name))
         } else {
-            colors.err().map(|role| format!("{role} isn't a color like #89b4fa"))
+            colors.err().map(|role| t!("{role} isn't a color like #89b4fa", role = role))
         };
         if let Some(e) = err {
             ed.error = Some(e);
@@ -3949,7 +3973,7 @@ impl App {
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| std::fs::write(&path, text));
         if let Err(e) = written {
-            ed.error = Some(format!("Couldn't save {}: {e}", path.display()));
+            ed.error = Some(t!("Couldn't save {file}: {e}", file = path.display(), e = e));
             return;
         }
         let old = ed.editing.clone();
@@ -3958,7 +3982,7 @@ impl App {
         }
         let problem = self.reload_themes(old.as_deref().map(|o| (o, name.as_str())), Some(&name));
         self.status =
-            problem.unwrap_or_else(|| format!("Saved the theme {name} to {}", settings_dialog::tilde(&path)));
+            problem.unwrap_or_else(|| t!("Saved the theme {name} to {file}", name = name, file = settings_dialog::tilde(&path)));
     }
 
     /// `y` on "Delete this theme?": remove its file.
@@ -3966,17 +3990,23 @@ impl App {
         let th = theme::get(i);
         let Some(path) = &th.file else { return };
         if let Err(e) = std::fs::remove_file(path) {
-            self.status = format!("Couldn't delete {}: {e}", path.display());
+            self.status = t!("Couldn't delete {file}: {e}", file = path.display(), e = e);
             return;
         }
         let name = th.name.to_string();
         let problem = self.reload_themes(None, None);
-        self.status = problem.unwrap_or_else(|| format!("Deleted the theme {name}"));
+        self.status = problem.unwrap_or_else(|| t!("Deleted the theme {name}", name = name));
+    }
+
+    /// Settings → Language: every text in it from the next frame on.
+    fn set_language(&mut self, lang: i18n::Lang) {
+        i18n::set(lang);
+        self.status = lang.name().to_string();
     }
 
     fn set_glyphs(&mut self, mode: glyphs::Mode) {
         self.glyphs = mode;
-        self.status = format!("Icons: {}", mode.label());
+        self.status = t!("Icons: {icons}", icons = mode.label());
     }
 
     /// Enter in the path field: check the folder, add it, rescan.
@@ -3985,19 +4015,19 @@ impl App {
         let Some(field) = &d.adding else { return };
         let path = settings_dialog::expand(&field.text);
         let err = if field.text.trim().is_empty() {
-            Some("Type a folder's path".to_string())
+            Some(t!("Type a folder's path").to_string())
         } else if !path.is_dir() {
-            Some(format!("{} isn't a folder", settings_dialog::tilde(&path)))
+            Some(t!("{path} isn't a folder", path = settings_dialog::tilde(&path)))
         } else {
             // Overlapping folders would scan the same files twice over.
             let tilde = settings_dialog::tilde;
             self.music_dirs.iter().find_map(|have| {
                 if *have == path {
-                    Some("Already in the list".to_string())
+                    Some(t!("Already in the list").to_string())
                 } else if path.starts_with(have) {
-                    Some(format!("Already scanned, as part of {}", tilde(have)))
+                    Some(t!("Already scanned, as part of {folder}", folder = tilde(have)))
                 } else if have.starts_with(&path) {
-                    Some(format!("{} is inside it; remove that one first", tilde(have)))
+                    Some(t!("{folder} is inside it; remove that one first", folder = tilde(have)))
                 } else {
                     None
                 }
@@ -4008,7 +4038,7 @@ impl App {
             return;
         }
         d.adding = None;
-        self.status = format!("Added {} · scanning", settings_dialog::tilde(&path));
+        self.status = t!("Added {folder} · scanning", folder = settings_dialog::tilde(&path));
         self.music_dirs.push(path);
         d.folder = self.music_dirs.len() - 1;
         self.use_music_dirs();
@@ -4019,7 +4049,7 @@ impl App {
             return;
         }
         let gone = self.music_dirs.remove(i);
-        self.status = format!("Removed {} · scanning", settings_dialog::tilde(&gone));
+        self.status = t!("Removed {folder} · scanning", folder = settings_dialog::tilde(&gone));
         if let Some(d) = &mut self.settings_dialog {
             d.folder = d.folder.min(self.music_dirs.len() - 1);
         }
@@ -4070,6 +4100,13 @@ impl App {
         }
         match hit {
             Hit::SettingsTab(i) => d.tab = i,
+            Hit::SettingsRow(i) if d.tab == settings_dialog::LANGUAGE => {
+                if d.language == i {
+                    self.set_language(i18n::Lang::ALL[i]);
+                } else {
+                    d.language = i;
+                }
+            }
             Hit::SettingsRow(i) if d.tab == YOUTUBE => {
                 if d.yt_row == i && i == settings_dialog::PROFILE {
                     d.picker = Some(settings_dialog::ProfilePicker::new(&self.yt_profile));
@@ -4108,7 +4145,7 @@ impl App {
         let path = match &self.play_from {
             PlayFrom::Playlist => {
                 let Some(cur) = self.playlist.current else {
-                    self.status = "Nothing playing".into();
+                    self.status = t!("Nothing playing").into();
                     return;
                 };
                 self.focus = Focus::Playlist;
@@ -4131,7 +4168,7 @@ impl App {
             return self.go_to_current_song(id.to_string());
         }
         let Some(item) = self.lib.items.iter().position(|it| it.track.path == path) else {
-            self.status = "The current track isn't in the library any more".into();
+            self.status = t!("The current track isn't in the library any more").into();
             return;
         };
         match self.browser.reveal(&self.lib, item) {
@@ -4139,10 +4176,10 @@ impl App {
                 self.main_tab = 0;
                 self.focus = Focus::Library(2);
                 if dropped_search {
-                    self.status = "Search cleared to show the current track".into();
+                    self.status = t!("Search cleared to show the current track").into();
                 }
             }
-            None => self.status = "Can't find the current track in the library".into(),
+            None => self.status = t!("Can't find the current track in the library").into(),
         }
     }
 
@@ -4152,12 +4189,12 @@ impl App {
     fn go_to_current_song(&mut self, id: String) {
         if !self.yt_results.iter().any(|s| s.id == id) {
             if !self.yt_all.iter().any(|s| s.id == id) {
-                self.status = "The current song isn't in the Youtube tab's results any more".into();
+                self.status = t!("The current song isn't in the Youtube tab's results any more").into();
                 return;
             }
             self.yt_filter.clear();
             self.filter_yt_songs();
-            self.status = "Filter cleared to show the current song".into();
+            self.status = t!("Filter cleared to show the current song").into();
         }
         let at = self.yt_results.iter().position(|s| s.id == id);
         self.main_tab = 2;
@@ -4173,14 +4210,14 @@ impl App {
     fn clear_playlist(&mut self) {
         let n = self.playlist.len();
         if n == 0 {
-            self.status = "The playlist is already empty".into();
+            self.status = t!("The playlist is already empty").into();
             return;
         }
         self.detach_playing();
         self.playlist = Playlist::default();
         self.playlist_state.select(None);
         *self.playlist_state.offset_mut() = 0;
-        self.status = format!("Cleared the playlist ({n} tracks)");
+        self.status = t!("Cleared the playlist ({n} tracks)", n = n);
     }
 
     /// `Space p x`: close the playlist: empty it and go back to Untitled,
@@ -4189,7 +4226,7 @@ impl App {
     /// Asks first if that loses unsaved changes (`confirmed` once it has).
     fn close_playlist(&mut self, confirmed: bool) {
         if self.playlist.is_empty() && self.playlist_name.is_none() {
-            self.status = "No playlist to close".into();
+            self.status = t!("No playlist to close").into();
             return;
         }
         if !confirmed && self.playlist_dirty() && !self.playlist.is_empty() {
@@ -4201,8 +4238,8 @@ impl App {
         self.playlist_saved.clear();
         self.playlist_state.select(None);
         *self.playlist_state.offset_mut() = 0;
-        let name = self.playlist_name.take().unwrap_or_else(|| "Untitled".into());
-        self.status = format!("Closed “{name}”");
+        let name = self.playlist_name.take().unwrap_or_else(|| t!("Untitled").into());
+        self.status = t!("Closed “{name}”", name = name);
     }
 
     /// Before the playlist is replaced: a track playing from it keeps
@@ -4283,7 +4320,7 @@ impl App {
     /// `n` / `N`: the next / previous match of the playlist search.
     fn next_match(&mut self, down: bool) {
         if self.pl_query.is_empty() {
-            self.status = "Nothing to repeat: / in the playlist searches it".into();
+            self.status = t!("Nothing to repeat: / in the playlist searches it").into();
             return;
         }
         let from = self.playlist_state.selected().unwrap_or(0);
@@ -4294,7 +4331,7 @@ impl App {
                 self.playlist_state.select(Some(i));
                 self.status = self.match_count();
             }
-            None => self.status = format!("No match for “{}”", self.pl_query),
+            None => self.status = t!("No match for “{query}”", query = self.pl_query),
         }
     }
 
@@ -4304,9 +4341,9 @@ impl App {
         let matches: Vec<usize> = (0..self.playlist.len()).filter(|&i| self.pl_matches(i, &needle)).collect();
         let at = self.playlist_state.selected().and_then(|c| matches.iter().position(|&m| m == c));
         match (at, matches.len()) {
-            (_, 0) => format!("No match for “{}”", self.pl_query),
-            (Some(k), n) => format!("Match {} of {n} for “{}”", k + 1, self.pl_query),
-            (None, n) => format!("{n} matches for “{}”", self.pl_query),
+            (_, 0) => t!("No match for “{query}”", query = self.pl_query),
+            (Some(k), n) => t!("Match {k} of {n} for “{query}”", k = k + 1, n = n, query = self.pl_query),
+            (None, n) => t!("{n} matches for “{query}”", n = n, query = self.pl_query),
         }
     }
 
@@ -4365,13 +4402,13 @@ impl App {
                 match self.read_saved(&path) {
                     Ok((entries, _)) => entries,
                     Err(e) => {
-                        self.status = format!("Couldn't read the playlist: {e}");
+                        self.status = t!("Couldn't read the playlist: {e}", e = e);
                         return;
                     }
                 }
             }
             _ => {
-                self.status = "Nothing to queue here".into();
+                self.status = t!("Nothing to queue here").into();
                 return;
             }
         };
@@ -4387,12 +4424,12 @@ impl App {
             self.queue_state.select(Some(0));
         }
         self.status = match (total, n, first) {
-            (0, _, _) => "Nothing to queue".into(),
-            (1, 1, Some(t)) => format!("Queued “{t}” · {} in the queue", self.play_queue.len()),
-            (1, _, Some(t)) => format!("“{t}” is already in the queue"),
-            (_, 0, _) => "All of them are already in the queue".into(),
-            (t, n, _) if n < t => format!("Queued {n} tracks ({} already there)", t - n),
-            (_, n, _) => format!("Queued {n} tracks · {} in the queue", self.play_queue.len()),
+            (0, _, _) => t!("Nothing to queue").into(),
+            (1, 1, Some(t)) => t!("Queued “{t}” · {total} in the queue", t = t, total = self.play_queue.len()),
+            (1, _, Some(t)) => t!("“{t}” is already in the queue", t = t),
+            (_, 0, _) => t!("All of them are already in the queue").into(),
+            (t, n, _) if n < t => t!("Queued {n} tracks ({already} already there)", n = n, already = t - n),
+            (_, n, _) => t!("Queued {n} tracks · {total} in the queue", n = n, total = self.play_queue.len()),
         };
         self.visual = None;
         self.pl_visual = None;
@@ -4439,7 +4476,7 @@ impl App {
         }
         let n = self.play_queue.len();
         self.queue_state.select((n > 0).then(|| i.min(n - 1)));
-        self.status = format!("Took “{title}” out of the queue");
+        self.status = t!("Took “{title}” out of the queue", title = title);
     }
 
     /// `J` / `K` on the Queue tab. The track playing stays first.
@@ -4460,12 +4497,16 @@ impl App {
         let keep = self.queue_playing() as usize;
         let n = self.play_queue.len().saturating_sub(keep);
         if n == 0 {
-            self.status = "The queue is already empty".into();
+            self.status = t!("The queue is already empty").into();
             return;
         }
         self.play_queue.entries.truncate(keep);
         self.queue_state.select((keep > 0).then_some(0));
-        self.status = format!("Cleared the queue ({n} track{})", if n == 1 { "" } else { "s" });
+        self.status = if n == 1 {
+            t!("Cleared the queue (1 track)").to_string()
+        } else {
+            t!("Cleared the queue ({n} tracks)", n = n)
+        };
     }
 
     // ───────────────────────────── saved playlists ─────────────────────────────
@@ -4499,7 +4540,7 @@ impl App {
     fn save_playlist(&mut self) {
         match self.playlist_name.clone() {
             None => self.open_save_as(),
-            Some(_) if !self.playlist_dirty() => self.status = "No changes to save".into(),
+            Some(_) if !self.playlist_dirty() => self.status = t!("No changes to save").into(),
             Some(name) => {
                 self.write_playlist(&name);
             }
@@ -4509,7 +4550,7 @@ impl App {
     /// `␣ p a` / Save as: ask for a name.
     fn open_save_as(&mut self) {
         if self.playlist.is_empty() {
-            self.status = "The playlist is empty: add some tracks first".into();
+            self.status = t!("The playlist is empty: add some tracks first").into();
             return;
         }
         self.name_dialog = Some(NameDialog {
@@ -4539,11 +4580,15 @@ impl App {
                 self.playlist_saved = self.playlist.entries.iter().map(|e| e.path.clone()).collect();
                 self.refresh_saved(Some(name));
                 let n = self.playlist.len();
-                self.status = format!("Saved “{name}” · {n} track{}", if n == 1 { "" } else { "s" });
+                self.status = if n == 1 {
+                    t!("Saved “{name}” · 1 track", name = name)
+                } else {
+                    t!("Saved “{name}” · {n} tracks", name = name, n = n)
+                };
                 true
             }
             Err(e) => {
-                self.status = format!("Couldn't save “{name}”: {e}");
+                self.status = t!("Couldn't save “{name}”: {e}", name = name, e = e);
                 false
             }
         }
@@ -4606,13 +4651,13 @@ impl App {
                     return;
                 }
                 if let Some((other, _)) = taken.as_ref().filter(|(n, _)| *n != old) {
-                    d.error = Some(format!("There's already a playlist called “{other}”"));
+                    d.error = Some(t!("There's already a playlist called “{other}”", other = other));
                     return;
                 }
                 let from = saved::file_for(&self.playlists_dir, &old);
                 let to = saved::file_for(&self.playlists_dir, &name);
                 if let Err(e) = std::fs::rename(&from, &to) {
-                    d.error = Some(format!("Couldn't rename it: {e}"));
+                    d.error = Some(t!("Couldn't rename it: {e}", e = e));
                     return;
                 }
                 self.name_dialog = None;
@@ -4620,7 +4665,7 @@ impl App {
                     self.playlist_name = Some(name.clone());
                 }
                 self.refresh_saved(Some(&name));
-                self.status = format!("Renamed “{old}” to “{name}”");
+                self.status = t!("Renamed “{old}” to “{name}”", old = old, name = name);
             }
             None => {
                 let same = self.playlist_name.as_deref() == taken.as_ref().map(|(n, _)| n.as_str());
@@ -4689,17 +4734,17 @@ impl App {
         let (entries, missing) = match self.read_saved(&path) {
             Ok(r) => r,
             Err(e) => {
-                self.status = format!("Couldn't read “{name}”: {e}");
+                self.status = t!("Couldn't read “{name}”: {e}", name = name, e = e);
                 return;
             }
         };
         let missing_note = match missing {
             0 => String::new(),
-            n => format!(" · {n} missing"),
+            n => t!(" · {n} missing", n = n),
         };
         if append {
             let n = self.playlist.add(entries);
-            self.status = format!("Added {n} tracks from “{name}”{missing_note}");
+            self.status = t!("Added {n} tracks from “{name}”{missing_note}", n = n, name = name, missing_note = missing_note);
             if self.playlist_state.selected().is_none() {
                 self.playlist_state.select(self.playlist.current);
             }
@@ -4714,7 +4759,11 @@ impl App {
         *self.playlist_state.offset_mut() = 0;
         self.go_to_tab(0);
         let n = self.playlist.len();
-        self.status = format!("Loaded “{name}” · {n} track{}{missing_note}", if n == 1 { "" } else { "s" });
+        self.status = if n == 1 {
+            t!("Loaded “{name}” · 1 track", name = name) + &missing_note
+        } else {
+            t!("Loaded “{name}” · {n} tracks", name = name, n = n) + &missing_note
+        };
     }
 
     /// `d` / Delete on the Manage tab: ask first.
@@ -4744,9 +4793,9 @@ impl App {
                         if self.playlist_name.as_deref() == Some(name.as_str()) {
                             self.playlist_name = None;
                         }
-                        self.status = format!("Deleted “{name}”");
+                        self.status = t!("Deleted “{name}”", name = name);
                     }
-                    Err(e) => self.status = format!("Couldn't delete “{name}”: {e}"),
+                    Err(e) => self.status = t!("Couldn't delete “{name}”: {e}", name = name, e = e),
                 }
                 self.refresh_saved(None);
             }
@@ -4801,13 +4850,13 @@ impl App {
     fn open_tags(&mut self) {
         let paths = self.tag_targets();
         if paths.is_empty() {
-            self.status = "Nothing to edit here".into();
+            self.status = t!("Nothing to edit here").into();
             return;
         }
         let mut ed = TagEditor::open(&paths);
         if ed.files.is_empty() {
             let (path, why) = &ed.unreadable[0];
-            self.status = format!("Can't read the tags of {}: {why}", file_name(path));
+            self.status = t!("Can't read the tags of {file}: {why}", file = file_name(path), why = why);
             return;
         }
         if !ed.bulk() {
@@ -4985,13 +5034,13 @@ impl App {
     fn save_tags(&mut self) {
         let Some(ed) = &mut self.tag_edit else { return };
         if !ed.dirty() {
-            ed.error = Some("Nothing changed yet".into());
+            ed.error = Some(t!("Nothing changed yet").into());
         } else if let Some(e) = ed.pattern_error() {
             ed.error = Some(e);
         } else if !ed.bulk() {
             ed.start_save();
         } else if ed.plan().is_empty() {
-            ed.error = Some("Nothing to change: the files already have these values".into());
+            ed.error = Some(t!("Nothing to change: the files already have these values").into());
         } else {
             ed.ask = Some(tag_edit::Ask::Save);
         }
@@ -5020,18 +5069,20 @@ impl App {
             }
         }
         self.apply_saved_tags(&written, &moves);
-        let plural = |n: usize| if n == 1 { "" } else { "s" };
         let (n, m) = (written.len(), moves.len());
         let mut done = match (n, m) {
-            (0, 0) => "Nothing saved".to_string(),
-            (n, 0) => format!("Saved the tags of {n} file{}", plural(n)),
-            (0, m) => format!("Renamed {m} file{}", plural(m)),
-            (n, m) => format!("Saved the tags of {n} file{}, renamed {m}", plural(n)),
+            (0, 0) => t!("Nothing saved").to_string(),
+            (1, 0) => t!("Saved the tags of 1 file").to_string(),
+            (n, 0) => t!("Saved the tags of {n} files", n = n),
+            (0, 1) => t!("Renamed 1 file").to_string(),
+            (0, m) => t!("Renamed {m} files", m = m),
+            (1, m) => t!("Saved the tags of 1 file, renamed {m}", m = m),
+            (n, m) => t!("Saved the tags of {n} files, renamed {m}", n = n, m = m),
         };
         if failed.is_empty() {
             self.tag_edit = None;
         } else {
-            done = format!("{done}; {} failed", failed.len());
+            done = t!("{done}; {failed} failed", done = done, failed = failed.len());
             if let Some(ed) = &mut self.tag_edit {
                 ed.failed = failed;
             }
@@ -5056,7 +5107,7 @@ impl App {
             && let Some(db) = &mut self.db
             && let Err(e) = library::db::rename_paths(db, moves)
         {
-            self.status = format!("Couldn't update the library database: {e}");
+            self.status = t!("Couldn't update the library database: {e}", e = e);
         }
         let changed: HashSet<PathBuf> = written.iter().chain(moved.values()).cloned().collect();
         let rewritten: HashSet<&PathBuf> = written.iter().collect();
@@ -5089,7 +5140,7 @@ impl App {
         if let Some(db) = &mut self.db
             && let Err(e) = library::db::apply_changes(db, &upserts, &[])
         {
-            self.status = format!("Couldn't update the library database: {e}");
+            self.status = t!("Couldn't update the library database: {e}", e = e);
         }
 
         // Swap in the new library, keeping the cursor on the same track
@@ -5883,7 +5934,7 @@ impl App {
         bar(
             frame,
             title_bar,
-            tabs(t, &[&Glyphs::title(self.g().t_player, "TUInamp Jukebox")], 0),
+            tabs(t, &[&Glyphs::title(self.g().t_player, t!("TUInamp Jukebox"))], 0),
             None,
             Line::default(),
         );
@@ -5930,14 +5981,14 @@ impl App {
         let (bitrate, rate) = if radio {
             let info = self.live.as_ref().map(|l| l.stream.info()).unwrap_or_default();
             (
-                info.bitrate.map(|b| format!("{b} kbps")).unwrap_or_default(),
-                "LIVE".to_string(),
+                info.bitrate.map(|b| t!("{b} kbps", b = b)).unwrap_or_default(),
+                t!("LIVE").to_string(),
             )
         } else {
             (
                 entry
                     .and_then(|e| e.bitrate)
-                    .map(|b| format!("{b} kbps"))
+                    .map(|b| t!("{b} kbps", b = b))
                     .unwrap_or_default(),
                 entry
                     .and_then(|e| e.sample_rate)
@@ -5980,7 +6031,7 @@ impl App {
                 )
                 .fg(t.muted),
             ]),
-            None => Line::from("Nothing loaded: add tracks from the library with p".fg(t.dim)),
+            None => Line::from(t!("Nothing loaded: add tracks from the library with p").fg(t.dim)),
         };
         // Too long to fit: slide back and forth, resting at each end.
         let overflow = track_line.width().saturating_sub(track.width as usize);
@@ -6173,11 +6224,11 @@ impl App {
     /// What the radio is doing, in a few words.
     fn radio_state(&self) -> &'static str {
         match &self.live {
-            Some(l) if l.attached && l.stream.buffering() => "Buffering…",
+            Some(l) if l.attached && l.stream.buffering() => t!("Buffering…"),
             Some(l) if l.attached => "",
-            Some(l) if l.stream.connected() => "Buffering…",
-            Some(_) => "Connecting…",
-            None => "Stopped · c to play",
+            Some(l) if l.stream.connected() => t!("Buffering…"),
+            Some(_) => t!("Connecting…"),
+            None => t!("Stopped · c to play"),
         }
     }
 
@@ -6190,7 +6241,7 @@ impl App {
         let song = self.live.as_ref().and_then(|l| l.stream.title());
         let after = match (self.radio_state(), song) {
             ("", Some(song)) => song,
-            ("", None) => "no song title".into(),
+            ("", None) => t!("no song title").into(),
             (state, _) => state.into(),
         };
         Line::from(vec![
@@ -6209,8 +6260,8 @@ impl App {
                 format!("● LIVE {} ", clock(at.elapsed().as_secs())),
                 Style::new().fg(t.accent).bold(),
             ),
-            None if self.live.is_some() => ("◌ TUNING IN ".into(), Style::new().fg(t.dim)),
-            None => ("■ STOPPED ".into(), Style::new().fg(t.dim)),
+            None if self.live.is_some() => (t!("◌ TUNING IN ").into(), Style::new().fg(t.dim)),
+            None => (t!("■ STOPPED ").into(), Style::new().fg(t.dim)),
         };
         let rec = self
             .live
@@ -6264,11 +6315,11 @@ impl App {
         let n = self.yt_lists.len();
         let sel = self.yt_lists_state.selected().filter(|_| n > 0);
         let right = if n == 0 { String::new() } else { position(sel.map_or(0, |i| i + 1), n) };
-        let body = titled_pane(t, frame, area, panel(t, "", focused), &Glyphs::title(self.g().t_my_youtube, "My YouTube"), &right);
+        let body = titled_pane(t, frame, area, panel(t, "", focused), &Glyphs::title(self.g().t_my_youtube, t!("My YouTube")), &right);
         // Whose lists these are, in the row under the title.
         if !self.yt_profile.is_empty() && body.y > area.y {
             let row = Rect { y: body.y - 1, height: 1, ..body };
-            let hint = if self.yt_recent.is_empty() { "" } else { "P switch " };
+            let hint = if self.yt_recent.is_empty() { "" } else { t!("P switch ") };
             let room = (row.width as usize).saturating_sub(hint.len() + 2);
             let label = settings_dialog::shorten(&self.yt_profile_label, room);
             frame.render_widget(Line::from(format!(" {label}").fg(t.muted)), row);
@@ -6282,16 +6333,16 @@ impl App {
                 Line::from(vec![Span::from(n).fg(t.accent).bold(), Span::from(text).fg(t.fg)])
             };
             let text = vec![
-                Line::from(" No YouTube profile yet".fg(t.muted).bold()),
-                Line::from(" To see your likes and playlists:".fg(t.dim)),
+                Line::from(t!(" No YouTube profile yet").fg(t.muted).bold()),
+                Line::from(t!(" To see your likes and playlists:").fg(t.dim)),
                 Line::default(),
-                step(" 1 ", "Sign in to youtube.com in Firefox (or Chrome, Brave…)"),
-                step(" 2 ", "Press Space, then y, then p"),
-                step(" 3 ", "Pick your browser's profile, Enter"),
-                step(" 4 ", "Your lists show up here"),
+                step(" 1 ", t!("Sign in to youtube.com in Firefox (or Chrome, Brave…)")),
+                step(" 2 ", t!("Press Space, then y, then p")),
+                step(" 3 ", t!("Pick your browser's profile, Enter")),
+                step(" 4 ", t!("Your lists show up here")),
                 Line::default(),
-                Line::from(" No browser on this device (Termux)? Type the path".fg(t.dim)),
-                Line::from(" of a cookies.txt instead. ? tells how to get one.".fg(t.dim)),
+                Line::from(t!(" No browser on this device (Termux)? Type the path").fg(t.dim)),
+                Line::from(t!(" of a cookies.txt instead. ? tells how to get one.").fg(t.dim)),
             ];
             let height = wrapped_height(&text, body.width).min(body.height);
             let para = Paragraph::new(text).wrap(Wrap { trim: false });
@@ -6301,7 +6352,7 @@ impl App {
         }
         // Under the lists: loading, or why your playlists aren't there.
         let note = if self.yt_lists_loading {
-            Some(Line::from(" Loading your playlists…".fg(t.dim)))
+            Some(Line::from(t!(" Loading your playlists…").fg(t.dim)))
         } else {
             self.yt_lists_error.as_ref().map(|e| Line::from(format!(" {e}").fg(radio::art::REC_RED)))
         };
@@ -6318,7 +6369,7 @@ impl App {
         .areas(body);
         frame.render_widget(Line::from(filter_line(t, &self.yt_lists_filter, typing)), filter_area);
         if n == 0 && filter_height > 0 {
-            centered_message(t, frame, list_area, "No list matches.");
+            centered_message(t, frame, list_area, t!("No list matches."));
         }
         if let Some(note) = note {
             let [_, line] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(note_area);
@@ -6375,14 +6426,14 @@ impl App {
             frame,
             area,
             block,
-            &Glyphs::title(self.g().t_youtube, "Youtube"),
+            &Glyphs::title(self.g().t_youtube, t!("Youtube")),
             &position(sel.map_or(0, |i| i + 1), n),
         );
         let [query, _, body] =
             Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(body);
         let line = if self.yt_typing {
             Line::from(vec![
-                Span::from(" SEARCH ").bg(t.search).fg(t.on_accent).bold(),
+                Span::from(t!(" SEARCH ")).bg(t.search).fg(t.on_accent).bold(),
                 Span::from(" ").fg(t.search),
                 Span::from(self.yt_input.clone()).fg(t.fg).bold(),
                 Span::from("█").fg(t.search),
@@ -6394,21 +6445,21 @@ impl App {
             ];
             let typing = self.yt_filtering == Some(YtFilter::Songs);
             if self.yt_searching {
-                spans.push(Span::from("  loading…").fg(t.dim));
+                spans.push(Span::from(t!("  loading…")).fg(t.dim));
             } else if typing || !self.yt_filter.is_empty() {
                 spans.push(Span::raw(" "));
                 spans.extend(filter_line(t, &self.yt_filter, typing));
             } else {
-                spans.push(Span::from("  / filter · ␣ y s search").fg(t.dim));
+                spans.push(Span::from(t!("  / filter · ␣ y s search")).fg(t.dim));
             }
             Line::from(spans)
         } else if self.yt_query.is_empty() {
-            Line::from(" Press / to search YouTube".fg(t.dim))
+            Line::from(t!(" Press / to search YouTube").fg(t.dim))
         } else {
             Line::from(vec![
                 Span::from(format!(" {} ", self.g().youtube)).fg(t.accent),
                 Span::from(self.yt_query.clone()).fg(t.search).bold(),
-                Span::from(if self.yt_searching { "  searching…" } else { "  / new search" }).fg(t.dim),
+                Span::from(if self.yt_searching { t!("  searching…") } else { t!("  / new search") }).fg(t.dim),
             ])
         };
         frame.render_widget(line, query);
@@ -6416,21 +6467,21 @@ impl App {
         if n == 0 {
             // A tap in the empty pane still focuses it.
             self.hits.push((body, Hit::Rows { list: RowList::Youtube, first: 0 }));
-            let failed = self.yt_failed.as_ref().map(|e| format!("Couldn't get it: {e}"));
+            let failed = self.yt_failed.as_ref().map(|e| t!("Couldn't get it: {e}", e = e));
             let msg = if let Some(e) = failed.as_deref().filter(|_| !self.yt_searching) {
                 e
             } else if self.yt_searching && self.yt_open.is_some() {
-                "Loading the list…"
+                t!("Loading the list…")
             } else if self.yt_searching {
-                "Searching…"
+                t!("Searching…")
             } else if self.yt_open.is_some() && !self.yt_all.is_empty() {
-                "No song in this list matches."
+                t!("No song in this list matches.")
             } else if self.yt_open.is_some() {
-                "Nothing playable in this list."
+                t!("Nothing playable in this list.")
             } else if self.yt_query.is_empty() {
-                "Search YouTube's songs with /. Enter plays one, p adds it to the playlist."
+                t!("Search YouTube's songs with /. Enter plays one, p adds it to the playlist.")
             } else {
-                "Nothing found."
+                t!("Nothing found.")
             };
             return centered_message(t, frame, body, msg);
         }
@@ -6500,7 +6551,7 @@ impl App {
             frame,
             list_area,
             panel(t, "", focused),
-            &Glyphs::title(self.g().t_stations, "Stations"),
+            &Glyphs::title(self.g().t_stations, t!("Stations")),
             &position(sel.map_or(0, |i| i + 1), n),
         );
         // The count footer only when there's room; the title has "x/n" anyway.
@@ -6512,14 +6563,14 @@ impl App {
                 footer,
                 Line::default(),
                 None,
-                Line::from(format!("{n} stations ").fg(t.dim)),
+                Line::from(t!("{n} stations ", n = n).fg(t.dim)),
             );
             body
         } else {
             body
         };
         if n == 0 {
-            centered_message(t, frame, body, "No stations yet. Press a to add one.");
+            centered_message(t, frame, body, t!("No stations yet. Press a to add one."));
         } else {
             let on_air = self.radio_row();
             let live = self.live.is_some();
@@ -6564,7 +6615,7 @@ impl App {
             Constraint::Fill(1),
         ])
         .areas(inner);
-        frame.render_widget(Line::from(format!(" {}", Glyphs::title(self.g().t_on_air, "On air")).fg(t.title).bold()), head);
+        frame.render_widget(Line::from(format!(" {}", Glyphs::title(self.g().t_on_air, t!("On air"))).fg(t.title).bold()), head);
         self.draw_radio_art(frame, inner);
     }
 
@@ -6635,9 +6686,9 @@ impl App {
         let song = live.and_then(|l| l.stream.title());
         info.push(match (self.radio_state(), song) {
             ("", Some(s)) => Line::from(format!("♪ {s}").fg(t.fg).bold()),
-            ("", None) => Line::from("♪ (the station sends no song titles)".fg(t.dim)),
+            ("", None) => Line::from(t!("♪ (the station sends no song titles)").fg(t.dim)),
             (_, _) if self.radio_resume.is_none() => {
-                Line::from("Pick a station and press Enter".fg(t.dim))
+                Line::from(t!("Pick a station and press Enter").fg(t.dim))
             }
             (state, _) => Line::from(state.fg(t.dim)),
         });
@@ -6648,7 +6699,7 @@ impl App {
                 parts.push(format!("on air {}", clock(at.elapsed().as_secs())));
             }
             if let Some(b) = info_.bitrate {
-                parts.push(format!("{b} kbps"));
+                parts.push(t!("{b} kbps", b = b));
             }
             if !info_.mime.is_empty() {
                 parts.push(info_.mime.clone());
@@ -6661,7 +6712,7 @@ impl App {
                 Span::from(file_name(&r.path)).fg(t.muted),
             ]),
             None if live.is_some_and(|l| l.attached) => Line::from(
-                format!("r record · R record from {} min back", self.record_back_minutes).fg(t.dim),
+                t!("r record · R record from {minutes} min back", minutes = self.record_back_minutes).fg(t.dim),
             ),
             None => Line::default(),
         });
@@ -6694,12 +6745,12 @@ impl App {
         match self.playlist_tab {
             0 => {
                 let total = (self.playlist.total_ms() / 1000) as u32;
-                format!("{} trk · {} ", self.playlist.len(), hmmss(total))
+                t!("{n} trk · {time} ", n = self.playlist.len(), time = hmmss(total))
             }
-            1 => format!("{} playlists ", self.saved.len()),
+            1 => t!("{n} playlists ", n = self.saved.len()),
             _ => {
                 let total = (self.play_queue.total_ms() / 1000) as u32;
-                format!("{} queued · {} ", self.play_queue.len(), hmmss(total))
+                t!("{n} queued · {time} ", n = self.play_queue.len(), time = hmmss(total))
             }
         }
     }
@@ -6717,7 +6768,7 @@ impl App {
             Constraint::Length(1),
         ])
         .areas(inner);
-        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_playlist, "Playlist"), &Glyphs::title(self.g().t_manage, "Manage"), &Glyphs::title(self.g().t_queue, "Queue")], self.playlist_tab);
+        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_playlist, t!("Playlist")), &Glyphs::title(self.g().t_manage, t!("Manage")), &Glyphs::title(self.g().t_queue, t!("Queue"))], self.playlist_tab);
         line_hits(
             &mut self.hits,
             tab_bar,
@@ -6735,16 +6786,16 @@ impl App {
         };
         let buttons: Vec<(PlButton, Span)> = match self.playlist_tab {
             0 => vec![
-                (PlButton::Save, chip("Save", dirty)),
-                (PlButton::SaveAs, chip("Save as", !self.playlist.is_empty())),
+                (PlButton::Save, chip(t!("Save"), dirty)),
+                (PlButton::SaveAs, chip(t!("Save as"), !self.playlist.is_empty())),
             ],
             1 => vec![
-                (PlButton::Load, chip("Load", has_saved)),
-                (PlButton::Append, chip("Append", has_saved)),
-                (PlButton::Rename, chip("Rename", has_saved)),
-                (PlButton::Delete, chip("Delete", has_saved)),
+                (PlButton::Load, chip(t!("Load"), has_saved)),
+                (PlButton::Append, chip(t!("Append"), has_saved)),
+                (PlButton::Rename, chip(t!("Rename"), has_saved)),
+                (PlButton::Delete, chip(t!("Delete"), has_saved)),
             ],
-            _ => vec![(PlButton::ClearQueue, chip("Clear", self.play_queue.len() > self.queue_playing() as usize))],
+            _ => vec![(PlButton::ClearQueue, chip(t!("Clear"), self.play_queue.len() > self.queue_playing() as usize))],
         };
         let mut spans = vec![Span::raw(" ")];
         let mut button_hits = vec![None];
@@ -6755,7 +6806,7 @@ impl App {
         }
         let left = Line::from(spans);
         line_hits(&mut self.hits, status_bar, &left, button_hits);
-        let name = self.playlist_name.as_deref().unwrap_or("Untitled");
+        let name = self.playlist_name.as_deref().unwrap_or(t!("Untitled"));
         let center = match (self.playlist_tab, dirty) {
             (1 | 2, _) => None,
             _ if self.pl_searching.is_some() => Some(Line::from(vec![
@@ -6765,7 +6816,7 @@ impl App {
             ])),
             _ if self.pl_visual.is_some() => {
                 let n = self.pl_rows().len();
-                Some(Line::from(format!("{n} selected").fg(t.search).bold()))
+                Some(Line::from(t!("{n} selected", n = n).fg(t.search).bold()))
             }
             (_, true) => Some(Line::from(format!("{name}*").fg(t.accent).bold())),
             (_, false) => Some(Line::from(name.to_string().fg(t.muted))),
@@ -6777,7 +6828,7 @@ impl App {
                 t,
                 frame,
                 inner,
-                "Empty. Press p on a track, album or artist in the library to add it.",
+                t!("Empty. Press p on a track, album or artist in the library to add it."),
             ),
             0 => {
                 // Wide enough for the biggest row number.
@@ -6843,7 +6894,7 @@ impl App {
                 t,
                 frame,
                 inner,
-                "No saved playlists yet. Ctrl+s on the playlist saves it.",
+                t!("No saved playlists yet. Ctrl+s on the playlist saves it."),
             ),
             1 => {
                 let current = self.playlist_name.as_deref();
@@ -6853,7 +6904,7 @@ impl App {
                     let row = Row::new(vec![
                         Cell::from(if here { self.g().play } else { " " }),
                         Cell::from(s.name.clone()),
-                        Cell::from(format!("{} trk", s.tracks)).fg(t.muted),
+                        Cell::from(t!("{n} trk", n = s.tracks)).fg(t.muted),
                         Cell::from(hmmss(s.secs as u32)).fg(t.dim),
                     ])
                     .style(stripe(t, i));
@@ -6868,7 +6919,7 @@ impl App {
                         Constraint::Length(8),
                     ],
                 )
-                .header(Row::new(["", "Name", "Tracks", "Time"]).fg(t.dim))
+                .header(Row::new(["", t!("Name"), t!("Tracks"), t!("Time")]).fg(t.dim))
                 .row_highlight_style(selection(t, focused));
                 frame.render_stateful_widget(table, inner, &mut self.saved_state);
                 // Under the header row.
@@ -6888,7 +6939,7 @@ impl App {
                 t,
                 frame,
                 inner,
-                "Empty. Press e on a track, album or playlist to queue it.",
+                t!("Empty. Press e on a track, album or playlist to queue it."),
             ),
             _ => {
                 // The first row is the track playing, while the queue plays.
@@ -6942,11 +6993,11 @@ impl App {
         // search color with a thick border, so it's obvious where keys go.
         let (search, border) = if self.main_tab == 2 {
             // The Youtube tab's own search, typed in its pane.
-            (Line::from(" / search YouTube… ".fg(t.dim)), Style::new().fg(t.border))
+            (Line::from(t!(" / search YouTube… ").fg(t.dim)), Style::new().fg(t.border))
         } else if self.searching {
             (
                 Line::from(vec![
-                    Span::from(" SEARCH ").bg(t.search).fg(t.on_accent).bold(),
+                    Span::from(t!(" SEARCH ")).bg(t.search).fg(t.on_accent).bold(),
                     Span::from(" /").fg(t.search).bold(),
                     Span::from(self.browser.query.clone()).fg(t.fg).bold(),
                     Span::from("█ ").fg(t.search),
@@ -6959,13 +7010,13 @@ impl App {
                     Span::from(format!(" /{} ", self.browser.query))
                         .fg(t.search)
                         .bold(),
-                    Span::from("Esc clears ").fg(t.dim),
+                    Span::from(t!("Esc clears ")).fg(t.dim),
                 ]),
                 Style::new().fg(t.border),
             )
         } else {
             (
-                Line::from(" / search… ".fg(t.dim)),
+                Line::from(t!(" / search… ").fg(t.dim)),
                 Style::new().fg(t.border),
             )
         };
@@ -6982,7 +7033,7 @@ impl App {
             .push((area, Hit::Panel(Focus::Library(self.last_lib_pane))));
         let [tab_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
-        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_library, "Library"), &Glyphs::title(self.g().t_radio, "Radio"), &Glyphs::title(self.g().t_youtube, "Youtube")], self.main_tab);
+        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_library, t!("Library")), &Glyphs::title(self.g().t_radio, t!("Radio")), &Glyphs::title(self.g().t_youtube, t!("Youtube"))], self.main_tab);
         line_hits(
             &mut self.hits,
             tab_bar,
@@ -7042,8 +7093,8 @@ impl App {
         let focused = |pane: usize| self.focus == Focus::Library(pane);
         // Artist pane
         let artist_title = match b.mode {
-            ArtistMode::AlbumArtist => &Glyphs::title(self.g().t_album_artist, "Album Artist"),
-            ArtistMode::Artist => &Glyphs::title(self.g().t_artist, "Artist"),
+            ArtistMode::AlbumArtist => &Glyphs::title(self.g().t_album_artist, t!("Album Artist")),
+            ArtistMode::Artist => &Glyphs::title(self.g().t_artist, t!("Artist")),
         };
         let artist_body = titled_pane(
             t,
@@ -7064,7 +7115,7 @@ impl App {
         );
         let items = shown.clone().map(|i| {
             let item = match i {
-                0 => ListItem::new(format!("All ({})", b.artists.len())),
+                0 => ListItem::new(t!("All ({n})", n = b.artists.len())),
                 _ => ListItem::new(b.artists[i - 1].as_str()),
             };
             item.style(stripe(t, i))
@@ -7094,7 +7145,7 @@ impl App {
             frame,
             album_area,
             panel(t, "", focused(1)),
-            &Glyphs::title(self.g().t_album, "Album"),
+            &Glyphs::title(self.g().t_album, t!("Album")),
             &position(b.sel[1], b.albums.len()),
         );
         self.hits.push((album_area, Hit::Panel(Focus::Library(1))));
@@ -7107,7 +7158,7 @@ impl App {
         );
         let items = shown.clone().map(|i| {
             let item = if i == 0 {
-                ListItem::new(format!("All ({})", b.albums.len()))
+                ListItem::new(t!("All ({n})", n = b.albums.len()))
             } else {
                 let al = &b.albums[i - 1];
                 let mut spans = vec![Span::raw(al.name.as_str())];
@@ -7150,7 +7201,7 @@ impl App {
             frame,
             track_area,
             panel(t, "", focused(2)),
-            &Glyphs::title(self.g().t_tracks, "Tracks"),
+            &Glyphs::title(self.g().t_tracks, t!("Tracks")),
             // Tracks has no "All" row, so row 0 is track 1.
             &position((b.sel[2] + 1).min(b.tracks.len()), b.tracks.len()),
         );
@@ -7164,26 +7215,21 @@ impl App {
             frame,
             footer,
             match &self.visual {
-                Some(_) => Line::from(format!(" {} selected", picked.len()).fg(t.search).bold()),
+                Some(_) => Line::from(t!(" {n} selected", n = picked.len()).fg(t.search).bold()),
                 None => Line::default(),
             },
             None,
             Line::from(
-                format!(
-                    "{} tracks · {} ",
-                    b.tracks.len(),
-                    hmmss((total_ms / 1000) as u32)
-                )
-                .fg(t.dim),
+                t!("{n} tracks · {time} ", n = b.tracks.len(), time = hmmss((total_ms / 1000) as u32)).fg(t.dim),
             ),
         );
         if b.tracks.is_empty() {
             let msg = if self.scan_rx.is_some() && self.lib.len() == 0 {
-                "Scanning your music for the first time…"
+                t!("Scanning your music for the first time…")
             } else if !b.query.is_empty() {
-                "No matches"
+                t!("No matches")
             } else {
-                "No tracks found"
+                t!("No tracks found")
             };
             centered_message(t, frame, track_body, msg);
             return;
@@ -7256,83 +7302,83 @@ impl App {
         // `@name` is that action's keys (see `keymap::Keymap::expand`).
         let context: &[(&str, &str)] = match self.focus {
             Focus::Library(_) if self.main_tab == 1 => &[
-                ("@radio.play", "play/stop"),
-                ("@radio.add", "add"),
-                ("@radio.edit", "edit"),
-                ("@radio.delete", "delete"),
-                ("@radio.record", "record"),
-                ("@radio.record_back", "record from back"),
+                ("@radio.play", n!("play/stop")),
+                ("@radio.add", n!("add")),
+                ("@radio.edit", n!("edit")),
+                ("@radio.delete", n!("delete")),
+                ("@radio.record", n!("record")),
+                ("@radio.record_back", n!("record from back")),
             ],
             Focus::Library(_) if self.main_tab == 2 && self.yt_side && self.yt_profile.is_empty() => {
-                &[("@youtube_profile", "set a profile"), ("@focus_right", "results"), ("@my_youtube.filter", "search YouTube")]
+                &[("@youtube_profile", n!("set a profile")), ("@focus_right", n!("results")), ("@my_youtube.filter", n!("search YouTube"))]
             }
             Focus::Library(_) if self.main_tab == 2 && self.yt_side => &[
-                ("@my_youtube.open", "show songs"),
-                ("@my_youtube.filter", "filter"),
-                ("@my_youtube.next_profile", "next profile"),
-                ("@my_youtube.reload", "reload lists"),
-                ("@copy_link", "copy link"),
-                ("@focus_right", "results"),
+                ("@my_youtube.open", n!("show songs")),
+                ("@my_youtube.filter", n!("filter")),
+                ("@my_youtube.next_profile", n!("next profile")),
+                ("@my_youtube.reload", n!("reload lists")),
+                ("@copy_link", n!("copy link")),
+                ("@focus_right", n!("results")),
             ],
             Focus::Library(_) if self.main_tab == 2 && self.yt_open.is_some() => &[
-                ("@youtube.filter", "filter"),
-                ("@youtube_search", "search"),
-                ("@youtube.play", "play"),
-                ("@youtube.add", "add to playlist"),
-                ("@enqueue", "queue"),
-                ("@copy_link", "copy link"),
+                ("@youtube.filter", n!("filter")),
+                ("@youtube_search", n!("search")),
+                ("@youtube.play", n!("play")),
+                ("@youtube.add", n!("add to playlist")),
+                ("@enqueue", n!("queue")),
+                ("@copy_link", n!("copy link")),
             ],
             Focus::Library(_) if self.main_tab == 2 => &[
-                ("@youtube.filter", "search YouTube"),
-                ("@youtube.play", "play"),
-                ("@youtube.add", "add to playlist"),
-                ("@enqueue", "queue"),
-                ("@copy_link", "copy link"),
-                ("@play_clipboard", "play link"),
+                ("@youtube.filter", n!("search YouTube")),
+                ("@youtube.play", n!("play")),
+                ("@youtube.add", n!("add to playlist")),
+                ("@enqueue", n!("queue")),
+                ("@copy_link", n!("copy link")),
+                ("@play_clipboard", n!("play link")),
             ],
             Focus::Library(2) => &[
-                ("@add_to_playlist", "add to playlist"),
-                ("@enqueue", "queue"),
-                ("@enter", "play from here"),
-                ("@edit_tags", "tags"),
-                ("@visual", "select"),
+                ("@add_to_playlist", n!("add to playlist")),
+                ("@enqueue", n!("queue")),
+                ("@enter", n!("play from here")),
+                ("@edit_tags", n!("tags")),
+                ("@visual", n!("select")),
             ],
             Focus::Library(1) => &[
-                ("@add_to_playlist", "add to playlist"),
-                ("@enqueue", "queue"),
-                ("@enter", "play album"),
-                ("@edit_tags", "album tags"),
+                ("@add_to_playlist", n!("add to playlist")),
+                ("@enqueue", n!("queue")),
+                ("@enter", n!("play album")),
+                ("@edit_tags", n!("album tags")),
             ],
-            Focus::Library(_) => &[("@add_to_playlist", "add to playlist"), ("@enqueue", "queue"), ("@edit_tags", "artist tags")],
+            Focus::Library(_) => &[("@add_to_playlist", n!("add to playlist")), ("@enqueue", n!("queue")), ("@edit_tags", n!("artist tags"))],
             Focus::Playlist if self.playlist_tab == 0 => &[
-                ("@enter", "play"),
-                ("@playlist.cut", "cut"),
-                ("@playlist.paste_after @playlist.paste_before", "paste"),
-                ("@playlist.move_down @playlist.move_up", "move"),
-                ("@visual", "select"),
-                ("@playlist.find", "find"),
-                ("@enqueue", "queue"),
-                ("@save_playlist", "save"),
+                ("@enter", n!("play")),
+                ("@playlist.cut", n!("cut")),
+                ("@playlist.paste_after @playlist.paste_before", n!("paste")),
+                ("@playlist.move_down @playlist.move_up", n!("move")),
+                ("@visual", n!("select")),
+                ("@playlist.find", n!("find")),
+                ("@enqueue", n!("queue")),
+                ("@save_playlist", n!("save")),
             ],
             Focus::Playlist if self.playlist_tab == 1 => &[
-                ("@manage.load", "load"),
-                ("@manage.append", "append"),
-                ("@enqueue", "queue"),
-                ("@manage.rename", "rename"),
-                ("@manage.delete", "delete"),
+                ("@manage.load", n!("load")),
+                ("@manage.append", n!("append")),
+                ("@enqueue", n!("queue")),
+                ("@manage.rename", n!("rename")),
+                ("@manage.delete", n!("delete")),
             ],
             Focus::Playlist if self.playlist_tab == 2 => &[
-                ("@queue.play", "play now"),
-                ("@queue.remove", "remove"),
-                ("@queue.move_down @queue.move_up", "move"),
-                ("@clear_queue", "clear"),
+                ("@queue.play", n!("play now")),
+                ("@queue.remove", n!("remove")),
+                ("@queue.move_down @queue.move_up", n!("move")),
+                ("@clear_queue", n!("clear")),
             ],
-            Focus::Player => &[("@seek_back @seek_forward", "seek")],
+            Focus::Player => &[("@player.seek_back @player.seek_forward", n!("seek"))],
             _ => &[],
         };
         // Keys waiting for the rest of a sequence (Space, g, d d): what can
         // follow, from the keymap, so changed keys show up here too.
-        let pending_badge = self.pending.as_ref().map(|p| format!(" {} ", self.keys.badge(p))).unwrap_or_default();
+        let pending_badge = self.pending.as_ref().map_or("", |p| self.keys.badge(p));
         let pending_keys: Vec<(String, String)> = match &self.pending {
             Some(p) => {
                 let mut v: Vec<(String, String)> = self
@@ -7341,230 +7387,233 @@ impl App {
                     .into_iter()
                     .map(|(k, next)| {
                         let what = match next {
-                            keymap::Next::Action(a) => a.def().desc,
-                            keymap::Next::Group(g) => g,
+                            keymap::Next::Action(a) => i18n::tr(a.def().desc),
+                            keymap::Next::Group(g) => i18n::tr(g),
                         };
                         (k.label(true), what.to_string())
                     })
                     .collect();
-                v.push(("Esc".into(), "cancel".into()));
+                v.push(("Esc".into(), t!("cancel").into()));
                 v
             }
             None => Vec::new(),
         };
         let settings_keys: &[(&str, &str)] = match &self.settings_dialog {
             Some(d) if d.adding.is_some() && d.tab != settings_dialog::LIBRARY => {
-                &[("Tab", "complete"), ("⏎", "save"), ("^u", "clear"), ("Esc", "cancel")]
+                &[("Tab", n!("complete")), ("⏎", n!("save")), ("^u", n!("clear")), ("Esc", n!("cancel"))]
             }
-            Some(d) if d.adding.is_some() => &[("Tab", "complete"), ("⏎", "add"), ("^u", "clear"), ("Esc", "cancel")],
-            Some(d) if d.confirm_remove.is_some() => &[("y", "remove"), ("n", "keep")],
-            Some(d) if d.confirm_clear => &[("y", "delete all"), ("n", "keep")],
-            Some(d) if d.picker.is_some() && d.quick => &[("jk", "move"), ("⏎", "choose"), ("Esc", "close")],
-            Some(d) if d.picker.is_some() => &[("jk", "move"), ("⏎", "choose"), ("Esc", "back")],
+            Some(d) if d.adding.is_some() => &[("Tab", n!("complete")), ("⏎", n!("add")), ("^u", n!("clear")), ("Esc", n!("cancel"))],
+            Some(d) if d.confirm_remove.is_some() => &[("y", n!("remove")), ("n", n!("keep"))],
+            Some(d) if d.confirm_clear => &[("y", n!("delete all")), ("n", n!("keep"))],
+            Some(d) if d.picker.is_some() && d.quick => &[("jk", n!("move")), ("⏎", n!("choose")), ("Esc", n!("close"))],
+            Some(d) if d.picker.is_some() => &[("jk", n!("move")), ("⏎", n!("choose")), ("Esc", n!("back"))],
             Some(d) if d.tab == settings_dialog::YOUTUBE && d.yt_row == settings_dialog::PROFILE => &[
-                ("jk", "move"),
-                ("⏎", "choose"),
-                ("d", "no profile"),
-                ("Tab", "next tab"),
-                ("Esc", "close"),
+                ("jk", n!("move")),
+                ("⏎", n!("choose")),
+                ("d", n!("no profile")),
+                ("Tab", n!("next tab")),
+                ("Esc", n!("close")),
             ],
             Some(d) if d.tab == settings_dialog::YOUTUBE && d.yt_row == settings_dialog::CLEAN => &[
-                ("jk", "move"),
-                ("-+", "days"),
-                ("D", "delete all"),
-                ("Tab", "next tab"),
-                ("Esc", "close"),
+                ("jk", n!("move")),
+                ("-+", n!("days")),
+                ("D", n!("delete all")),
+                ("Tab", n!("next tab")),
+                ("Esc", n!("close")),
             ],
             Some(d) if d.tab == settings_dialog::YOUTUBE => &[
-                ("jk", "move"),
-                ("hl", "scroll name"),
-                ("s", "sort by"),
-                ("S", "reverse"),
-                ("d", "delete"),
-                ("D", "delete all"),
-                ("u", "refresh"),
-                ("Tab", "next tab"),
-                ("Esc", "close"),
+                ("jk", n!("move")),
+                ("hl", n!("scroll name")),
+                ("s", n!("sort by")),
+                ("S", n!("reverse")),
+                ("d", n!("delete")),
+                ("D", n!("delete all")),
+                ("u", n!("refresh")),
+                ("Tab", n!("next tab")),
+                ("Esc", n!("close")),
             ],
             Some(d) if d.tab == settings_dialog::RADIO => &[
-                ("jk", "move"),
-                ("⏎", "edit"),
-                ("d", "default folder"),
-                ("-+", "minutes"),
-                ("Tab", "next tab"),
-                ("Esc", "close"),
+                ("jk", n!("move")),
+                ("⏎", n!("edit")),
+                ("d", n!("default folder")),
+                ("-+", n!("minutes")),
+                ("Tab", n!("next tab")),
+                ("Esc", n!("close")),
             ],
             Some(d) if d.tab == settings_dialog::PLAYBACK => &[
-                ("jk", "move"),
-                ("-+", "0.1 s"),
-                ("d", "off"),
-                ("Tab", "next tab"),
-                ("Esc", "close"),
+                ("jk", n!("move")),
+                ("-+", n!("0.1 s")),
+                ("d", n!("off")),
+                ("Tab", n!("next tab")),
+                ("Esc", n!("close")),
             ],
+            Some(d) if d.tab == settings_dialog::LANGUAGE => {
+                &[("jk", n!("move")), ("⏎", n!("apply")), ("Tab", n!("next tab")), ("Esc", n!("close"))]
+            }
             Some(d) if d.tab == settings_dialog::THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == theme_edit::FILE) => &[
-                ("hl", "move"),
-                ("v", "select"),
-                ("y", "copy"),
-                ("↑↓", "fields"),
-                ("⏎", "save"),
-                ("Esc", "cancel"),
+                ("hl", n!("move")),
+                ("v", n!("select")),
+                ("y", n!("copy")),
+                ("↑↓", n!("fields")),
+                ("⏎", n!("save")),
+                ("Esc", n!("cancel")),
             ],
             Some(d) if d.tab == settings_dialog::THEME && d.theme_edit.is_some() => {
-                &[("↑↓ Tab", "fields"), ("⏎", "save"), ("Esc", "cancel")]
+                &[("↑↓ Tab", n!("fields")), ("⏎", n!("save")), ("Esc", n!("cancel"))]
             }
             Some(d) if d.tab == settings_dialog::THEME => &[
-                ("jk", "move"),
-                ("⏎", "apply"),
-                ("n", "new"),
-                ("c", "copy"),
-                ("e", "edit"),
-                ("d", "delete"),
-                ("i", "icons"),
-                ("Esc", "close"),
+                ("jk", n!("move")),
+                ("⏎", n!("apply")),
+                ("n", n!("new")),
+                ("c", n!("copy")),
+                ("e", n!("edit")),
+                ("d", n!("delete")),
+                ("i", n!("icons")),
+                ("Esc", n!("close")),
             ],
-            _ => &[("jk", "move"), ("a", "add"), ("d", "remove"), ("Tab", "next tab"), ("Esc", "close")],
+            _ => &[("jk", n!("move")), ("a", n!("add")), ("d", n!("remove")), ("Tab", n!("next tab")), ("Esc", n!("close"))],
         };
         let (mode, mode_color, keys): (&str, _, &[(&str, &str)]) = if self.settings_dialog.is_some() {
-            (" SETTINGS ", t.search, settings_keys)
+            (n!(" SETTINGS "), t.search, settings_keys)
         } else if self.tag_edit.is_some() {
             (
-                " TAGS ",
+                t!(" TAGS "),
                 t.search,
                 &[
-                    ("Tab", "next field"),
-                    ("⏎", "next · save"),
-                    ("␣", "toggle"),
-                    ("^s", "save"),
-                    ("^u", "clear"),
-                    ("^r", "undo field"),
-                    ("Esc", "close"),
+                    ("Tab", n!("next field")),
+                    ("⏎", n!("next · save")),
+                    ("␣", n!("toggle")),
+                    ("^s", n!("save")),
+                    ("^u", n!("clear")),
+                    ("^r", n!("undo field")),
+                    ("Esc", n!("close")),
                 ],
             )
         } else if let Some(d) = &self.name_dialog {
             if d.replace.is_some() {
-                (" PLAYLIST ", t.search, &[("y", "replace"), ("n", "back")])
+                (n!(" PLAYLIST "), t.search, &[("y", n!("replace")), ("n", n!("back"))])
             } else {
-                (" PLAYLIST ", t.search, &[("⏎", "ok"), ("^u", "clear"), ("Esc", "cancel")])
+                (n!(" PLAYLIST "), t.search, &[("⏎", n!("ok")), ("^u", n!("clear")), ("Esc", n!("cancel"))])
             }
         } else if self.confirm.is_some() {
-            (" PLAYLIST ", t.search, &[("y", "yes"), ("n", "no")])
+            (n!(" PLAYLIST "), t.search, &[("y", n!("yes")), ("n", n!("no"))])
         } else if self.station_edit.is_some() {
             (
-                " STATION ",
+                t!(" STATION "),
                 t.search,
                 &[
-                    ("Tab", "name / URL"),
-                    ("⏎", "next · save"),
-                    ("^u", "clear field"),
-                    ("Esc", "cancel"),
+                    ("Tab", n!("name / URL")),
+                    ("⏎", n!("next · save")),
+                    ("^u", n!("clear field")),
+                    ("Esc", n!("cancel")),
                 ],
             )
         } else if self.confirm_delete.is_some() {
-            (" DELETE ", t.search, &[("y", "delete"), ("n", "keep")])
+            (n!(" DELETE "), t.search, &[("y", n!("delete")), ("n", n!("keep"))])
         } else if self.pending.is_some() {
-            (pending_badge.as_str(), t.search, &[])
+            (pending_badge, t.search, &[])
         } else if self.pl_searching.is_some() {
             (
-                " FIND ",
+                t!(" FIND "),
                 t.search,
-                &[("type", "jump to a match"), ("⏎", "keep · n N next / previous"), ("Esc", "go back")],
+                &[(n!("type"), n!("jump to a match")), ("⏎", n!("keep · n N next / previous")), ("Esc", n!("go back"))],
             )
         } else if self.pl_visual.is_some() {
             (
-                " VISUAL ",
+                t!(" VISUAL "),
                 t.search,
                 &[
-                    ("jk", "move"),
-                    ("␣", "pick"),
-                    ("v", "range"),
-                    ("V", "all"),
-                    ("d", "cut"),
-                    ("JK", "move tracks"),
-                    ("e", "queue"),
-                    ("i", "tags"),
-                    ("Esc", "cancel"),
+                    ("jk", n!("move")),
+                    ("␣", n!("pick")),
+                    ("v", n!("range")),
+                    ("V", n!("all")),
+                    ("d", n!("cut")),
+                    ("JK", n!("move tracks")),
+                    ("e", n!("queue")),
+                    ("i", n!("tags")),
+                    ("Esc", n!("cancel")),
                 ],
             )
         } else if self.visual.is_some() {
             (
-                " VISUAL ",
+                t!(" VISUAL "),
                 t.search,
                 &[
-                    ("jk", "move"),
-                    ("␣", "pick"),
-                    ("v", "range"),
-                    ("V", "all"),
-                    ("i", "edit tags"),
-                    ("p", "add to playlist"),
-                    ("e", "queue"),
-                    ("Esc", "cancel"),
+                    ("jk", n!("move")),
+                    ("␣", n!("pick")),
+                    ("v", n!("range")),
+                    ("V", n!("all")),
+                    ("i", n!("edit tags")),
+                    ("p", n!("add to playlist")),
+                    ("e", n!("queue")),
+                    ("Esc", n!("cancel")),
                 ],
             )
         } else if self.yt_filtering.is_some() {
             (
-                " FILTER ",
+                t!(" FILTER "),
                 t.search,
-                &[("type", "words to match"), ("⏎", "keep filter"), ("Esc", "clear")],
+                &[(n!("type"), n!("words to match")), ("⏎", n!("keep filter")), ("Esc", n!("clear"))],
             )
         } else if self.focus == Focus::Player && !self.searching {
             (
-                " NORMAL ",
+                t!(" NORMAL "),
                 t.accent,
                 &[
-                    ("@play_pause", "play/pause"),
-                    ("@seek_back @seek_forward", "seek"),
-                    ("@prev @next", "prev/next"),
-                    ("@slower @faster", "speed"),
+                    ("@play_pause", n!("play/pause")),
+                    ("@player.seek_back @player.seek_forward", n!("seek")),
+                    ("@prev @next", n!("prev/next")),
+                    ("@slower @faster", n!("speed")),
                     ("@normal_speed", "1×"),
-                    ("@ab_mark", "A-B"),
-                    ("@ab_type", "type A-B"),
-                    ("@volume_up @volume_down", "vol"),
-                    ("@next_visualizer", "visualizer"),
-                    ("@focus_left @focus_down @focus_up @focus_right", "panel"),
+                    ("@ab_mark", n!("A-B")),
+                    ("@ab_type", n!("type A-B")),
+                    ("@volume_up @volume_down", n!("vol")),
+                    ("@next_visualizer", n!("visualizer")),
+                    ("@focus_left @focus_down @focus_up @focus_right", n!("panel")),
                 ],
             )
         } else if self.searching {
             (
-                " SEARCH ",
+                t!(" SEARCH "),
                 t.search,
                 &[
-                    ("type", "filter library"),
-                    ("a:", "artist"),
-                    ("aa:", "album artist"),
-                    ("al:", "album"),
-                    ("t:", "title"),
-                    ("\"…\"", "phrase"),
-                    ("⏎", "keep filter"),
-                    ("Esc", "clear"),
+                    (n!("type"), n!("filter library")),
+                    ("a:", n!("artist")),
+                    ("aa:", n!("album artist")),
+                    ("al:", n!("album")),
+                    ("t:", n!("title")),
+                    ("\"…\"", n!("phrase")),
+                    ("⏎", n!("keep filter")),
+                    ("Esc", n!("clear")),
                 ],
             )
         } else {
             (
-                " NORMAL ",
+                t!(" NORMAL "),
                 t.accent,
                 &[
-                    ("@focus_left @focus_down @focus_up @focus_right", "panel"),
-                    ("@down @up", "move"),
-                    ("@tracks.columns_left @tracks.columns_right", "columns"),
-                    ("@search", "search"),
-                    ("@play_pause", "play/pause"),
-                    ("g", "go to"),
-                    ("@prev @next", "prev/next"),
-                    ("@volume_up @volume_down", "vol"),
-                    ("@shuffle", "shuffle"),
-                    ("@repeat", "repeat"),
-                    ("@tab_playlist-@tab_youtube", "tabs"),
-                    ("@artist_mode", "artist mode"),
-                    ("@rescan", "rescan"),
-                    ("@next_theme", "theme"),
-                    ("@settings", "settings"),
-                    ("@help", "help"),
-                    ("@quit", "quit"),
+                    ("@focus_left @focus_down @focus_up @focus_right", n!("panel")),
+                    ("@down @up", n!("move")),
+                    ("@tracks.columns_left @tracks.columns_right", n!("columns")),
+                    ("@search", n!("search")),
+                    ("@play_pause", n!("play/pause")),
+                    ("g", n!("go to")),
+                    ("@prev @next", n!("prev/next")),
+                    ("@volume_up @volume_down", n!("vol")),
+                    ("@shuffle", n!("shuffle")),
+                    ("@repeat", n!("repeat")),
+                    ("@tab_playlist-@tab_youtube", n!("tabs")),
+                    ("@artist_mode", n!("artist mode")),
+                    ("@rescan", n!("rescan")),
+                    ("@next_theme", n!("theme")),
+                    ("@settings", n!("settings")),
+                    ("@help", n!("help")),
+                    ("@quit", n!("quit")),
                 ],
             )
         };
         let mut spans = vec![
-            Span::from(mode).bg(mode_color).fg(t.on_accent).bold(),
+            Span::from(i18n::tr(mode)).bg(mode_color).fg(t.on_accent).bold(),
             Span::raw(" "),
         ];
         let keys = if self.searching
@@ -7588,7 +7637,12 @@ impl App {
         let keys: Vec<(String, String)> = if self.pending.is_some() {
             pending_keys
         } else {
-            keys.iter().map(|(k, d)| (self.keys.expand(k, true), d.to_string())).collect()
+            keys.iter()
+                .map(|(k, d)| {
+                    let k = if k.contains('@') { self.keys.expand(k, true) } else { i18n::tr(k).to_string() };
+                    (k, i18n::tr(d).to_string())
+                })
+                .collect()
         };
         for (k, d) in keys {
             spans.push(Span::from(k).fg(mode_color).bold());
@@ -7596,8 +7650,8 @@ impl App {
         }
 
         let right = match self.scan_progress {
-            Some((_, 0)) => "Scanning folders…".to_string(),
-            Some((done, total)) => format!("Reading tags {done}/{total}…"),
+            Some((_, 0)) => t!("Scanning folders…").to_string(),
+            Some((done, total)) => t!("Reading tags {done}/{total}…", done = done, total = total),
             None => self.status.clone(),
         };
         let right = Line::from(format!("{right} ").fg(t.muted));
@@ -7630,7 +7684,7 @@ impl App {
     /// `␣ v` or a click on the visualizer: its next look.
     fn next_visualizer(&mut self) {
         self.vis.mode = self.vis.mode.next();
-        self.status = format!("Visualizer: {} (␣ v for the next)", self.vis.mode.label());
+        self.status = t!("Visualizer: {look} (␣ v for the next)", look = self.vis.mode.label());
     }
 }
 
@@ -7701,16 +7755,16 @@ fn draw_confirm_quit(t: &Theme, frame: &mut Frame, area: Rect) {
         .areas(row);
     // Wipe what's underneath first, or the panels would show through.
     frame.render_widget(Clear, dialog);
-    let block = panel(t, " Quit ", true).style(Style::new().bg(t.bg).fg(t.fg));
+    let block = panel(t, t!(" Quit "), true).style(Style::new().bg(t.bg).fg(t.fg));
     frame.render_widget(
         Paragraph::new(vec![
-            Line::from("Music is playing. Quit anyway?"),
+            Line::from(t!("Music is playing. Quit anyway?")),
             Line::from(""),
             Line::from(vec![
                 Span::from("y").fg(t.accent).bold(),
-                Span::from(" quit    ").fg(t.dim),
+                Span::from(t!(" quit    ")).fg(t.dim),
                 Span::from("n").fg(t.accent).bold(),
-                Span::from(" keep listening").fg(t.dim),
+                Span::from(t!(" keep listening")).fg(t.dim),
             ]),
         ])
         .centered()
@@ -7742,7 +7796,7 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &ke
     let col_width = HELP
         .iter()
         .flat_map(|(_, keys)| keys.iter())
-        .map(|(_, d)| 2 + HELP_KEY_WIDTH + Span::from(*d).width())
+        .map(|(_, d)| 2 + HELP_KEY_WIDTH + Span::from(i18n::tr(d)).width())
         .max()
         .unwrap_or(0) as u16
         + 2;
@@ -7782,7 +7836,7 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &ke
         }
     }
     if shown.is_empty() {
-        columns[0] = vec![Line::from("  No keys match".fg(t.dim))];
+        columns[0] = vec![Line::from(t!("  No keys match").fg(t.dim))];
     }
     let tallest = columns.iter().map(Vec::len).max().unwrap_or(0);
     let [row] = Layout::vertical([Constraint::Length(height)])
@@ -7794,22 +7848,22 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &ke
     frame.render_widget(Clear, dialog);
     h.top = h.top.min(tallest.saturating_sub(visible));
     let hint = if h.typing && h.filter.is_empty() {
-        " type to filter · ↑↓ scroll · Esc close "
+        t!(" type to filter · ↑↓ scroll · Esc close ")
     } else if h.typing {
-        " Enter keep · Esc clear "
+        t!(" Enter keep · Esc clear ")
     } else if tallest > visible {
-        " / filter · j/k scroll · Esc close "
+        t!(" / filter · j/k scroll · Esc close ")
     } else {
-        " / filter · Esc close "
+        t!(" / filter · Esc close ")
     };
     let title = if h.typing || !h.filter.is_empty() {
         let cursor = if h.typing { "▏" } else { "" };
         Line::from(vec![
-            Span::from(" Keys  "),
+            Span::from(t!(" Keys  ")),
             Span::from(format!("/{}{cursor} ", h.filter)).fg(t.search),
         ])
     } else {
-        Line::from(" Keys ")
+        Line::from(t!(" Keys "))
     };
     let block = panel(t, "", true)
         .title(title)
@@ -8183,22 +8237,22 @@ fn draw_station_edit(t: &Theme, frame: &mut Frame, area: Rect, ed: &StationEdit)
     let [row] = Layout::vertical([Constraint::Length(8)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
-    let title = if ed.index.is_some() { " Edit station " } else { " Add station " };
+    let title = if ed.index.is_some() { t!(" Edit station ") } else { t!(" Add station ") };
     let block = panel(t, title, true)
-        .title_bottom(Line::from(" Tab switch · Enter save · Esc cancel ".fg(t.dim)).right_aligned())
+        .title_bottom(Line::from(t!(" Tab switch · Enter save · Esc cancel ").fg(t.dim)).right_aligned())
         .style(Style::new().bg(t.bg).fg(t.fg));
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
     let [_, name, url, _, err] = Layout::vertical([Constraint::Length(1); 5]).areas(inner);
     let field_width = inner.width.saturating_sub(10) as usize;
-    frame.render_widget(field_line(t, "Name", 6, &ed.name, !ed.on_url, field_width), name);
-    frame.render_widget(field_line(t, "URL", 6, &ed.url, ed.on_url, field_width), url);
+    frame.render_widget(field_line(t, t!("Name"), 6, &ed.name, !ed.on_url, field_width), name);
+    frame.render_widget(field_line(t, t!("URL"), 6, &ed.url, ed.on_url, field_width), url);
     let hint = match &ed.error {
         Some(e) => Line::from(format!("  {e}").fg(radio::art::REC_RED)),
         None if !ed.on_url && ed.name.text.is_empty() => {
-            Line::from("  An empty name uses the URL's host".fg(t.dim))
+            Line::from(t!("  An empty name uses the URL's host").fg(t.dim))
         }
-        None => Line::from("  Paste works too".fg(t.dim)),
+        None => Line::from(t!("  Paste works too").fg(t.dim)),
     };
     frame.render_widget(hint, err);
 }
@@ -8209,20 +8263,20 @@ fn draw_ab_dialog(t: &Theme, frame: &mut Frame, area: Rect, d: &AbDialog) {
     let [row] = Layout::vertical([Constraint::Length(8)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
-    let block = panel(t, " A-B repeat ", true)
-        .title_bottom(Line::from(" Tab next · Enter loop · Esc cancel ".fg(t.dim)).right_aligned())
+    let block = panel(t, t!(" A-B repeat "), true)
+        .title_bottom(Line::from(t!(" Tab next · Enter loop · Esc cancel ").fg(t.dim)).right_aligned())
         .style(Style::new().bg(t.bg).fg(t.fg));
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
     let [_, a, b, _, msg, msg2] = Layout::vertical([Constraint::Length(1); 6]).areas(inner);
     let w = inner.width.saturating_sub(12) as usize;
-    frame.render_widget(field_line(t, "From (A)", 9, &d.a, !d.on_b, w), a);
-    frame.render_widget(field_line(t, "To (B)", 9, &d.b, d.on_b, w), b);
+    frame.render_widget(field_line(t, t!("From (A)"), 9, &d.a, !d.on_b, w), a);
+    frame.render_widget(field_line(t, t!("To (B)"), 9, &d.b, d.on_b, w), b);
     let (line, line2) = match &d.error {
         Some(e) => (Line::from(format!("  {e}").fg(radio::art::REC_RED)), Line::default()),
         None => (
-            Line::from("  Times like 1:23, 1:23.5 or 83 (seconds).".fg(t.dim)),
-            Line::from("  Both empty: A-B repeat off.".fg(t.dim)),
+            Line::from(t!("  Times like 1:23, 1:23.5 or 83 (seconds).").fg(t.dim)),
+            Line::from(t!("  Both empty: A-B repeat off.").fg(t.dim)),
         ),
     };
     frame.render_widget(line, msg);
@@ -8236,9 +8290,9 @@ fn draw_name_dialog(t: &Theme, frame: &mut Frame, area: Rect, d: &NameDialog, tr
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
     let (title, hint) = match (&d.rename, &d.replace) {
-        (_, Some(_)) => (" Save playlist as ", " y replace · n back "),
-        (Some(_), _) => (" Rename playlist ", " Enter rename · Esc cancel "),
-        (None, _) => (" Save playlist as ", " Enter save · Esc cancel "),
+        (_, Some(_)) => (t!(" Save playlist as "), t!(" y replace · n back ")),
+        (Some(_), _) => (t!(" Rename playlist "), t!(" Enter rename · Esc cancel ")),
+        (None, _) => (t!(" Save playlist as "), t!(" Enter save · Esc cancel ")),
     };
     let block = panel(t, title, true)
         .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
@@ -8247,21 +8301,28 @@ fn draw_name_dialog(t: &Theme, frame: &mut Frame, area: Rect, d: &NameDialog, tr
     frame.render_widget(block, dialog);
     let [_, field, _, msg, msg2] = Layout::vertical([Constraint::Length(1); 5]).areas(inner);
     let w = inner.width.saturating_sub(10) as usize;
-    frame.render_widget(field_line(t, "Name", 6, &d.field, d.replace.is_none(), w), field);
+    frame.render_widget(field_line(t, t!("Name"), 6, &d.field, d.replace.is_none(), w), field);
     let (line, line2) = match (&d.replace, &d.error, &d.rename) {
         (Some(other), _, _) => (
-            Line::from(format!("  “{other}” already exists. Replace it?").fg(t.fg).bold()),
+            Line::from(t!("  “{other}” already exists. Replace it?", other = other).fg(t.fg).bold()),
             Line::from(vec![
                 Span::from("  y").fg(t.accent).bold(),
-                Span::from(" replace    ").fg(t.dim),
+                Span::from(t!(" replace    ")).fg(t.dim),
                 Span::from("n").fg(t.accent).bold(),
-                Span::from(" pick another name").fg(t.dim),
+                Span::from(t!(" pick another name")).fg(t.dim),
             ]),
         ),
         (None, Some(e), _) => (Line::from(format!("  {e}").fg(radio::art::REC_RED)), Line::default()),
-        (None, None, Some(_)) => (Line::from("  Renames the file; the tracks stay the same".fg(t.dim)), Line::default()),
+        (None, None, Some(_)) => (Line::from(t!("  Renames the file; the tracks stay the same").fg(t.dim)), Line::default()),
         (None, None, None) => (
-            Line::from(format!("  {tracks} track{} as a .m3u8 file", if tracks == 1 { "" } else { "s" }).fg(t.dim)),
+            Line::from(
+                if tracks == 1 {
+                    t!("  1 track as a .m3u8 file").to_string()
+                } else {
+                    t!("  {tracks} tracks as a .m3u8 file", tracks = tracks)
+                }
+                .fg(t.dim),
+            ),
             Line::default(),
         ),
     };
@@ -8273,22 +8334,22 @@ fn draw_name_dialog(t: &Theme, frame: &mut Frame, area: Rect, d: &NameDialog, tr
 fn draw_confirm(t: &Theme, frame: &mut Frame, area: Rect, c: &Confirm, current: Option<&str>) {
     let (title, question, detail, yes) = match c {
         Confirm::Delete(name) => (
-            " Delete playlist ",
-            format!("Delete “{name}”?"),
-            "Its file goes; the tracks themselves stay.".to_string(),
-            " delete    ",
+            t!(" Delete playlist "),
+            t!("Delete “{name}”?", name = name),
+            t!("Its file goes; the tracks themselves stay.").to_string(),
+            t!(" delete    "),
         ),
         Confirm::Load(name) => (
-            " Load playlist ",
-            format!("Load “{name}” over the playlist?"),
-            format!("Unsaved changes to “{}” are lost.", current.unwrap_or("Untitled")),
-            " load    ",
+            t!(" Load playlist "),
+            t!("Load “{name}” over the playlist?", name = name),
+            t!("Unsaved changes to “{name}” are lost.", name = current.unwrap_or(t!("Untitled"))),
+            t!(" load    "),
         ),
         Confirm::Close => (
-            " Close playlist ",
-            format!("Close “{}” without saving?", current.unwrap_or("Untitled")),
-            "Its unsaved changes are lost.".to_string(),
-            " close    ",
+            t!(" Close playlist "),
+            t!("Close “{name}” without saving?", name = current.unwrap_or(t!("Untitled"))),
+            t!("Its unsaved changes are lost.").to_string(),
+            t!(" close    "),
         ),
     };
     let text_w = Span::from(question.as_str()).width().max(Span::from(detail.as_str()).width());
@@ -8306,7 +8367,7 @@ fn draw_confirm(t: &Theme, frame: &mut Frame, area: Rect, c: &Confirm, current: 
                 Span::from("y").fg(t.accent).bold(),
                 Span::from(yes).fg(t.dim),
                 Span::from("n").fg(t.accent).bold(),
-                Span::from(" keep it").fg(t.dim),
+                Span::from(t!(" keep it")).fg(t.dim),
             ]),
         ])
         .centered()
@@ -8317,21 +8378,21 @@ fn draw_confirm(t: &Theme, frame: &mut Frame, area: Rect, c: &Confirm, current: 
 
 /// "Delete this station?"
 fn draw_confirm_delete(t: &Theme, frame: &mut Frame, area: Rect, name: &str) {
-    let text = format!("Delete “{name}”?");
+    let text = t!("Delete “{name}”?", name = name);
     let width = (Span::from(text.as_str()).width() as u16 + 6).clamp(30, area.width);
     let [row] = Layout::vertical([Constraint::Length(5)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
-    let block = panel(t, " Delete station ", true).style(Style::new().bg(t.bg).fg(t.fg));
+    let block = panel(t, t!(" Delete station "), true).style(Style::new().bg(t.bg).fg(t.fg));
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(text),
             Line::from(""),
             Line::from(vec![
                 Span::from("y").fg(t.accent).bold(),
-                Span::from(" delete    ").fg(t.dim),
+                Span::from(t!(" delete    ")).fg(t.dim),
                 Span::from("n").fg(t.accent).bold(),
-                Span::from(" keep it").fg(t.dim),
+                Span::from(t!(" keep it")).fg(t.dim),
             ]),
         ])
         .centered()
@@ -8342,36 +8403,38 @@ fn draw_confirm_delete(t: &Theme, frame: &mut Frame, area: Rect, name: &str) {
 
 /// "Library: 8,091 tracks · 12 read · 8,079 unchanged · 352 WMA skipped · 1.2 s"
 fn report_line(r: &ScanReport, total: usize) -> String {
-    let mut s = format!(
-        "Library: {} tracks · {} read · {} unchanged",
-        total, r.read, r.unchanged
+    let mut s = t!(
+        "Library: {total} tracks · {read} read · {unchanged} unchanged",
+        total = total,
+        read = r.read,
+        unchanged = r.unchanged
     );
     if r.removed > 0 {
-        s += &format!(" · {} removed", r.removed);
+        s += &t!(" · {n} removed", n = r.removed);
     }
     if r.unreadable > 0 {
-        s += &format!(" · {} unreadable", r.unreadable);
+        s += &t!(" · {n} unreadable", n = r.unreadable);
     }
     if r.unsupported > 0 {
-        s += &format!(" · {} WMA skipped", r.unsupported);
+        s += &t!(" · {n} WMA skipped", n = r.unsupported);
     }
     s + &format!(" · {:.1} s", r.elapsed.as_secs_f64())
 }
 
-const USAGE: &str = "\
+const USAGE: &str = n!("\
 Usage: tuinamp [OPTIONS] [FOLDER...]        open the TUI, scanning FOLDERs (default: the
                                             folders in Settings; at first ~/Music)
        tuinamp scan [FOLDER...]             scan only, print a report, no TUI
        tuinamp ctl play-pause|play|pause|stop|next|prev
                                             control the running app (bind media keys to this)
        tuinamp --version                    print the version and platform
+       tuinamp --keys                       list every key, as config.toml's [keys] takes them
 
 Options (remembered for the next start):
        --theme NAME                         color theme
        --glyphs nerd|unicode|ascii          icons: Nerd Font glyphs, plain symbols or ASCII
-       tuinamp --keys                       list every key, as config.toml's [keys] takes them
 
-Press T in the app to cycle themes, Space , for settings.";
+Press T in the app to cycle themes, Space , for settings.");
 
 /// "0.1.0 (linux-x86_64)": the version from Cargo.toml, which cargo hands
 /// to the compiler, and the platform as `build.sh` names the binaries.
@@ -8424,6 +8487,7 @@ fn main() -> Result<()> {
     // Your themes first, so config.toml's theme can be one of them.
     let theme_problems = theme::load_user(&theme::user_dir(&settings_files.config_dir()));
     let (mut settings, settings_note) = settings::load(&settings_files);
+    i18n::set(settings.language);
     let (keys, key_problems) =
         keymap::Keymap::from_config(&std::fs::read_to_string(&settings_files.config).unwrap_or_default());
     let mut roots = Vec::new();
@@ -8442,7 +8506,7 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             "-h" | "--help" => {
-                println!("{USAGE}\nThemes: {}", theme::names());
+                println!("{}\n{}{}", i18n::tr(USAGE), t!("Themes: "), theme::names());
                 return Ok(());
             }
             "--glyphs" => {
@@ -8489,7 +8553,7 @@ fn main() -> Result<()> {
     let key_note = match key_problems.len() {
         0 => None,
         1 => key_problems.into_iter().next(),
-        n => Some(format!("{} (and {} more: tuinamp --keys lists them)", key_problems[0], n - 1)),
+        n => Some(t!("{first} (and {more} more: tuinamp --keys lists them)", first = key_problems[0], more = n - 1)),
     };
     if let Some(note) = settings_note.or_else(|| theme_problems.into_iter().next()).or(key_note) {
         app.status = note.clone();

@@ -70,6 +70,8 @@ pub struct Settings {
     pub visualizer: crate::visualizer::Mode,
     /// Nerd Font, Unicode or ASCII icons.
     pub glyphs: crate::glyphs::Mode,
+    /// The language of the app's texts.
+    pub language: crate::i18n::Lang,
 }
 
 /// How many earlier YouTube profiles are kept.
@@ -116,6 +118,7 @@ impl Default for Settings {
             yt_recent: Vec::new(),
             visualizer: crate::visualizer::Mode::Bars,
             glyphs: crate::glyphs::Mode::Nerd,
+            language: crate::i18n::Lang::En,
         }
     }
 }
@@ -212,28 +215,33 @@ pub fn load(files: &Files) -> (Settings, Option<String>) {
         && let Ok(text) = fs::read_to_string(&files.legacy)
     {
         // First start of 0.7.0: move settings.conf over, once.
-        let s = parse_legacy(&text);
+        let mut s = parse_legacy(&text);
+        s.language = crate::i18n::Lang::from_system().unwrap_or(crate::i18n::Lang::En);
         let old = files.legacy.with_extension("conf.old");
         let note = match s.save(files).and_then(|()| fs::rename(&files.legacy, &old)) {
-            Ok(()) => format!(
-                "Settings moved to {} and {}",
-                tilde(&files.config),
-                tilde(&files.state)
-            ),
-            Err(e) => format!("Couldn't move settings.conf to config.toml: {e}"),
+            Ok(()) => t!("Settings moved to {config} and {state}", config = tilde(&files.config), state = tilde(&files.state)),
+            Err(e) => t!("Couldn't move settings.conf to config.toml: {e}", e = e),
         };
         return (s, Some(note));
     }
     let mut note = None;
-    if let Ok(text) = config
-        && let Err(e) = read_config(&text, &mut s)
-    {
-        note = Some(format!("{} has an error, using defaults: {e}", tilde(&files.config)));
+    let mut has_language = false;
+    if let Ok(text) = &config {
+        if let Err(e) = read_config(text, &mut s) {
+            note = Some(t!("{file} has an error, using defaults: {e}", file = tilde(&files.config), e = e));
+        }
+        has_language = text.parse::<DocumentMut>().is_ok_and(|d| d.contains_key("language"));
     }
     if let Ok(text) = fs::read_to_string(&files.state) {
         // A broken state file isn't worth a message: it's the app's own,
         // and rewritten at the next change.
         let _ = read_state(&text, &mut s);
+    }
+    // The first start (or a config from before languages): the system's
+    // language, kept from now on.
+    if !has_language && note.is_none() {
+        s.language = crate::i18n::Lang::from_system().unwrap_or(crate::i18n::Lang::En);
+        let _ = s.save(files);
     }
     (s, note)
 }
@@ -297,6 +305,8 @@ fn template() -> String {
          # A bad value is ignored (that setting keeps its default).\n\
          # Volume, shuffle and the like are kept in state.toml instead.\n\
          \n\
+         # The app's language: en, es, de, fr, it or pt.\n\
+         language = \"en\"\n\
          # Library folders.\n\
          music_dirs = []\n\
          # Color theme, by name:\n\
@@ -370,6 +380,7 @@ fn config_text(doc: Option<DocumentMut>, s: &Settings) -> String {
         set(root, "theme", theme::get(s.theme).name.as_ref().into());
     }
     set(root, "glyphs", s.glyphs.name().into());
+    set(root, "language", s.language.code().into());
     set(root, "fade_out", (s.fade_out as f64 / 10.0).into());
     set(root, "crossfade", (s.crossfade as f64 / 10.0).into());
     let record_dir = s.record_dir.as_deref().map(tilde).unwrap_or_default();
@@ -446,6 +457,9 @@ fn read_config(text: &str, s: &mut Settings) -> Result<(), String> {
     }
     if let Some(i) = doc.get("theme").and_then(Item::as_str).and_then(theme::find) {
         s.theme = i;
+    }
+    if let Some(l) = doc.get("language").and_then(Item::as_str).and_then(crate::i18n::Lang::parse) {
+        s.language = l;
     }
     if let Some(g) = doc.get("glyphs").and_then(Item::as_str).and_then(crate::glyphs::Mode::parse) {
         s.glyphs = g;
@@ -598,6 +612,7 @@ mod tests {
             yt_recent: vec!["firefox:/home/me/.mozilla/firefox/x.default".into(), "/home/me/cookies.txt".into()],
             visualizer: crate::visualizer::Mode::Scope,
             glyphs: crate::glyphs::Mode::Ascii,
+            language: crate::i18n::Lang::Pt,
         }
     }
 
@@ -692,7 +707,7 @@ mod tests {
         )
         .unwrap();
         let (s, note) = load(&f);
-        assert!(note.is_some_and(|n| n.starts_with("Settings moved")));
+        assert!(note.is_some_and(|n| n.contains("config.toml")));
         assert!(!f.legacy.exists() && f.legacy.with_extension("conf.old").exists());
         assert!(f.config.exists() && f.state.exists());
         // And it reads back the same from the new files.

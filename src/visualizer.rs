@@ -78,14 +78,14 @@ impl Mode {
     /// As told in the status line.
     pub fn label(self) -> &'static str {
         match self {
-            Mode::Bars => "spectrum bars",
-            Mode::Mirror => "mirrored bars",
-            Mode::Line => "spectrum line",
-            Mode::Scope => "oscilloscope",
-            Mode::Meter => "loudness meter",
-            Mode::Led => "LED bars",
-            Mode::Dots => "dot bars",
-            Mode::Lumi => "luminance bars",
+            Mode::Bars => t!("spectrum bars"),
+            Mode::Mirror => t!("mirrored bars"),
+            Mode::Line => t!("spectrum line"),
+            Mode::Scope => t!("oscilloscope"),
+            Mode::Meter => t!("loudness meter"),
+            Mode::Led => t!("LED bars"),
+            Mode::Dots => t!("dot bars"),
+            Mode::Lumi => t!("luminance bars"),
         }
     }
 
@@ -337,7 +337,7 @@ impl Visualizer {
             }
         }
         let shown = |db: f32| if db <= METER_FLOOR_DB { "-∞".to_string() } else { format!("{db:.0}") };
-        let numbers = format!("RMS {} dB  peak {} dB", shown(self.level_db), shown(self.peak_db));
+        let numbers = t!("RMS {rms} dB  peak {peak} dB", rms = shown(self.level_db), peak = shown(self.peak_db));
         write(buf, area.x, top, &numbers, area.width, t.muted);
         // The scale: where -40, -20, … fall, if there's room for them.
         if let Some(y) = (top + 3 < area.bottom()).then_some(top + 3) {

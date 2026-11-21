@@ -300,10 +300,10 @@ pub fn next_alike(i: usize) -> usize {
 /// then yours (if any), each in index order.
 pub fn grouped() -> Vec<(&'static str, Vec<usize>)> {
     let of = |light: bool| (0..THEMES.len()).filter(|&i| THEMES[i].light == light).collect();
-    let mut groups = vec![("Dark", of(false)), ("Light", of(true))];
+    let mut groups = vec![(n!("Dark"), of(false)), (n!("Light"), of(true))];
     let yours = THEMES.len()..count();
     if !yours.is_empty() {
-        groups.push(("Yours", yours.collect()));
+        groups.push((n!("Yours"), yours.collect()));
     }
     groups
 }
@@ -340,14 +340,14 @@ pub fn load_user(dir: &Path) -> Vec<String> {
             Ok((name, colors)) => {
                 let taken = THEMES.iter().chain(found.iter()).any(|t| squash(&t.name) == squash(&name));
                 if taken {
-                    problems.push(format!("Theme {file}: there's already a theme called {name}"));
+                    problems.push(t!("Theme {file}: there's already a theme called {name}", file = file, name = name));
                     continue;
                 }
                 let mut t = from_colors(Cow::Owned(name), colors);
                 t.file = Some(path);
                 found.push(t);
             }
-            Err(e) => problems.push(format!("Theme {file}: {e}")),
+            Err(e) => problems.push(t!("Theme {file}: {e}", file = file, e = e)),
         }
     }
     found.sort_by_key(|t| squash(&t.name));
@@ -390,8 +390,8 @@ fn parse(text: &str) -> Result<(String, [u32; 10]), String> {
     for (c, role) in colors.iter_mut().zip(ROLES) {
         let v = doc.get(role).and_then(|v| v.as_str());
         *c = v.and_then(parse_hex).ok_or_else(|| match v {
-            Some(v) => format!("{role} = {v:?} isn't a color like \"#89b4fa\""),
-            None => format!("{role} is missing"),
+            Some(v) => t!("{role} = “{v}” isn't a color like #89b4fa", role = role, v = v),
+            None => t!("{role} is missing", role = role),
         })?;
     }
     Ok((name.to_string(), colors))

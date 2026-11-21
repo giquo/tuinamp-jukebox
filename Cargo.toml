@@ -27,6 +27,9 @@ unicode-width = "0.2"
 # config.toml and state.toml. Format-preserving: saving a change keeps
 # the comments and order of a hand-edited config.
 toml_edit = "0.25"
+# The system language, for the first start (LANG on Linux, macOS and
+# Termux; the user locale on Windows).
+sys-locale = "0.3.2"
 
 # malloc_trim (glibc Linux) and local time for recording file names.
 [target.'cfg(unix)'.dependencies]

@@ -31,16 +31,16 @@ pub const FILE: usize = 1 + ROLES.len();
 
 /// What each color is for, after its name.
 const ROLE_HELP: [&str; 10] = [
-    "background",
-    "selected row, buttons",
-    "text",
-    "secondary text",
-    "faint text, hints",
-    "borders",
-    "1st accent: focus, titles",
-    "2nd accent: search",
-    "3rd accent: playing, seek bar",
-    "4th accent: volume, visualizer",
+    n!("background"),
+    n!("selected row, buttons"),
+    n!("text"),
+    n!("secondary text"),
+    n!("faint text, hints"),
+    n!("borders"),
+    n!("1st accent: focus, titles"),
+    n!("2nd accent: search"),
+    n!("3rd accent: playing, seek bar"),
+    n!("4th accent: volume, visualizer"),
 ];
 
 pub struct ThemeEditor {
@@ -156,30 +156,30 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, ed: &ThemeEditor) {
     let field_width = 10;
     let mut lines = vec![
         Line::from(
-            if ed.editing.is_some() { " Edit theme" } else { " New theme" }
+            if ed.editing.is_some() { t!(" Edit theme") } else { t!(" New theme") }
                 .fg(t.accent)
                 .bold(),
         ),
         Line::default(),
-        field_line(t, "Name", LABEL, &ed.name, ed.row == NAME, width.min(40)),
+        field_line(t, t!("Name"), LABEL, &ed.name, ed.row == NAME, width.min(40)),
     ];
     for (i, (f, role)) in ed.colors.iter().zip(ROLES).enumerate() {
         let mut line = field_line(t, role, LABEL, f, ed.row == i + 1, field_width);
         line.spans.push(Span::raw(" "));
         match theme::parse_hex(&f.text) {
             Some(c) => line.spans.push(Span::from("████").fg(theme::hex(c))),
-            None => line.spans.push(Span::from("not a color").fg(t.search)),
+            None => line.spans.push(Span::from(t!("not a color")).fg(t.search)),
         }
-        line.spans.push(Span::from(format!("  {}", ROLE_HELP[i])).fg(t.dim));
+        line.spans.push(Span::from(format!("  {}", crate::i18n::tr(ROLE_HELP[i]))).fg(t.dim));
         lines.push(line);
     }
     lines.push(path_line(t, ed, LABEL, width));
     lines.push(Line::default());
     // The theme as it is so far, in its own colors.
-    let mut preview = vec![Span::from(format!("  {:<LABEL$}", "Preview")).fg(t.muted).bold()];
+    let mut preview = vec![Span::from(format!("  {:<LABEL$}", t!("Preview"))).fg(t.muted).bold()];
     match ed.parsed() {
         Ok(colors) => preview.extend(swatch(&theme::preview(&ed.name.text, colors))),
-        Err(role) => preview.push(Span::from(format!("{role} isn't a color like #89b4fa")).fg(t.search)),
+        Err(role) => preview.push(Span::from(t!("{role} isn't a color like #89b4fa", role = role)).fg(t.search)),
     }
     lines.push(Line::from(preview));
     if let Some(e) = &ed.error {
@@ -195,7 +195,7 @@ fn path_line(t: &Theme, ed: &ThemeEditor, label: usize, width: usize) -> Line<'s
     let focused = ed.row == FILE;
     let chars: Vec<char> = ed.path_text().chars().collect();
     let label_color = if focused { t.accent } else { t.muted };
-    let mut spans = vec![Span::from(format!("  {:<label$}", "File")).fg(label_color).bold()];
+    let mut spans = vec![Span::from(format!("  {:<label$}", t!("File"))).fg(label_color).bold()];
     let start = if focused { ed.path_cursor.saturating_sub(width.saturating_sub(1)) } else { 0 };
     let sel = ed.path_anchor.map(|a| (a.min(ed.path_cursor), a.max(ed.path_cursor)));
     for (i, c) in chars.iter().enumerate().skip(start).take(width) {
