@@ -29,8 +29,17 @@ pub struct Theme {
     /// A light background (dark text). `T` stays within light or dark
     /// themes, so cycling never flashes from one to the other.
     pub light: bool,
-    /// Background of the whole app. `Color::Reset` keeps the terminal's own.
+    /// Background of the panels. `Color::Reset` keeps the terminal's own.
     pub bg: Color,
+    /// Panels without borders: the screen behind them is `base`, a bit
+    /// darker than `bg`, and shows in the one-cell gap between panels.
+    /// None (the Terminal theme, whose colors can't be mixed) keeps the
+    /// rounded borders.
+    pub base: Option<Color>,
+    /// Background of the panel with focus, a step from `bg` toward
+    /// `surface`, and of dialogs, a step further.
+    pub panel_focus: Color,
+    pub overlay: Color,
     /// Subtle highlight: the playing row, unfocused selections, buttons.
     pub surface: Color,
     /// Background of every other row in lists, so long lists are easier to
@@ -105,6 +114,11 @@ const fn from_colors(name: Cow<'static, str>, c: [u32; 10]) -> Theme {
         file: None,
         light: is_light(c[0]),
         bg: hex(c[0]),
+        // Dark themes darken a third toward black; light ones, whose bg is
+        // near white, a tenth.
+        base: Some(hex(blend(c[0], 0x000000, if is_light(c[0]) { 10 } else { 35 }))),
+        panel_focus: hex(blend(c[0], c[1], 18)),
+        overlay: hex(blend(c[0], c[1], 30)),
         surface: hex(c[1]),
         // A step from bg toward surface, so stripes are subtle.
         stripe: hex(blend(c[0], c[1], 40)),
@@ -131,6 +145,9 @@ const TERMINAL: Theme = Theme {
     // Unknown, really; most terminals are dark.
     light: false,
     bg: Color::Reset,
+    base: None,
+    panel_focus: Color::Reset,
+    overlay: Color::Reset,
     surface: Color::Rgb(45, 45, 60),
     // We don't know the terminal's background, so assume a dark one.
     stripe: Color::Rgb(28, 28, 36),

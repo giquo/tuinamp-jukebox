@@ -37,7 +37,7 @@ use ratatui::{
 };
 
 use crate::{
-    Field, Hit, field_line, panel,
+    Field, Hit, dialog_box, field_line,
     radio::art::REC_RED,
     settings_dialog::{shorten, tilde},
     tag_pattern::{self, Pattern},
@@ -817,9 +817,8 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, ed: &mut TagEditor, hits: 
     } else {
         t!(" Tab next · ^s save · Esc close ")
     };
-    let block = panel(t, &title, true)
-        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
-        .style(Style::new().bg(t.bg).fg(t.fg));
+    let block = dialog_box(t, title.as_str())
+        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned());
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
     hits.push((dialog, Hit::Dialog));

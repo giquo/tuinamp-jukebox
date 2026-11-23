@@ -10,6 +10,15 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Changed
+- Panels without borders: the screen behind them is a little darker than
+  the theme's background, each panel is a block of that background (a
+  step lighter with focus) with its title on the first row, and a free
+  cell between neighbours lets the darker screen show through. The Library
+  tabs sit on that screen, above their panes. Dialogs are a lighter block
+  with the title and hints on their top and bottom rows. Only the Terminal
+  theme keeps the rounded borders, since its colors can't be mixed.
+
 ## [0.8.0] - 2026-11-21
 
 Finding your way around a track and the library.

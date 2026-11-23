@@ -22,7 +22,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthChar;
 
 use crate::{
-    Field, Hit, field_line, line_hits, panel, tabs,
+    Field, Hit, dialog_box, field_line, line_hits, tabs,
     theme::{self, Theme},
     youtube::{self, BrowserProfile, Cached},
 };
@@ -429,9 +429,8 @@ pub fn draw(
     } else {
         t!(" Enter apply · n new · c copy · e edit · d delete · i icons · Esc close ")
     };
-    let block = panel(t, t!(" Settings "), true)
-        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
-        .style(Style::new().bg(t.bg).fg(t.fg));
+    let block = dialog_box(t, t!(" Settings "))
+        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned());
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
     // Everything else stays under the dialog; a tap there does nothing.

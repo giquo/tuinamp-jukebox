@@ -61,7 +61,7 @@ use ratatui::{
         self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
         MouseEventKind,
     },
-    layout::{Constraint, Flex, Layout, Position, Rect},
+    layout::{Constraint, Flex, Layout, Margin, Position, Rect},
     style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
     widgets::{
@@ -118,6 +118,8 @@ enum Screen {
 
 /// Player panel height: borders, title bar, a blank row and 11 rows of
 /// content. When the screen is too short, the blank row goes first.
+/// Without borders the bottom one is the gap under the panel, and the top
+/// one a blank row under the content.
 const PLAYER_HEIGHT: u16 = 15;
 /// Rows the Player's content (below the title bar) needs.
 const PLAYER_CONTENT: u16 = art::ROWS + 6;
@@ -829,6 +831,10 @@ struct App {
     screen: Screen,
     /// Terminal width at the last frame.
     frame_width: u16,
+    /// Where the panels went in the last frame (all but the status bar):
+    /// a borderless panel leaves a free cell only toward a neighbour
+    /// inside it, not at the screen's edge. See `draw_panel`.
+    body: Rect,
     /// Library pane focused last (0 artist, 1 album, 2 tracks). On narrow
     /// screens it decides which panes are shown.
     last_lib_pane: usize,
@@ -1147,6 +1153,7 @@ impl App {
             ab_dialog: None,
             screen: Screen::Wide,
             frame_width: 0,
+            body: Rect::default(),
             last_lib_pane: 0,
             last_was_playlist: false,
             db_path,
@@ -5821,10 +5828,11 @@ impl App {
         let t = self.t();
         // Paint the theme's background and default text color everywhere
         // first; widgets drawn afterwards only override what they set.
+        // Without borders that's the darker screen behind the panels.
         let area = frame.area();
         frame
             .buffer_mut()
-            .set_style(area, Style::new().bg(t.bg).fg(t.fg));
+            .set_style(area, Style::new().bg(t.base.unwrap_or(t.bg)).fg(t.fg));
         self.hits.clear();
         self.animating = false;
 
@@ -5861,6 +5869,7 @@ impl App {
 
         let [body, status] =
             Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+        self.body = body;
         match self.screen {
             Screen::Wide => {
                 let [top, main] =
@@ -5956,9 +5965,8 @@ impl App {
 
     fn draw_player(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
-        let block = panel(t, "", self.focus == Focus::Player);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
+        let focused = self.focus == Focus::Player;
+        let inner = draw_panel(t, frame, area, self.body, focused, panel(t, "", focused));
         self.hits.push((area, Hit::Panel(Focus::Player)));
         // A blank row under the title while there's room for it.
         let gap = u16::from(inner.height > 1 + PLAYER_CONTENT);
@@ -5997,7 +6005,15 @@ impl App {
         // Before `entry` below borrows `self`, since this needs `&mut self`.
         let bars = self.spectrum_bars(self.vis.mode.bars_for(viz.width));
         self.viz_bars = bars.iter().map(|&v| (v * 100.0) as u64).collect();
-        self.animating |= self.vis.draw(t, frame.buffer_mut(), viz, &bars, &self.samples);
+        // The visualizer fades its bars into `bg`, so give it the panel's.
+        let lit;
+        let vis_theme = if focused && t.base.is_some() {
+            lit = Theme { bg: t.panel_focus, ..t.clone() };
+            &lit
+        } else {
+            t
+        };
+        self.animating |= self.vis.draw(vis_theme, frame.buffer_mut(), viz, &bars, &self.samples);
         self.hits.push((viz, Hit::Visualizer));
         // On the radio, the player shows the station instead of a track.
         let radio = self.radio_resume.is_some();
@@ -6360,7 +6376,7 @@ impl App {
         let n = self.yt_lists.len();
         let sel = self.yt_lists_state.selected().filter(|_| n > 0);
         let right = if n == 0 { String::new() } else { position(sel.map_or(0, |i| i + 1), n) };
-        let body = titled_pane(t, frame, area, panel(t, "", focused), &Glyphs::title(self.g().t_my_youtube, t!("My YouTube")), &right);
+        let body = titled_pane(t, frame, area, self.body, focused, panel(t, "", focused), &Glyphs::title(self.g().t_my_youtube, t!("My YouTube")), &right);
         // Whose lists these are, in the row under the title.
         if !self.yt_profile.is_empty() && body.y > area.y {
             let row = Rect { y: body.y - 1, height: 1, ..body };
@@ -6470,6 +6486,8 @@ impl App {
             t,
             frame,
             area,
+            self.body,
+            focused,
             block,
             &Glyphs::title(self.g().t_youtube, t!("Youtube")),
             &position(sel.map_or(0, |i| i + 1), n),
@@ -6580,13 +6598,14 @@ impl App {
         let t = self.t();
         // Wide: stations on the left at full height, the radio beside them.
         // Otherwise the radio on top and a short stations list under it:
-        // borders, title and gap, then STATION_ROWS rows.
+        // borders (if any), title and gap, then STATION_ROWS rows.
         let wide = self.screen == Screen::Wide;
+        let chrome = if t.base.is_some() { 2 } else { 4 };
         let [radio_area, list_area] = if wide {
             let [list, radio] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(area);
             [radio, list]
         } else {
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(4 + STATION_ROWS)]).areas(area)
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(chrome + STATION_ROWS)]).areas(area)
         };
         let focused = matches!(self.focus, Focus::Library(_));
         let n = self.stations.list.len();
@@ -6595,6 +6614,8 @@ impl App {
             t,
             frame,
             list_area,
+            self.body,
+            focused,
             panel(t, "", focused),
             &Glyphs::title(self.g().t_stations, t!("Stations")),
             &position(sel.map_or(0, |i| i + 1), n),
@@ -6651,16 +6672,15 @@ impl App {
             ));
         }
 
-        let block = panel(t, "", false);
-        let inner = block.inner(radio_area);
-        frame.render_widget(block, radio_area);
+        let inner = draw_panel(t, frame, radio_area, self.body, false, panel(t, "", false));
         let [head, _, inner] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Fill(1),
         ])
         .areas(inner);
-        frame.render_widget(Line::from(format!(" {}", Glyphs::title(self.g().t_on_air, t!("On air"))).fg(t.title).bold()), head);
+        let title_color = if t.base.is_some() { t.muted } else { t.title };
+        frame.render_widget(Line::from(format!(" {}", Glyphs::title(self.g().t_on_air, t!("On air"))).fg(title_color).bold()), head);
         self.draw_radio_art(frame, inner);
     }
 
@@ -6803,9 +6823,7 @@ impl App {
     fn draw_playlist(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let focused = self.focus == Focus::Playlist;
-        let block = panel(t, "", focused);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
+        let inner = draw_panel(t, frame, area, self.body, focused, panel(t, "", focused));
         self.hits.push((area, Hit::Panel(Focus::Playlist)));
         let [tab_bar, inner, status_bar] = Layout::vertical([
             Constraint::Length(1),
@@ -7072,12 +7090,21 @@ impl App {
                 BorderType::Rounded
             })
             .border_style(border);
-        let inner = block.inner(area);
-        frame.render_widget(block, area);
+        // Without borders there's no box around the tabs and the panes:
+        // the tab bar sits on the screen's background, lined up with the
+        // panes' text, and each pane is a panel of its own.
+        let inner = if t.base.is_some() {
+            area
+        } else {
+            let inner = block.inner(area);
+            frame.render_widget(block, area);
+            inner
+        };
         self.hits
             .push((area, Hit::Panel(Focus::Library(self.last_lib_pane))));
         let [tab_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+        let tab_bar = if t.base.is_some() { tab_bar.inner(Margin::new(1, 0)) } else { tab_bar };
         let tab_line = tabs(t, &[&Glyphs::title(self.g().t_library, t!("Library")), &Glyphs::title(self.g().t_radio, t!("Radio")), &Glyphs::title(self.g().t_youtube, t!("Youtube"))], self.main_tab);
         line_hits(
             &mut self.hits,
@@ -7145,6 +7172,8 @@ impl App {
             t,
             frame,
             artist_area,
+            self.body,
+            focused(0),
             panel(t, "", focused(0)),
             artist_title,
             &position(b.sel[0], b.artists.len()),
@@ -7189,6 +7218,8 @@ impl App {
             t,
             frame,
             album_area,
+            self.body,
+            focused(1),
             panel(t, "", focused(1)),
             &Glyphs::title(self.g().t_album, t!("Album")),
             &position(b.sel[1], b.albums.len()),
@@ -7245,6 +7276,8 @@ impl App {
             t,
             frame,
             track_area,
+            self.body,
+            focused(2),
             panel(t, "", focused(2)),
             &Glyphs::title(self.g().t_tracks, t!("Tracks")),
             // Tracks has no "All" row, so row 0 is track 1.
@@ -7682,7 +7715,7 @@ fn draw_confirm_quit(t: &Theme, frame: &mut Frame, area: Rect) {
         .areas(row);
     // Wipe what's underneath first, or the panels would show through.
     frame.render_widget(Clear, dialog);
-    let block = panel(t, t!(" Quit "), true).style(Style::new().bg(t.bg).fg(t.fg));
+    let block = dialog_box(t, t!(" Quit "));
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(t!("Music is playing. Quit anyway?")),
@@ -7792,10 +7825,8 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &ke
     } else {
         Line::from(t!(" Keys "))
     };
-    let block = panel(t, "", true)
-        .title(title)
-        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
-        .style(Style::new().bg(t.bg).fg(t.fg));
+    let block = dialog_box(t, title)
+        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned());
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
     let areas = Layout::horizontal(vec![Constraint::Length(col_width); columns.len()]).split(inner);
@@ -7811,25 +7842,75 @@ fn panel<'a>(t: &Theme, title: &'a str, focused: bool) -> Block<'a> {
         .title(title)
 }
 
+/// Draws a panel and returns the area for its content.
+///
+/// Most themes draw it without a border: a block of `bg` (`panel_focus`
+/// with focus) over the darker `base`. If another panel follows to the
+/// right or below, inside `bounds`, its last column or row stays free so
+/// `base` shows between the two. The content keeps a column of margin on
+/// each side, where the border used to be.
+///
+/// The Terminal theme can't mix colors, so it keeps the borders: `block`
+/// is drawn as it is (a `panel`, maybe recolored or thick for a search).
+fn draw_panel(t: &Theme, frame: &mut Frame, area: Rect, bounds: Rect, focused: bool, block: Block) -> Rect {
+    let Some(_) = t.base else {
+        let inner = block.inner(area);
+        frame.render_widget(block, area);
+        return inner;
+    };
+    let mut r = area;
+    if r.right() < bounds.right() && r.width > 1 {
+        r.width -= 1;
+    }
+    if r.bottom() < bounds.bottom() && r.height > 1 {
+        r.height -= 1;
+    }
+    frame
+        .buffer_mut()
+        .set_style(r, Style::new().bg(if focused { t.panel_focus } else { t.bg }));
+    r.inner(Margin::new(1, 0))
+}
+
+/// A dialog's box: rounded borders, or, without them, blank borders on the
+/// `overlay` color, so the title and hints keep their rows and every
+/// dialog its layout.
+fn dialog_box<'a>(t: &Theme, title: impl Into<Line<'a>>) -> Block<'a> {
+    let block = Block::bordered().title(title);
+    match t.base {
+        None => block
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(t.accent))
+            .style(Style::new().bg(t.bg).fg(t.fg)),
+        Some(_) => block
+            .border_set(ratatui::symbols::border::EMPTY)
+            .title_style(Style::new().fg(t.accent).bold())
+            .style(Style::new().bg(t.overlay).fg(t.fg)),
+    }
+}
+
 /// "X/Y" for a pane title: selected entry X of Y. In the artist and album
 /// panes row 0 is "All", so the real entries are 1..=Y and All shows as 0.
 fn position(x: usize, y: usize) -> String {
     format!("{x}/{y}")
 }
 
-/// Draws a closed box with `title` in bold on its first inner row (and
-/// `right` dimmed on the same row's right edge) and a blank row under it,
-/// and returns the area left for the pane's content.
+/// Draws a panel (see `draw_panel`) with `title` in bold on its first
+/// row (and `right` dimmed on the same row's right edge) and a blank row
+/// under it, and returns the area left for the pane's content. Without
+/// borders the title is what shows focus, so it fades without it.
+#[allow(clippy::too_many_arguments)]
 fn titled_pane(
     t: &Theme,
     frame: &mut Frame,
     area: Rect,
+    bounds: Rect,
+    focused: bool,
     block: Block,
     title: &str,
     right: &str,
 ) -> Rect {
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let inner = draw_panel(t, frame, area, bounds, focused, block);
+    let title_color = if focused || t.base.is_none() { t.title } else { t.muted };
     let [head, _, body] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
@@ -7838,7 +7919,7 @@ fn titled_pane(
     .areas(inner);
     // Style the spans, not the lines: a Line's own style covers its whole
     // row, so the second one would recolor the first.
-    frame.render_widget(Line::from(format!(" {title}").fg(t.title).bold()), head);
+    frame.render_widget(Line::from(format!(" {title}").fg(title_color).bold()), head);
     frame.render_widget(Line::from(format!("{right} ").fg(t.dim)).right_aligned(), head);
     body
 }
@@ -8165,9 +8246,8 @@ fn draw_station_edit(t: &Theme, frame: &mut Frame, area: Rect, ed: &StationEdit)
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
     let title = if ed.index.is_some() { t!(" Edit station ") } else { t!(" Add station ") };
-    let block = panel(t, title, true)
-        .title_bottom(Line::from(t!(" Tab switch · Enter save · Esc cancel ").fg(t.dim)).right_aligned())
-        .style(Style::new().bg(t.bg).fg(t.fg));
+    let block = dialog_box(t, title)
+        .title_bottom(Line::from(t!(" Tab switch · Enter save · Esc cancel ").fg(t.dim)).right_aligned());
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
     let [_, name, url, _, err] = Layout::vertical([Constraint::Length(1); 5]).areas(inner);
@@ -8190,9 +8270,8 @@ fn draw_ab_dialog(t: &Theme, frame: &mut Frame, area: Rect, d: &AbDialog) {
     let [row] = Layout::vertical([Constraint::Length(8)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
-    let block = panel(t, t!(" A-B repeat "), true)
-        .title_bottom(Line::from(t!(" Tab next · Enter loop · Esc cancel ").fg(t.dim)).right_aligned())
-        .style(Style::new().bg(t.bg).fg(t.fg));
+    let block = dialog_box(t, t!(" A-B repeat "))
+        .title_bottom(Line::from(t!(" Tab next · Enter loop · Esc cancel ").fg(t.dim)).right_aligned());
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
     let [_, a, b, _, msg, msg2] = Layout::vertical([Constraint::Length(1); 6]).areas(inner);
@@ -8221,9 +8300,8 @@ fn draw_name_dialog(t: &Theme, frame: &mut Frame, area: Rect, d: &NameDialog, tr
         (Some(_), _) => (t!(" Rename playlist "), t!(" Enter rename · Esc cancel ")),
         (None, _) => (t!(" Save playlist as "), t!(" Enter save · Esc cancel ")),
     };
-    let block = panel(t, title, true)
-        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned())
-        .style(Style::new().bg(t.bg).fg(t.fg));
+    let block = dialog_box(t, title)
+        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned());
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
     let [_, field, _, msg, msg2] = Layout::vertical([Constraint::Length(1); 5]).areas(inner);
@@ -8284,7 +8362,7 @@ fn draw_confirm(t: &Theme, frame: &mut Frame, area: Rect, c: &Confirm, current: 
     let [row] = Layout::vertical([Constraint::Length(6)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
-    let block = panel(t, title, true).style(Style::new().bg(t.bg).fg(t.fg));
+    let block = dialog_box(t, title);
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(question.fg(t.fg).bold()),
@@ -8310,7 +8388,7 @@ fn draw_confirm_delete(t: &Theme, frame: &mut Frame, area: Rect, name: &str) {
     let [row] = Layout::vertical([Constraint::Length(5)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
-    let block = panel(t, t!(" Delete station "), true).style(Style::new().bg(t.bg).fg(t.fg));
+    let block = dialog_box(t, t!(" Delete station "));
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(text),
