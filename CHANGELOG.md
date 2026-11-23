@@ -10,6 +10,10 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-22
+
+Flat panels.
+
 ### Changed
 - Panels without borders: the screen behind them is a little darker than
   the theme's background, each panel is a block of that background (a
@@ -497,7 +501,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.5.1...v0.6.0
