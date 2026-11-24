@@ -65,7 +65,7 @@ use ratatui::{
     style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
     widgets::{
-        Block, BorderType, Cell, Clear, LineGauge, List, ListItem, ListState, Paragraph, Row,
+        Block, BorderType, Cell, Clear, List, ListItem, ListState, Paragraph, Row,
         Table, TableState, Wrap,
     },
 };
@@ -77,8 +77,6 @@ use settings_dialog::{FolderInfo, SettingsDialog};
 use theme::Theme;
 use glyphs::Glyphs;
 
-/// Length of the volume line in the player's controls row.
-const VOLUME_BAR: u16 = 11;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Repeat {
@@ -107,22 +105,61 @@ enum PlayFrom {
 /// How the panels are arranged, picked from the terminal size each frame.
 #[derive(Clone, Copy, PartialEq)]
 enum Screen {
-    /// Player | Playlist on top, the library below.
+    /// The Playlist right of the main panel.
     Wide,
-    /// Too narrow for side by side: Player, Playlist and Library stacked.
-    Stacked,
-    /// Narrow and short: the Player plus whichever of Playlist / Library
-    /// was focused last.
-    Short,
+    /// The Playlist under the main panel (or in its place).
+    Narrow,
 }
 
-/// Player panel height: borders, title bar, a blank row and 11 rows of
-/// content. When the screen is too short, the blank row goes first.
-/// Without borders the bottom one is the gap under the panel, and the top
-/// one a blank row under the content.
-const PLAYER_HEIGHT: u16 = 15;
-/// Rows the Player's content (below the title bar) needs.
-const PLAYER_CONTENT: u16 = art::ROWS + 6;
+/// What the screen's height leaves room for, under the Player.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tier {
+    /// Everything: Artist and Album over Tracks (wide), or over the
+    /// Playlist (narrow).
+    Full,
+    /// One area under the Player: Artist and Album, or Tracks in their
+    /// place (and on a narrow screen the Playlist too).
+    Single,
+    /// The Player alone.
+    PlayerOnly,
+    /// The Player alone, small: no art, no visualizer.
+    Compact,
+    /// Not even that fits: a note saying so.
+    TooSmall,
+}
+
+impl Tier {
+    /// `bordered`: whether the panels have borders (the Terminal theme),
+    /// which takes rows; see `min_height`.
+    fn of(width: u16, height: u16, bordered: bool) -> Self {
+        if width < MIN_WIDTH || height < min_height(bordered) {
+            return Tier::TooSmall;
+        }
+        // Under the status line and the Player.
+        let Some(below) = height.checked_sub(1 + PLAYER_HEIGHT) else {
+            return Tier::Compact;
+        };
+        if below >= 1 + LIBRARY_TOP_ROWS + REST_MIN_ROWS {
+            Tier::Full
+        } else if below >= ZONE_MIN_ROWS {
+            Tier::Single
+        } else {
+            Tier::PlayerOnly
+        }
+    }
+
+    /// Whether anything shows under the Player.
+    fn has_panels(self) -> bool {
+        matches!(self, Tier::Full | Tier::Single)
+    }
+}
+
+/// Player panel height: borders, a free row, the title, 12 rows of
+/// content and a free row. Without borders the bottom one is the gap under
+/// the panel, and the top one a 13th row of content.
+const PLAYER_HEIGHT: u16 = 17;
+/// Rows of the seek bar: a waveform SEEK_ROWS × 4 braille dots tall.
+const SEEK_ROWS: u16 = 3;
 
 /// What the session files hold: the playlist's and the queue's paths, and
 /// the rest. See `App::session_now`.
@@ -142,22 +179,48 @@ const TICK: Duration = Duration::from_millis(50);
 /// something changed that nothing told the loop about.
 const IDLE_REDRAW: Duration = Duration::from_secs(1);
 
-/// Below this width the Player and Playlist stop sitting side by side.
-const WIDE_MIN_WIDTH: u16 = 120;
-/// Height needed to stack Player, Playlist and Library (and the status bar).
-const STACKED_MIN_HEIGHT: u16 = 38;
+/// From this width the Playlist sits right of the main panel (at 30%,
+/// its 30 columns); below it, under it.
+const WIDE_MIN_WIDTH: u16 = 100;
+/// Where the source lives (Settings → About).
+const REPO_URL: &str = "github.com/giquo/tuinamp-jukebox";
+/// The narrowest the Player fits in; below it, or below `min_height`, only
+/// a note that the terminal is too small.
+const MIN_WIDTH: u16 = 60;
+/// Tracks shown in place of the compact Player (`g t`) must show at least
+/// this many tracks; see `min_height`.
+const MIN_TRACK_ROWS: u16 = 3;
+
+/// The shortest screen where Tracks, in the Player's place, still shows
+/// MIN_TRACK_ROWS tracks: the status line, the tab bar, Tracks' title, the
+/// free row under it, its header and its footer; with borders, the main
+/// panel's and Tracks' too.
+const fn min_height(bordered: bool) -> u16 {
+    let chrome = if bordered { 10 } else { 6 };
+    chrome + MIN_TRACK_ROWS
+}
+/// Rows Tracks (wide) or the Playlist (narrow) need under Artist and Album
+/// for both to show; with fewer, Tracks takes Artist and Album's place.
+const REST_MIN_ROWS: u16 = 10;
+/// Rows the one area under the Player needs; with fewer, only the Player
+/// shows.
+const ZONE_MIN_ROWS: u16 = 15;
 /// Library width needed for two of Artist / Album / Tracks; below it, one.
 const TWO_PANES_MIN_WIDTH: u16 = 70;
+/// How tall Artist and Album are, side by side over Tracks (wide) or the
+/// Playlist (narrow).
+const LIBRARY_TOP_ROWS: u16 = 12;
 /// Station rows shown under the radio when the Radio tab isn't side by side.
 const STATION_ROWS: u16 = 4;
 
-/// Which panel receives j/k. Laid out like the screen:
+/// Which panel receives j/k. Laid out like a wide screen:
 ///
 /// ```text
-///   Player          | Playlist
-///   Artist | Album  | Tracks
+///   Player
+///   Artist | Album | Playlist
+///   Tracks         |
 /// ```
-/// Ctrl+h/j/k/l moves between them.
+/// Ctrl+h/j/k/l moves between them; see `move_focus`.
 #[derive(Clone, Copy, PartialEq)]
 enum Focus {
     Player,
@@ -185,8 +248,13 @@ enum Hit {
     Repeat,
     /// The seek bar itself (without the time label).
     Seek,
-    /// The volume line (without its label).
+    /// The volume bar (without its label): standing up, or lying down in
+    /// the compact Player.
     Volume,
+    /// The EQ toggle (not there yet).
+    Eq,
+    /// The Player's title: Settings → About.
+    About,
     /// The volume label: mute.
     Mute,
     /// Inside a dialog, where nothing more specific was tapped.
@@ -301,8 +369,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@half_page_down @half_page_up", n!("move half a page")),
             ("@top @bottom", n!("top / bottom")),
             ("@focus_left @focus_down @focus_up @focus_right", n!("move between panels")),
-            ("@tab_playlist @tab_manage @tab_queue", n!("Playlist · Manage · Queue")),
             ("@tab_library @tab_radio @tab_youtube", n!("Library · Radio · Youtube")),
+            ("@tab_playlist @tab_manage @tab_queue", n!("Playlist · Manage · Queue")),
             ("@enter", n!("play selected track or album (else play/pause)")),
             ("@play_pause", n!("play / pause")),
             ("@stop", n!("stop")),
@@ -326,7 +394,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@artist_mode", n!("artist / album artist")),
             ("@rescan", n!("rescan library")),
             ("@next_theme", n!("next theme (light or dark)")),
-            ("@next_visualizer", n!("next visualizer: bars, mirror, line, scope, meter, LED, dots, lumi")),
+            ("@next_visualizer", n!("next visualizer: bars, mirror, mirror L/R, line, scope, meter, LED, dots, lumi")),
             ("@settings", n!("settings: folders, theme, fades, radio, YouTube")),
             ("@help", n!("this cheatsheet (type to filter it)")),
             ("@quit", n!("quit")),
@@ -831,6 +899,13 @@ struct App {
     screen: Screen,
     /// Terminal width at the last frame.
     frame_width: u16,
+    /// What the height leaves room for; see `Tier`.
+    tier: Tier,
+    /// The terminal's kitty graphics, for real album art; see
+    /// `art::kitty_picker`.
+    kitty: Option<ratatui_image::picker::Picker>,
+    /// The panel that had focus when the screen got too short for it.
+    hidden_focus: Option<Focus>,
     /// Where the panels went in the last frame (all but the status bar):
     /// a borderless panel leaves a free cell only toward a neighbour
     /// inside it, not at the screen's edge. See `draw_panel`.
@@ -852,7 +927,7 @@ struct App {
     /// Folders this session scans: the saved `music_dirs`, or the ones
     /// given on the command line.
     roots: Vec<PathBuf>,
-    /// Library folders as saved in the settings (Settings → Library).
+    /// Library folders as saved in the settings (Settings → General).
     music_dirs: Vec<PathBuf>,
     /// `roots` came from the command line rather than the settings.
     roots_from_cli: bool,
@@ -956,7 +1031,7 @@ struct App {
     record_back_minutes: u32,
     record_dir: Option<PathBuf>,
     /// Fade out on pause / stop, and crossfade between tracks, in tenths
-    /// of a second (Settings → Playback).
+    /// of a second (Settings → General).
     fade_out: u16,
     crossfade: u16,
     /// Days unplayed before a cached YouTube song goes (0: never).
@@ -1153,6 +1228,9 @@ impl App {
             ab_dialog: None,
             screen: Screen::Wide,
             frame_width: 0,
+            tier: Tier::Full,
+            kitty: None,
+            hidden_focus: None,
             body: Rect::default(),
             last_lib_pane: 0,
             last_was_playlist: false,
@@ -2948,7 +3026,7 @@ impl App {
     /// Settings: it closes once a profile is chosen.
     fn quick_yt_profile(&mut self) {
         let mut d = SettingsDialog::new(self.theme);
-        d.tab = settings_dialog::YOUTUBE;
+        d.show(settings_dialog::YOUTUBE);
         d.picker = Some(settings_dialog::ProfilePicker::new(&self.yt_profile));
         d.quick = true;
         self.settings_dialog = Some(d);
@@ -3509,52 +3587,42 @@ impl App {
         }
     }
 
-    /// Ctrl+h/j/k/l: move focus to the panel in that direction.
+    /// Ctrl+h/j/k/l: move focus to the panel in that direction. Tracks
+    /// counts as under Artist and Album, even where it takes their place.
     fn move_focus(&mut self, dir: char) {
         use Focus::*;
+        // With the Player alone, the panels take turns in its place, laid
+        // out as on a narrow screen.
+        let wide = self.screen == Screen::Wide && self.tier.has_panels();
+        let library = self.main_tab == 0;
+        // Radio has no Playlist.
+        let playlist = self.main_tab != 1;
         // The Youtube tab: My YouTube on the left, the results beside it.
         if self.main_tab == 2 {
-            let wide = self.screen == Screen::Wide;
             match (self.focus, dir) {
                 (Library(_), 'h') => return self.yt_side = true,
+                (Library(_), 'l') if wide && !self.yt_side => return self.focus = Playlist,
                 (Library(_), 'l') => return self.yt_side = false,
-                // My YouTube sits under the Player, the results under the
-                // Playlist.
-                (Library(_), 'k') if wide => return self.focus = if self.yt_side { Player } else { Playlist },
-                (Player, 'j') if wide => {
-                    self.focus = Library(self.last_lib_pane);
-                    return self.yt_side = true;
-                }
-                (Playlist, 'j') if wide => {
+                (Playlist, 'h') if wide => {
                     self.focus = Library(self.last_lib_pane);
                     return self.yt_side = false;
                 }
                 _ => {}
             }
         }
-        if self.screen != Screen::Wide {
-            // Stacked top to bottom: Player, Playlist, Library.
-            self.focus = match (self.focus, dir) {
-                (Player, 'j') => Playlist,
-                (Playlist, 'j') => Library(self.last_lib_pane),
-                (Playlist, 'k') => Player,
-                (Library(_), 'k') => Playlist,
-                (Library(p), 'h') => Library(p.saturating_sub(1)),
-                (Library(p), 'l') => Library((p + 1).min(2)),
-                (f, _) => f,
-            };
-            return;
-        }
         self.focus = match (self.focus, dir) {
-            (Player, 'l') => Playlist,
-            (Playlist, 'h') => Player,
-            (Player, 'j') => Library(0),
-            (Playlist, 'j') => Library(2),
-            (Library(p), 'h') => Library(p.saturating_sub(1)),
-            (Library(p), 'l') => Library((p + 1).min(2)),
-            // Tracks sits under the Playlist, Artist/Album under the Player.
-            (Library(2), 'k') => Playlist,
-            (Library(_), 'k') => Player,
+            (Player, 'j') => Library(self.last_lib_pane),
+            (Library(0), 'l') if library => Library(1),
+            (Library(1), 'h') if library => Library(0),
+            (Library(0 | 1), 'j') if library => Library(2),
+            (Library(2), 'k') if library => Library(1),
+            // Wide: the Playlist on the right.
+            (Library(1 | 2), 'l') if wide && library => Playlist,
+            (Playlist, 'h') if wide => Library(self.last_lib_pane),
+            // Narrow: the Playlist under the main panel.
+            (Library(_), 'j') if !wide && playlist => Playlist,
+            (Playlist, 'k') if !wide => Library(self.last_lib_pane),
+            (Library(_) | Playlist, 'k') => Player,
             (f, _) => f,
         };
     }
@@ -3647,7 +3715,7 @@ impl App {
     /// Keys while the Settings dialog is open.
     fn on_settings_key(&mut self, key: KeyEvent) {
         use settings_dialog::{
-            BACK_MINUTES, CLEAN, CROSSFADE, LIBRARY, PLAYBACK, PROFILE, RADIO, RECORD_DIR, TABS, THEME, YOUTUBE,
+            BACK_MINUTES, CLEAN, LIBRARY, PLAYBACK, PROFILE, RADIO, RECORD_DIR, TABS, THEME, YOUTUBE,
         };
         let themes_dir = self.themes_dir();
         let Some(d) = &mut self.settings_dialog else { return };
@@ -3706,6 +3774,7 @@ impl App {
         }
 
         // Typing a folder's path.
+        let page = d.page();
         if let Some(field) = &mut d.adding {
             let len = field.text.chars().count();
             match key.code {
@@ -3713,14 +3782,14 @@ impl App {
                     d.adding = None;
                     self.end_quick_settings();
                 }
-                KeyCode::Enter if d.tab == RADIO => self.set_record_dir(),
-                KeyCode::Enter if d.tab == YOUTUBE => {
+                KeyCode::Enter if page == RADIO => self.set_record_dir(),
+                KeyCode::Enter if page == YOUTUBE => {
                     self.set_yt_profile();
                     self.end_quick_settings();
                 }
                 KeyCode::Enter => self.add_music_dir(),
                 KeyCode::Tab => {
-                    let files = d.tab == YOUTUBE;
+                    let files = page == YOUTUBE;
                     if settings_dialog::complete(field, files) == 0 {
                         d.error = Some(if files { t!("No file starts like that") } else { t!("No folder starts like that") }.into());
                     }
@@ -3779,14 +3848,29 @@ impl App {
             KeyCode::Esc | KeyCode::Char('q') => self.settings_dialog = None,
             // On a cached song, h / l scroll its name instead (Tab still
             // goes to the next tab).
-            KeyCode::Char('h') | KeyCode::Left if d.tab == YOUTUBE && d.yt_selected().is_some() => d.scroll_yt(-4),
-            KeyCode::Char('l') | KeyCode::Right if d.tab == YOUTUBE && d.yt_selected().is_some() => d.scroll_yt(4),
+            KeyCode::Char('h') | KeyCode::Left if d.page() == YOUTUBE && d.yt_selected().is_some() => d.scroll_yt(-4),
+            KeyCode::Char('l') | KeyCode::Right if d.page() == YOUTUBE && d.yt_selected().is_some() => d.scroll_yt(4),
             KeyCode::Tab | KeyCode::Char('l') | KeyCode::Right => d.tab = (d.tab + 1) % TABS.len(),
             KeyCode::BackTab | KeyCode::Char('h') | KeyCode::Left => {
                 d.tab = (d.tab + TABS.len() - 1) % TABS.len()
             }
-            KeyCode::Char(c @ '1'..='6') => d.tab = c as usize - '1' as usize,
-            _ if d.tab == settings_dialog::LANGUAGE => match key.code {
+            KeyCode::Char(c @ '1'..='5') => d.tab = c as usize - '1' as usize,
+            // General: one list across its three sections.
+            _ if matches!(d.page(), LIBRARY | RADIO | PLAYBACK)
+                && matches!(
+                    key.code,
+                    KeyCode::Char('j' | 'k' | 'g' | 'G') | KeyCode::Down | KeyCode::Up | KeyCode::Home | KeyCode::End
+                ) =>
+            {
+                let delta = match key.code {
+                    KeyCode::Char('j') | KeyCode::Down => 1,
+                    KeyCode::Char('k') | KeyCode::Up => -1,
+                    KeyCode::Char('g') | KeyCode::Home => isize::MIN / 2,
+                    _ => isize::MAX / 2,
+                };
+                d.move_general(delta, folders);
+            }
+            _ if d.page() == settings_dialog::LANGUAGE => match key.code {
                 KeyCode::Char('j') | KeyCode::Down => d.language = (d.language + 1).min(i18n::Lang::ALL.len() - 1),
                 KeyCode::Char('k') | KeyCode::Up => d.language = d.language.saturating_sub(1),
                 KeyCode::Char('g') | KeyCode::Home => d.language = 0,
@@ -3797,7 +3881,7 @@ impl App {
                 }
                 _ => {}
             },
-            _ if d.tab == YOUTUBE => match key.code {
+            _ if d.page() == YOUTUBE => match key.code {
                 KeyCode::Char('j') | KeyCode::Down => d.move_yt(1),
                 KeyCode::Char('k') | KeyCode::Up => d.move_yt(-1),
                 KeyCode::PageDown => d.move_yt(10),
@@ -3821,17 +3905,13 @@ impl App {
                 KeyCode::Char('S') => d.flip_yt_sort(),
                 _ => {}
             },
-            _ if d.tab == PLAYBACK => match key.code {
-                KeyCode::Char('j') | KeyCode::Down => d.playback_row = CROSSFADE,
-                KeyCode::Char('k') | KeyCode::Up => d.playback_row = settings_dialog::FADE_OUT,
+            _ if d.page() == PLAYBACK => match key.code {
                 KeyCode::Char('+' | '=') => self.change_fade(1),
                 KeyCode::Char('-') => self.change_fade(-1),
                 KeyCode::Char('d') | KeyCode::Delete => self.change_fade(i32::MIN / 2),
                 _ => {}
             },
-            _ if d.tab == RADIO => match key.code {
-                KeyCode::Char('j') | KeyCode::Down => d.radio_row = BACK_MINUTES,
-                KeyCode::Char('k') | KeyCode::Up => d.radio_row = RECORD_DIR,
+            _ if d.page() == RADIO => match key.code {
                 KeyCode::Enter | KeyCode::Char('e') if d.radio_row == RECORD_DIR => {
                     let dir = self.record_dir.clone().unwrap_or_else(radio::record::default_dir);
                     d.adding = Some(Field::new(&settings_dialog::tilde(&dir)));
@@ -3847,7 +3927,7 @@ impl App {
                 KeyCode::Char('-') if d.radio_row == BACK_MINUTES => self.change_back_minutes(-1),
                 _ => {}
             },
-            _ if d.tab == THEME => match key.code {
+            _ if d.page() == THEME => match key.code {
                 KeyCode::Char('j') | KeyCode::Down => d.move_theme(1),
                 KeyCode::Char('k') | KeyCode::Up => d.move_theme(-1),
                 KeyCode::PageDown => d.move_theme(10),
@@ -3878,11 +3958,7 @@ impl App {
                 }
                 _ => {}
             },
-            _ if d.tab == LIBRARY => match key.code {
-                KeyCode::Char('j') | KeyCode::Down => d.folder = (d.folder + 1).min(folders),
-                KeyCode::Char('k') | KeyCode::Up => d.folder = d.folder.saturating_sub(1),
-                KeyCode::Char('g') | KeyCode::Home => d.folder = 0,
-                KeyCode::Char('G') | KeyCode::End => d.folder = folders,
+            _ if d.page() == LIBRARY => match key.code {
                 KeyCode::Char('a') => d.adding = Some(Field::new("~/")),
                 KeyCode::Enter if d.folder == folders => d.adding = Some(Field::new("~/")),
                 KeyCode::Char('d') | KeyCode::Delete if d.folder < folders => {
@@ -4109,7 +4185,7 @@ impl App {
 
     /// A tap in the Settings dialog: select a row; tap it again to use it.
     fn on_settings_tap(&mut self, hit: Hit) {
-        use settings_dialog::{PLAYBACK, RADIO, RECORD_DIR, THEME, YOUTUBE};
+        use settings_dialog::{LIBRARY, PLAYBACK, RADIO, RECORD_DIR, THEME, YOUTUBE};
         let folders = self.music_dirs.len();
         let Some(d) = &mut self.settings_dialog else { return };
         if let (Some(picker), Hit::SettingsRow(i)) = (&mut d.picker, hit) {
@@ -4128,40 +4204,41 @@ impl App {
         }
         match hit {
             Hit::SettingsTab(i) => d.tab = i,
-            Hit::SettingsRow(i) if d.tab == settings_dialog::LANGUAGE => {
+            Hit::SettingsRow(i) if d.page() == settings_dialog::LANGUAGE => {
                 if d.language == i {
                     self.set_language(i18n::Lang::ALL[i]);
                 } else {
                     d.language = i;
                 }
             }
-            Hit::SettingsRow(i) if d.tab == YOUTUBE => {
+            Hit::SettingsRow(i) if d.page() == YOUTUBE => {
                 if d.yt_row == i && i == settings_dialog::PROFILE {
                     d.picker = Some(settings_dialog::ProfilePicker::new(&self.yt_profile));
                 }
                 d.yt_row = i;
             }
-            Hit::SettingsRow(i) if d.tab == PLAYBACK => d.playback_row = i,
-            Hit::SettingsRow(i) if d.tab == RADIO => {
-                if d.radio_row == i && i == RECORD_DIR {
-                    let dir = self.record_dir.clone().unwrap_or_else(radio::record::default_dir);
-                    d.adding = Some(Field::new(&settings_dialog::tilde(&dir)));
-                }
-                d.radio_row = i;
-            }
             Hit::SettingsGlyphs(mode) => self.set_glyphs(mode),
-            Hit::SettingsRow(i) if d.tab == THEME => {
+            Hit::SettingsRow(i) if d.page() == THEME => {
                 if d.theme == i {
                     self.apply_theme(i);
                 } else {
                     d.theme = i;
                 }
             }
-            Hit::SettingsRow(i) => {
-                if d.folder == i && i == folders {
-                    d.adding = Some(Field::new("~/"));
+            // General: rows count across its three sections. A tap on
+            // the selected one acts on it, where that does something.
+            Hit::SettingsRow(i) if matches!(d.page(), LIBRARY | RADIO | PLAYBACK) => {
+                let again = d.general_row(folders) == i;
+                d.select_general(i, folders);
+                if !again {
+                    return;
                 }
-                d.folder = i.min(folders);
+                if d.section == LIBRARY && d.folder == folders {
+                    d.adding = Some(Field::new("~/"));
+                } else if d.section == RADIO && d.radio_row == RECORD_DIR {
+                    let dir = self.record_dir.clone().unwrap_or_else(radio::record::default_dir);
+                    d.adding = Some(Field::new(&settings_dialog::tilde(&dir)));
+                }
             }
             _ => {}
         }
@@ -5371,11 +5448,23 @@ impl App {
                 self.seek_by(frac * len - self.position);
             }
             Hit::Volume => {
-                // The last cell is 100%.
-                let cells = (pos.x - rect.x + 1) as u32;
-                self.volume = (cells * 100 / rect.width.max(1) as u32).min(100) as u16;
+                // Standing up, the top row is 100%; lying down (the compact
+                // Player's), the last cell.
+                let (cells, of) = if rect.height > 1 {
+                    (rect.bottom().saturating_sub(pos.y), rect.height)
+                } else {
+                    (pos.x + 1 - rect.x, rect.width)
+                };
+                self.volume = (cells as u32 * 100 / of.max(1) as u32).min(100) as u16;
                 self.muted = false;
                 self.apply_volume();
+            }
+            Hit::Eq => self.status = t!("Equalizer: coming soon").into(),
+            Hit::About => {
+                self.open_settings();
+                if let Some(d) = &mut self.settings_dialog {
+                    d.show(settings_dialog::ABOUT);
+                }
             }
             Hit::Mute => {
                 self.muted = !self.muted;
@@ -5660,8 +5749,9 @@ impl App {
             A::FocusDown => self.move_focus('j'),
             A::FocusUp => self.move_focus('k'),
             A::FocusRight => self.move_focus('l'),
-            // Tabs by number, like cmus views: 1-3 Playlist / Manage /
-            // Queue, 4-6 Library / Radio / Youtube. Focus goes there too.
+            // Tabs by number, like cmus views: 1-3 Library / Radio /
+            // Youtube (the main panel, on the left), 7-9 Playlist / Manage
+            // / Queue (the panel on the right). Focus goes there too.
             A::TabPlaylist => self.go_to_tab(0),
             A::TabManage => self.go_to_tab(1),
             A::TabQueue => self.go_to_tab(2),
@@ -5824,6 +5914,19 @@ impl App {
 
     // ───────────────────────────── drawing ─────────────────────────────
 
+    /// Whether a dialog is open over the screen.
+    fn dialog_open(&self) -> bool {
+        self.confirm_quit
+            || self.help.is_some()
+            || self.settings_dialog.is_some()
+            || self.tag_edit.is_some()
+            || self.name_dialog.is_some()
+            || self.ab_dialog.is_some()
+            || self.confirm.is_some()
+            || self.station_edit.is_some()
+            || self.confirm_delete.is_some()
+    }
+
     fn draw(&mut self, frame: &mut Frame) {
         let t = self.t();
         // Paint the theme's background and default text color everywhere
@@ -5859,60 +5962,53 @@ impl App {
             self.pl_visual = None;
         }
         self.frame_width = area.width;
-        self.screen = if area.width >= WIDE_MIN_WIDTH {
-            Screen::Wide
-        } else if area.height >= STACKED_MIN_HEIGHT {
-            Screen::Stacked
-        } else {
-            Screen::Short
-        };
+        self.screen = if area.width >= WIDE_MIN_WIDTH { Screen::Wide } else { Screen::Narrow };
+        let tier = Tier::of(area.width, area.height, t.base.is_none());
+        // Getting too short for the panels: focus goes to the Player, and
+        // the panel that had it gets it back once there's room again.
+        // Going to a panel meanwhile (g t, 7…) shows it instead of the
+        // Player; Ctrl+k goes back.
+        match (self.tier.has_panels(), tier.has_panels()) {
+            (true, false) if self.focus != Focus::Player => {
+                self.hidden_focus = Some(self.focus);
+                self.focus = Focus::Player;
+            }
+            (false, true) => {
+                if let Some(f) = self.hidden_focus.take()
+                    && self.focus == Focus::Player
+                {
+                    self.focus = f;
+                }
+            }
+            // A panel gone to meanwhile: that's where focus is now.
+            (false, false) if self.focus != Focus::Player => self.hidden_focus = None,
+            _ => {}
+        }
+        self.tier = tier;
 
         let [body, status] =
             Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
         self.body = body;
-        match self.screen {
-            Screen::Wide => {
-                let [top, main] =
-                    Layout::vertical([Constraint::Length(PLAYER_HEIGHT), Constraint::Min(8)]).areas(body);
-                let [player, playlist] =
-                    Layout::horizontal([Constraint::Percentage(50); 2]).areas(top);
-                self.draw_player(frame, player);
-                self.draw_playlist(frame, playlist);
-                self.draw_main(frame, main);
+        match self.tier {
+            Tier::TooSmall => {
+                let msg = t!("Too small: {w}×{h}, needs {min_w}×{min_h}", w = area.width, h = area.height, min_w = MIN_WIDTH, min_h = min_height(t.base.is_none()));
+                return centered_message(t, frame, area, &msg);
             }
-            Screen::Stacked => {
-                let [player, playlist, main] = Layout::vertical([
-                    Constraint::Length(PLAYER_HEIGHT),
-                    Constraint::Fill(2),
-                    Constraint::Fill(3),
-                ])
-                .areas(body);
-                self.draw_player(frame, player);
-                self.draw_playlist(frame, playlist);
-                self.draw_main(frame, main);
-            }
-            Screen::Short => {
-                let [player, rest] =
+            // A panel gone to while the Player is alone: it alone instead.
+            Tier::Compact | Tier::PlayerOnly if self.focus == Focus::Playlist => self.draw_playlist(frame, body),
+            Tier::Compact | Tier::PlayerOnly if self.focus != Focus::Player => self.draw_main(frame, body),
+            Tier::Compact => self.draw_player_compact(frame, body),
+            // The Player gets the height: a taller visualizer.
+            Tier::PlayerOnly => self.draw_player(frame, body),
+            Tier::Full | Tier::Single => {
+                let [player, bottom] =
                     Layout::vertical([Constraint::Length(PLAYER_HEIGHT), Constraint::Fill(1)]).areas(body);
                 self.draw_player(frame, player);
-                if self.last_was_playlist {
-                    self.draw_playlist(frame, rest);
-                } else {
-                    self.draw_main(frame, rest);
-                }
+                self.draw_bottom(frame, bottom);
             }
         }
         self.draw_status(frame, status);
-        let dialog_open = self.confirm_quit
-            || self.help.is_some()
-            || self.settings_dialog.is_some()
-            || self.tag_edit.is_some()
-            || self.name_dialog.is_some()
-            || self.ab_dialog.is_some()
-            || self.confirm.is_some()
-            || self.station_edit.is_some()
-            || self.confirm_delete.is_some();
-        if dialog_open {
+        if self.dialog_open() {
             dim_backdrop(t, frame);
         }
         if self.confirm_quit {
@@ -5933,9 +6029,19 @@ impl App {
                 yt_clean_days: self.yt_clean_days,
                 yt_profile: self.yt_profile.clone(),
                 yt_profile_label: self.yt_profile_label.clone(),
+                version: version(),
+                config_file: self.settings_files.config.clone(),
+                data_dir: self.settings_files.state.parent().map(std::path::Path::to_path_buf).unwrap_or_default(),
+                terminal: t!(
+                    "{w}×{h} · kitty graphics: {kitty} · icons: {icons}",
+                    w = area.width,
+                    h = area.height,
+                    kitty = if self.kitty.is_some() { t!("yes") } else { t!("no") },
+                    icons = self.glyphs.label()
+                ),
             };
             if let Some(d) = &self.settings_dialog
-                && d.tab == settings_dialog::YOUTUBE
+                && d.page() == settings_dialog::YOUTUBE
                 && d.yt_cache.is_none()
             {
                 let cache = self.read_yt_cache();
@@ -5963,47 +6069,91 @@ impl App {
         }
     }
 
+    /// Under the Player. Wide: the main panel with the Playlist on its
+    /// right, 30% of the width on the Library tab (Artist 35%, Album 35%,
+    /// Tracks under them) and 20% on the Youtube one (My YouTube 20%,
+    /// results 60%). Narrow: the Playlist under the main panel, or with
+    /// room for only one, whichever had focus last. Radio has no
+    /// Playlist, unless it's the panel with focus.
+    fn draw_bottom(&mut self, frame: &mut Frame, area: Rect) {
+        if !self.wide_shows_playlist() {
+            return self.draw_main(frame, area);
+        }
+        match (self.screen, self.tier) {
+            (Screen::Wide, _) => {
+                let share = if self.main_tab == 0 { 30 } else { 20 };
+                let [main, playlist] =
+                    Layout::horizontal([Constraint::Percentage(100 - share), Constraint::Percentage(share)])
+                        .areas(area);
+                self.draw_main(frame, main);
+                self.draw_playlist(frame, playlist);
+            }
+            (Screen::Narrow, Tier::Full) => {
+                // The tab bar and Artist / Album.
+                let [main, playlist] =
+                    Layout::vertical([Constraint::Length(1 + LIBRARY_TOP_ROWS), Constraint::Fill(1)]).areas(area);
+                self.draw_main(frame, main);
+                self.draw_playlist(frame, playlist);
+            }
+            _ if self.last_was_playlist => self.draw_playlist(frame, area),
+            _ => self.draw_main(frame, area),
+        }
+    }
+
     fn draw_player(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let focused = self.focus == Focus::Player;
         let inner = draw_panel(t, frame, area, self.body, focused, panel(t, "", focused));
         self.hits.push((area, Hit::Panel(Focus::Player)));
-        // A blank row under the title while there's room for it.
-        let gap = u16::from(inner.height > 1 + PLAYER_CONTENT);
-        let [title_bar, _, inner] =
-            Layout::vertical([Constraint::Length(1), Constraint::Length(gap), Constraint::Fill(1)]).areas(inner);
-        bar(
-            frame,
-            title_bar,
-            tabs(t, &[&Glyphs::title(self.g().t_player, t!("TUInamp Jukebox"))], 0),
-            None,
-            Line::default(),
-        );
-
-        // The seek bar gets two rows, for a taller waveform.
-        let [head, _, track, seek, _, controls] = Layout::vertical([
-            Constraint::Length(art::ROWS),
+        // The name on top, centered, just the letters, a row from the
+        // edge; and a row free at the bottom too.
+        let [_, title_bar, inner, _] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Length(1),
-            Constraint::Length(2),
-            Constraint::Length(1),
+            Constraint::Fill(1),
             Constraint::Length(1),
         ])
         .areas(inner);
-        // Bars grow up from the bottom row; one-line things sit there too.
-        let [_, seek_bottom] = Layout::vertical([Constraint::Length(1); 2]).areas(seek);
+        frame.render_widget(Line::from(t!("TUInamp Jukebox").fg(t.accent).bold()).centered(), title_bar);
+        self.hits.push((title_hit(title_bar), Hit::About));
 
-        // Head unit: album art | visualizer | quality
-        let [cover, viz, quality] = Layout::horizontal([
-            Constraint::Length(art::COLS),
-            Constraint::Min(10),
-            Constraint::Length(10),
+        // Transport buttons in a column on the left; on the right the
+        // track's quality with shuffle / repeat / EQ under it, then the
+        // volume, standing up the whole height; the rest in the middle.
+        let (transport_width, modes_width, volume_width) = self.control_widths();
+        let [transport, _, middle, _, modes, _, volume] = Layout::horizontal([
+            Constraint::Length(transport_width),
+            Constraint::Length(2),
+            Constraint::Fill(1),
+            Constraint::Length(2),
+            Constraint::Length(modes_width),
+            Constraint::Length(1),
+            Constraint::Length(volume_width),
         ])
-        .spacing(1)
-        .areas(head);
+        .areas(inner);
+        // The visualizer gets what the track line and the seek bar leave;
+        // the seek bar keeps a row free above it (and the panel's last
+        // row below it).
+        let [head, track, _, seek] = Layout::vertical([
+            Constraint::Min(art::ROWS),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(SEEK_ROWS),
+        ])
+        .areas(middle);
+        let [quality, _, modes] =
+            Layout::vertical([Constraint::Length(3), Constraint::Length(1), Constraint::Fill(1)]).areas(modes);
+
+        // Head unit: album art, square (cells are about twice as tall as
+        // wide) and as tall as the visualizer, then the visualizer.
+        let side = (head.height * 2).min(head.width.saturating_sub(11));
+        let [cover, viz] = Layout::horizontal([Constraint::Length(side), Constraint::Min(10)])
+            .spacing(1)
+            .areas(head);
+        let cover = Rect { height: cover.height.min(cover.width.div_ceil(2)), ..cover };
 
         // Before `entry` below borrows `self`, since this needs `&mut self`.
-        let bars = self.spectrum_bars(self.vis.mode.bars_for(viz.width));
+        let bars = self.spectrum_bars(self.vis.mode.bars_for(viz.width, viz.height));
         self.viz_bars = bars.iter().map(|&v| (v * 100.0) as u64).collect();
         // The visualizer fades its bars into `bg`, so give it the panel's.
         let lit;
@@ -6018,11 +6168,11 @@ impl App {
         // On the radio, the player shows the station instead of a track.
         let radio = self.radio_resume.is_some();
         let entry = if radio { None } else { self.queue().current_entry() };
-        let len = entry.map_or(0.0, Entry::secs);
 
         match &self.cover {
             _ if radio => draw_placeholder(t, frame, cover, self.g().radio),
-            Some(c) => c.render(cover, frame.buffer_mut()),
+            // Half blocks under a dialog, so the backdrop dims them too.
+            Some(c) => c.render(cover, frame.buffer_mut(), self.kitty.as_ref().filter(|_| !self.dialog_open())),
             None => draw_placeholder(t, frame, cover, entry.map_or(self.g().music, |e| track_icon(self.g(), &e.path))),
         }
 
@@ -6047,10 +6197,10 @@ impl App {
         };
         frame.render_widget(
             Paragraph::new(vec![
-                Line::from(""),
-                Line::from(bitrate.bold()),
-                Line::from(rate.fg(t.dim)),
+                Line::from(format!(" {bitrate}").bold()),
+                Line::from(format!(" {rate}").fg(t.dim)),
                 Line::from(vec![
+                    Span::raw(" "),
                     Span::from(format!("{}x", if radio { 1.0 } else { self.speed }))
                         .fg(if self.speed != 1.0 && !radio { t.accent } else { t.dim }),
                     Span::from(match self.ab {
@@ -6065,6 +6215,108 @@ impl App {
             quality,
         );
 
+        self.draw_track_seek(frame, track, seek);
+        self.draw_transport(frame, transport);
+        self.draw_modes(frame, modes);
+        self.draw_volume(frame, volume);
+    }
+
+    /// The Player on a short screen: the title if there's room, the
+    /// track, the seek bar (up to SEEK_ROWS) and one row of controls.
+    fn draw_player_compact(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let focused = self.focus == Focus::Player;
+        let inner = draw_panel(t, frame, area, self.body, focused, panel(t, "", focused));
+        self.hits.push((area, Hit::Panel(Focus::Player)));
+        let rows = inner.height;
+        // Track and controls always; then the seek bar, the title, and
+        // free rows between them, as the height allows.
+        let title = u16::from(rows >= 5);
+        let seek_rows = rows.saturating_sub(2 + title).clamp(1, SEEK_ROWS);
+        let used = 2 + title + seek_rows;
+        let spacing = u16::from(rows >= used + 2 + title);
+        let mut constraints = vec![Constraint::Length(title)];
+        constraints.extend([Constraint::Length(1), Constraint::Length(seek_rows), Constraint::Length(1)]);
+        let areas = Layout::vertical(constraints).spacing(spacing).flex(Flex::Center).split(inner);
+        if title > 0 {
+            frame.render_widget(Line::from(t!("TUInamp Jukebox").fg(t.accent).bold()).centered(), areas[0]);
+            self.hits.push((title_hit(areas[0]), Hit::About));
+        }
+        self.draw_track_seek(frame, areas[1], areas[2]);
+        self.draw_controls_row(frame, areas[3]);
+    }
+
+    /// The compact Player's controls on one row: the transport buttons,
+    /// shuffle / repeat / EQ, and the volume with a bar lying down.
+    fn draw_controls_row(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let g = self.g();
+        let play_pause = if self.playing { g.pause } else { g.play };
+        let mut spans = Vec::new();
+        let mut hits = Vec::new();
+        for (icon, primary, hit) in [
+            (g.prev, false, Hit::Prev),
+            (play_pause, true, Hit::PlayPause),
+            (g.stop, false, Hit::Stop),
+            (g.next, false, Hit::Next),
+        ] {
+            spans.extend([button(t, icon, primary), Span::raw(" ")]);
+            hits.extend([Some(hit), None]);
+        }
+        spans.push(Span::raw(" "));
+        hits.push(None);
+        for (text, on, hit) in [
+            (g.shuffle.to_string(), self.shuffle, Hit::Shuffle),
+            (self.repeat_label(), self.repeat != Repeat::Off, Hit::Repeat),
+            (self.eq_label(), false, Hit::Eq),
+        ] {
+            spans.push(toggle(t, text, on));
+            hits.push(Some(hit));
+        }
+        let left = Line::from(spans);
+        line_hits(&mut self.hits, area, &left, hits);
+        let left_width = left.width() as u16;
+        frame.render_widget(left, area);
+
+        // The volume on the right: its label, then a bar of what's left,
+        // up to 12 cells, in eighths of a cell.
+        let label = format!("{} ", self.volume_label());
+        let label_width = Span::raw(label.as_str()).width() as u16;
+        let room = area.width.saturating_sub(left_width + 2);
+        if room < label_width {
+            return;
+        }
+        let bar_width = (room - label_width).min(12);
+        let [_, label_area, bar] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(label_width), Constraint::Length(bar_width)])
+                .areas(area);
+        frame.render_widget(Line::from(label.fg(t.fg)), label_area);
+        self.hits.push((label_area, Hit::Mute));
+        if bar_width == 0 {
+            return;
+        }
+        self.hits.push((bar, Hit::Volume));
+        let vol = if self.muted { 0 } else { self.volume };
+        let filled = vol as usize * bar_width as usize * 8 / 100;
+        const EIGHTHS: [&str; 9] = [" ", "▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"];
+        let cells: Vec<Span> = (0..bar_width as usize)
+            .map(|k| match filled.saturating_sub(k * 8).min(8) {
+                0 => "░".fg(t.dim),
+                n => EIGHTHS[n].fg(t.volume),
+            })
+            .collect();
+        frame.render_widget(Line::from(cells), bar);
+    }
+
+    /// The track line (sliding when it's too long) and the seek bar under
+    /// it; on the radio, the station and how long it's been on air.
+    fn draw_track_seek(&mut self, frame: &mut Frame, track: Rect, seek: Rect) {
+        let t = self.t();
+        let radio = self.radio_resume.is_some();
+        let entry = if radio { None } else { self.queue().current_entry() };
+        let len = entry.map_or(0.0, Entry::secs);
+        // Bars grow up from the bottom row; one-line things sit there too.
+        let seek_bottom = Rect { y: seek.bottom().saturating_sub(1), height: 1, ..seek };
         // Track name
         let track_line = match entry {
             _ if radio => self.radio_track_line(),
@@ -6097,17 +6349,17 @@ impl App {
             let w = wave.cloned();
             self.draw_seek(frame, seek, len, w.as_ref());
         }
-        self.draw_controls(frame, controls);
         self.animating |= overflow > 0;
     }
 
-    /// The seek bar, two rows tall: the track's waveform once it's known,
-    /// else a plain bar on the bottom row. The time so far on the left, the
+    /// The seek bar, SEEK_ROWS rows tall: the track's waveform once it's
+    /// known, else a plain bar on the bottom row. The time so far on the left, the
     /// length on the right, both in columns as wide as the longest time can
     /// be, so the bar doesn't change size as the numbers do.
     fn draw_seek(&mut self, frame: &mut Frame, area: Rect, len: f64, wave: Option<&waveform::Waveform>) {
         let t = self.t();
-        let [top, bottom] = Layout::vertical([Constraint::Length(1); 2]).areas(area);
+        let top = Rect { height: 1, ..area };
+        let bottom = Rect { y: area.bottom().saturating_sub(1), height: 1, ..area };
         let time_text = if self.show_remaining {
             format!("-{}", mmss(len - self.position))
         } else {
@@ -6147,9 +6399,10 @@ impl App {
                     0
                 };
                 // Two bars per cell, see `wave_rows`.
-                let (up, down) = wave_rows(t, &w.columns(width * 2), played);
-                frame.render_widget(Line::from(up), bar_row(top));
-                frame.render_widget(Line::from(down), bar_row(bottom));
+                let rows = wave_rows(t, &w.columns(width * 2), played, area.height as usize);
+                for (y, row) in (area.y..).zip(rows) {
+                    frame.render_widget(Line::from(row), bar_row(Rect { y, ..top }));
+                }
             }
             None => {
                 // A local file is all there from the start, so it counts as
@@ -6185,101 +6438,109 @@ impl App {
         }
     }
 
-    /// Transport buttons, shuffle / repeat and volume.
-    fn draw_controls(&mut self, frame: &mut Frame, controls: Rect) {
-        let t = self.t();
+    /// The repeat toggle's label.
+    fn repeat_label(&self) -> String {
+        let g = self.g();
+        match self.repeat {
+            Repeat::Playlist => format!("{} ALL", g.repeat),
+            Repeat::Single => format!("{} 1", g.repeat),
+            Repeat::Off => format!("{} OFF", g.repeat),
+        }
+    }
 
-        // Controls: transport buttons | shuffle/repeat | volume. Sized to
-        // what they hold: icons are wider in the ASCII and Unicode sets.
-        let play_pause = if self.playing { self.g().pause } else { self.g().play };
-        let button_line = Line::from(vec![
-            button(t, self.g().prev, false),
-            Span::raw(" "),
-            button(t, play_pause, true),
-            Span::raw(" "),
-            button(t, self.g().stop, false),
-            Span::raw(" "),
-            button(t, self.g().next, false),
-        ]);
-        let repeat_label = match self.repeat {
-            Repeat::Playlist => format!("{} ALL", self.g().repeat),
-            Repeat::Single => format!("{} 1", self.g().repeat),
-            Repeat::Off => format!("{} OFF", self.g().repeat),
-        };
-        let mode_line = Line::from(vec![
-            toggle(t, self.g().shuffle.to_string(), self.shuffle),
-            Span::raw(" "),
-            toggle(t, repeat_label, self.repeat != Repeat::Off),
-        ]);
-        // The widest the buttons get (pause and play may differ), and the
-        // modes with the widest repeat label (OFF), so nothing moves as
-        // they change.
-        let play_extra = Span::raw(self.g().pause).width().max(Span::raw(self.g().play).width())
-            - Span::raw(play_pause).width();
-        let off_extra = 3 - match self.repeat {
-            Repeat::Playlist => 3,
-            Repeat::Single => 1,
-            Repeat::Off => 3,
-        };
-        let [buttons, modes, volume] = Layout::horizontal([
-            Constraint::Length((button_line.width() + play_extra) as u16),
-            Constraint::Length((mode_line.width() + off_extra + 3) as u16),
-            Constraint::Min(10),
-        ])
-        .areas(controls);
+    /// The EQ toggle's label: the icon and EQ, or just EQ without icons.
+    fn eq_label(&self) -> String {
+        let g = self.g();
+        if g.eq == "EQ" { g.eq.to_string() } else { format!("{} EQ", g.eq) }
+    }
 
-        let button_hits = [Hit::Prev, Hit::PlayPause, Hit::Stop, Hit::Next];
-        line_hits(
-            &mut self.hits,
-            buttons,
-            &button_line,
-            button_hits.into_iter().flat_map(|h| [Some(h), None]),
-        );
-        frame.render_widget(button_line, buttons);
-        line_hits(
-            &mut self.hits,
-            modes,
-            &mode_line,
-            [Some(Hit::Shuffle), None, Some(Hit::Repeat)],
-        );
-        frame.render_widget(mode_line, modes);
-
+    /// The volume's label: the speaker (or muted one) and the percentage.
+    fn volume_label(&self) -> String {
+        let g = self.g();
         let vol = if self.muted { 0 } else { self.volume };
-        let vol_label = format!(
-            "{} {:>3}%",
-            if self.muted { self.g().mute } else { self.g().vol },
-            vol
-        );
-        // Pushed to the right edge, with a line VOLUME_BAR cells long.
-        let wanted = Span::from(vol_label.as_str()).width() as u16 + 1 + VOLUME_BAR;
-        let [_, volume] =
-            Layout::horizontal([Constraint::Min(0), Constraint::Length(wanted)]).areas(volume);
-        // LineGauge draws the label, a space, then the line.
-        let label_width = (Span::from(vol_label.as_str()).width() as u16).min(volume.width);
-        self.hits.push((
-            Rect {
-                width: label_width,
-                ..volume
-            },
-            Hit::Mute,
-        ));
-        let line_start = (label_width + 1).min(volume.width);
-        self.hits.push((
-            Rect {
-                x: volume.x + line_start,
-                width: volume.width - line_start,
-                ..volume
-            },
-            Hit::Volume,
-        ));
-        frame.render_widget(
-            LineGauge::default()
-                .ratio(vol as f64 / 100.0)
-                .label(vol_label)
-                .filled_style(Style::new().fg(t.volume))
-                .unfilled_style(Style::new().fg(t.dim)),
-            volume,
-        );
+        format!("{} {vol:>3}%", if self.muted { g.mute } else { g.vol })
+    }
+
+    /// How wide the Player's columns of controls are: the widest button
+    /// (pause and play may differ), the widest of the toggles (repeat OFF)
+    /// and the quality lines, and the volume label at 100%, so nothing
+    /// moves as they change.
+    fn control_widths(&self) -> (u16, u16, u16) {
+        let g = self.g();
+        let w = |s: &str| Span::raw(s).width() as u16;
+        let transport = [g.prev, g.play, g.pause, g.stop, g.next].into_iter().map(w).max().unwrap_or(1) + 4;
+        let modes = [w(g.shuffle), w(&format!("{} OFF", g.repeat)), w(&self.eq_label()), w("9999 kbps")]
+            .into_iter()
+            .max()
+            .unwrap_or(1)
+            + 2;
+        let volume = w(g.vol).max(w(g.mute)) + 6;
+        (transport, modes, volume)
+    }
+
+    /// Previous, play / pause, stop and next, one under the other, a row
+    /// apart while there's room.
+    fn draw_transport(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let g = self.g();
+        let play_pause = if self.playing { g.pause } else { g.play };
+        let buttons = [
+            (g.prev, false, Hit::Prev),
+            (play_pause, true, Hit::PlayPause),
+            (g.stop, false, Hit::Stop),
+            (g.next, false, Hit::Next),
+        ];
+        let spacing = u16::from(area.height >= 7);
+        let rows: [Rect; 4] = Layout::vertical([Constraint::Length(1); 4]).spacing(spacing).areas(area);
+        for ((icon, primary, hit), row) in buttons.into_iter().zip(rows) {
+            // As wide as the column, the icon in the middle.
+            let pad = (row.width as usize).saturating_sub(Span::raw(icon).width());
+            let label = format!("{}{icon}{}", " ".repeat(pad / 2), " ".repeat(pad - pad / 2));
+            frame.render_widget(Span::styled(label, button(t, icon, primary).style), row);
+            self.hits.push((row, hit));
+        }
+    }
+
+    /// Shuffle, repeat and EQ, one under the other.
+    fn draw_modes(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let [shuffle, repeat, eq] = Layout::vertical([Constraint::Length(1); 3]).areas(area);
+        let toggles = [
+            (shuffle, self.g().shuffle.to_string(), self.shuffle, Hit::Shuffle),
+            (repeat, self.repeat_label(), self.repeat != Repeat::Off, Hit::Repeat),
+            // Not there yet: always off.
+            (eq, self.eq_label(), false, Hit::Eq),
+        ];
+        for (row, text, on, hit) in toggles {
+            frame.render_widget(Line::from(toggle(t, text, on)), row);
+            self.hits.push((row, hit));
+        }
+    }
+
+    /// The volume: its label, and under it a bar that fills up from the
+    /// bottom.
+    fn draw_volume(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let [label, _, bar] =
+            Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+        frame.render_widget(Line::from(format!(" {}", self.volume_label()).fg(t.fg)), label);
+        self.hits.push((label, Hit::Mute));
+        // Three cells wide, in the middle of the column. Eighths of a
+        // cell, so each row is 8 steps.
+        let [bar] = Layout::horizontal([Constraint::Length(3)]).flex(Flex::Center).areas(bar);
+        self.hits.push((bar, Hit::Volume));
+        let vol = if self.muted { 0 } else { self.volume };
+        let filled = vol as usize * bar.height as usize * 8 / 100;
+        const EIGHTHS: [&str; 9] = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
+        for (k, y) in (bar.y..bar.bottom()).rev().enumerate() {
+            let n = filled.saturating_sub(k * 8).min(8);
+            let cell = match n {
+                0 => "░".fg(t.dim),
+                n => EIGHTHS[n].fg(t.volume),
+            };
+            let row = Line::from(vec![cell; bar.width as usize]);
+            frame.render_widget(row, Rect { y, height: 1, ..bar });
+        }
     }
 
     /// What the radio is doing, in a few words.
@@ -6825,13 +7086,25 @@ impl App {
         let focused = self.focus == Focus::Playlist;
         let inner = draw_panel(t, frame, area, self.body, focused, panel(t, "", focused));
         self.hits.push((area, Hit::Panel(Focus::Playlist)));
-        let [tab_bar, inner, status_bar] = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Fill(1),
-            Constraint::Length(1),
-        ])
-        .areas(inner);
-        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_playlist, t!("Playlist")), &Glyphs::title(self.g().t_manage, t!("Manage")), &Glyphs::title(self.g().t_queue, t!("Queue"))], self.playlist_tab);
+        let [tab_bar, body] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+        let g = self.g();
+        let names = [(g.t_playlist, t!("Playlist")), (g.t_manage, t!("Manage")), (g.t_queue, t!("Queue"))];
+        let full: Vec<String> = names.iter().map(|&(icon, name)| Glyphs::title(icon, name)).collect();
+        let mut tab_line = tabs(t, &full.iter().map(String::as_str).collect::<Vec<_>>(), self.playlist_tab);
+        // Too narrow for all three names: the other tabs shrink to their
+        // icon (or first letter, without icons).
+        if tab_line.width() > tab_bar.width as usize {
+            let short: Vec<String> = names
+                .iter()
+                .enumerate()
+                .map(|(i, &(icon, name))| match () {
+                    _ if i == self.playlist_tab => full[i].clone(),
+                    _ if !icon.is_empty() => icon.to_string(),
+                    _ => name.chars().take(1).collect(),
+                })
+                .collect();
+            tab_line = tabs(t, &short.iter().map(String::as_str).collect::<Vec<_>>(), self.playlist_tab);
+        }
         line_hits(
             &mut self.hits,
             tab_bar,
@@ -6868,7 +7141,6 @@ impl App {
             button_hits.extend([Some(Hit::Button(b)), None]);
         }
         let left = Line::from(spans);
-        line_hits(&mut self.hits, status_bar, &left, button_hits);
         let name = self.playlist_name.as_deref().unwrap_or(t!("Untitled"));
         let center = match (self.playlist_tab, dirty) {
             (1 | 2, _) => None,
@@ -6884,7 +7156,31 @@ impl App {
             (_, true) => Some(Line::from(format!("{name}*").fg(t.accent).bold())),
             (_, false) => Some(Line::from(name.to_string().fg(t.muted))),
         };
-        bar(frame, status_bar, left, center, Line::from(self.playlist_count().fg(t.dim)));
+        let right = Line::from(self.playlist_count().fg(t.dim));
+        // Too narrow for one row (the panel is a fifth of a wide screen):
+        // the name and the count on one row, the buttons under them.
+        let needed = left.width() + center.as_ref().map_or(0, |c| c.width() + 2) + right.width() + 1;
+        let two_rows = needed > body.width as usize;
+        let [inner, status_bar] =
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(1 + two_rows as u16)]).areas(body);
+        if two_rows {
+            let [info, buttons] = Layout::vertical([Constraint::Length(1); 2]).areas(status_bar);
+            let info_left = Line::from(
+                [vec![Span::raw(" ")], center.map(|c| c.spans).unwrap_or_default()].concat(),
+            );
+            // The name stops short of the count.
+            let gap = (right.width() as u16 + 1).min(info.width);
+            frame.render_widget(info_left, Rect { width: info.width - gap, ..info });
+            frame.render_widget(right.right_aligned(), info);
+            line_hits(&mut self.hits, buttons, &left, button_hits);
+            bar(frame, buttons, left, None, Line::default());
+        } else {
+            line_hits(&mut self.hits, status_bar, &left, button_hits);
+            bar(frame, status_bar, left, center, right);
+        }
+        // Narrow: no Artist column, so the titles have room.
+        let narrow = inner.width < 45;
+        let artist_width = if narrow { Constraint::Length(0) } else { Constraint::Fill(1) };
 
         match self.playlist_tab {
             0 if self.playlist.is_empty() => centered_message(
@@ -6938,7 +7234,7 @@ impl App {
                         Constraint::Length(num_width as u16),
                         Constraint::Length(1),
                         Constraint::Fill(2),
-                        Constraint::Fill(1),
+                        artist_width,
                         Constraint::Length(5),
                     ],
                 )
@@ -7032,7 +7328,7 @@ impl App {
                         Constraint::Length(num_width as u16),
                         Constraint::Length(1),
                         Constraint::Fill(2),
-                        Constraint::Fill(1),
+                        artist_width,
                         Constraint::Length(5),
                     ],
                 )
@@ -7130,33 +7426,34 @@ impl App {
             _ => {}
         }
 
-        let panes = self.library_panes();
-        let areas = Layout::horizontal(panes.iter().map(|&(_, c)| c)).split(inner);
-        for (&(pane, _), &area) in panes.iter().zip(areas.iter()) {
-            match pane {
-                0 => self.draw_artists(frame, area),
-                1 => self.draw_albums(frame, area),
-                _ => self.draw_tracks(frame, area),
-            }
-        }
+        // Artist and Album side by side, with Tracks under them when
+        // there's room; otherwise Tracks takes their place while it's the
+        // pane used last (`g t`, Ctrl+j; Ctrl+k goes back).
+        let top = if self.tracks_under() {
+            let [top, tracks] =
+                Layout::vertical([Constraint::Length(LIBRARY_TOP_ROWS), Constraint::Fill(1)]).areas(inner);
+            self.draw_tracks(frame, tracks);
+            top
+        } else if self.last_lib_pane == 2 {
+            return self.draw_tracks(frame, inner);
+        } else {
+            inner
+        };
+        let [artists, albums] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(top);
+        self.draw_artists(frame, artists);
+        self.draw_albums(frame, albums);
     }
 
-    /// Which library panes to show, and how wide. All three when there's
-    /// room; otherwise the pane focused last plus the one it feeds (artist
-    /// → albums, album → tracks), or just that pane when it's really narrow.
-    fn library_panes(&self) -> Vec<(usize, Constraint)> {
-        use Constraint::Percentage as P;
-        let width = self.frame_width;
-        if self.screen == Screen::Wide {
-            vec![(0, P(25)), (1, P(25)), (2, P(50))]
-        } else if width >= TWO_PANES_MIN_WIDTH {
-            match self.last_lib_pane {
-                0 => vec![(0, P(50)), (1, P(50))],
-                _ => vec![(1, P(35)), (2, P(65))],
-            }
-        } else {
-            vec![(self.last_lib_pane, P(100))]
-        }
+    /// Whether Tracks shows under Artist and Album, rather than in their
+    /// place.
+    fn tracks_under(&self) -> bool {
+        self.screen == Screen::Wide && self.tier == Tier::Full
+    }
+
+    /// Wide screens show the Playlist right of the main panel, except on
+    /// the Radio tab, where it only shows while it has focus.
+    fn wide_shows_playlist(&self) -> bool {
+        self.main_tab != 1 || self.focus == Focus::Playlist
     }
 
     fn draw_artists(&mut self, frame: &mut Frame, artist_area: Rect) {
@@ -7413,7 +7710,7 @@ impl App {
             None => Vec::new(),
         };
         let settings_keys: &[(&str, &str)] = match &self.settings_dialog {
-            Some(d) if d.adding.is_some() && d.tab != settings_dialog::LIBRARY => {
+            Some(d) if d.adding.is_some() && d.page() != settings_dialog::LIBRARY => {
                 &[("Tab", n!("complete")), ("⏎", n!("save")), ("^u", n!("clear")), ("Esc", n!("cancel"))]
             }
             Some(d) if d.adding.is_some() => &[("Tab", n!("complete")), ("⏎", n!("add")), ("^u", n!("clear")), ("Esc", n!("cancel"))],
@@ -7421,21 +7718,21 @@ impl App {
             Some(d) if d.confirm_clear => &[("y", n!("delete all")), ("n", n!("keep"))],
             Some(d) if d.picker.is_some() && d.quick => &[("jk", n!("move")), ("⏎", n!("choose")), ("Esc", n!("close"))],
             Some(d) if d.picker.is_some() => &[("jk", n!("move")), ("⏎", n!("choose")), ("Esc", n!("back"))],
-            Some(d) if d.tab == settings_dialog::YOUTUBE && d.yt_row == settings_dialog::PROFILE => &[
+            Some(d) if d.page() == settings_dialog::YOUTUBE && d.yt_row == settings_dialog::PROFILE => &[
                 ("jk", n!("move")),
                 ("⏎", n!("choose")),
                 ("d", n!("no profile")),
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.tab == settings_dialog::YOUTUBE && d.yt_row == settings_dialog::CLEAN => &[
+            Some(d) if d.page() == settings_dialog::YOUTUBE && d.yt_row == settings_dialog::CLEAN => &[
                 ("jk", n!("move")),
                 ("-+", n!("days")),
                 ("D", n!("delete all")),
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.tab == settings_dialog::YOUTUBE => &[
+            Some(d) if d.page() == settings_dialog::YOUTUBE => &[
                 ("jk", n!("move")),
                 ("hl", n!("scroll name")),
                 ("s", n!("sort by")),
@@ -7446,7 +7743,7 @@ impl App {
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.tab == settings_dialog::RADIO => &[
+            Some(d) if d.page() == settings_dialog::RADIO => &[
                 ("jk", n!("move")),
                 ("⏎", n!("edit")),
                 ("d", n!("default folder")),
@@ -7454,17 +7751,17 @@ impl App {
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.tab == settings_dialog::PLAYBACK => &[
+            Some(d) if d.page() == settings_dialog::PLAYBACK => &[
                 ("jk", n!("move")),
                 ("-+", n!("0.1 s")),
                 ("d", n!("off")),
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.tab == settings_dialog::LANGUAGE => {
+            Some(d) if d.page() == settings_dialog::LANGUAGE => {
                 &[("jk", n!("move")), ("⏎", n!("apply")), ("Tab", n!("next tab")), ("Esc", n!("close"))]
             }
-            Some(d) if d.tab == settings_dialog::THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == theme_edit::FILE) => &[
+            Some(d) if d.page() == settings_dialog::THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == theme_edit::FILE) => &[
                 ("hl", n!("move")),
                 ("v", n!("select")),
                 ("y", n!("copy")),
@@ -7472,10 +7769,10 @@ impl App {
                 ("⏎", n!("save")),
                 ("Esc", n!("cancel")),
             ],
-            Some(d) if d.tab == settings_dialog::THEME && d.theme_edit.is_some() => {
+            Some(d) if d.page() == settings_dialog::THEME && d.theme_edit.is_some() => {
                 &[("↑↓ Tab", n!("fields")), ("⏎", n!("save")), ("Esc", n!("cancel"))]
             }
-            Some(d) if d.tab == settings_dialog::THEME => &[
+            Some(d) if d.page() == settings_dialog::THEME => &[
                 ("jk", n!("move")),
                 ("⏎", n!("apply")),
                 ("n", n!("new")),
@@ -7826,6 +8123,7 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &ke
         Line::from(t!(" Keys "))
     };
     let block = dialog_box(t, title)
+        .title_bottom(Line::from(format!(" TUInamp Jukebox {} ", env!("CARGO_PKG_VERSION")).fg(t.dim)).left_aligned())
         .title_bottom(Line::from(hint.fg(t.dim)).right_aligned());
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
@@ -7833,6 +8131,12 @@ fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &ke
     for (lines, &col) in columns.into_iter().zip(areas.iter()) {
         frame.render_widget(Paragraph::new(lines).scroll((h.top as u16, 0)), col);
     }
+}
+
+/// Where the Player's centered title is, in its row, for taps.
+fn title_hit(row: Rect) -> Rect {
+    let width = (Span::raw(t!("TUInamp Jukebox")).width() as u16).min(row.width);
+    Rect { x: row.x + (row.width - width) / 2, width, ..row }
 }
 
 fn panel<'a>(t: &Theme, title: &'a str, focused: bool) -> Block<'a> {
@@ -8036,20 +8340,23 @@ fn bar(frame: &mut Frame, area: Rect, left: Line, center: Option<Line>, right: L
 /// so each cell holds two bars (`cols` has two entries per cell) and the
 /// two rows stack to bars 8 dots tall, growing up. Both channels in one:
 /// each bar takes the louder side. `played` counts cells.
-fn wave_rows(t: &Theme, cols: &[(u8, u8)], played: usize) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+fn wave_rows(t: &Theme, cols: &[(u8, u8)], played: usize, rows: usize) -> Vec<Vec<Span<'static>>> {
     let cells = cols.len().div_ceil(2);
-    let mut top = Vec::with_capacity(cells);
-    let mut bottom = Vec::with_capacity(cells);
-    // 0..=255 to 0..=8 dots, at least one so quiet parts still show.
-    let height = |c: Option<&(u8, u8)>| c.map_or(0, |&(l, r)| ((l.max(r) as usize * 8 + 127) / 255).max(1));
+    let mut out = vec![Vec::with_capacity(cells); rows];
+    // 0..=255 to 0..=4 dots a row, at least one so quiet parts still show.
+    let dots = rows * 4;
+    let height = |c: Option<&(u8, u8)>| c.map_or(0, |&(l, r)| ((l.max(r) as usize * dots + 127) / 255).max(1));
     for (i, pair) in cols.chunks(2).enumerate() {
         let (left, right) = (height(pair.first()), height(pair.get(1)));
         let style = Style::new().fg(if i < played { t.seek } else { t.muted });
-        // The bottom row shows a bar's first 4 dots, the top row the rest.
-        bottom.push(Span::styled(braille(left.min(4), right.min(4)), style));
-        top.push(Span::styled(braille(left.saturating_sub(4), right.saturating_sub(4)), style));
+        // The bottom row shows a bar's first 4 dots, the one above the
+        // next 4, and so on.
+        for (k, row) in out.iter_mut().rev().enumerate() {
+            let part = |h: usize| h.saturating_sub(k * 4).min(4);
+            row.push(Span::styled(braille(part(left), part(right)), style));
+        }
     }
-    (top, bottom)
+    out
 }
 
 /// One braille character with two bars, `left` and `right` dots tall
@@ -8122,13 +8429,17 @@ fn wrapped_height(lines: &[Line], width: u16) -> u16 {
 }
 
 fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
+    // Wrapped when the pane is narrow; a row to spare for word breaks.
+    let width = area.width.max(1) as usize;
+    let len = Span::raw(msg).width();
+    let rows = if len <= width { 1 } else { len.div_ceil(width) + 1 };
     let [_, mid, _] = Layout::vertical([
         Constraint::Fill(1),
-        Constraint::Length(1),
+        Constraint::Length(rows as u16),
         Constraint::Fill(1),
     ])
     .areas(area);
-    frame.render_widget(Paragraph::new(msg.fg(t.dim)).centered(), mid);
+    frame.render_widget(Paragraph::new(msg.fg(t.dim)).centered().wrap(Wrap { trim: true }), mid);
 }
 
 /// Stand-in for album art: a dim box with a note in the middle.
@@ -8538,7 +8849,7 @@ fn main() -> Result<()> {
         }
     }
     // Folders on the command line are for this session only; without
-    // any, the saved ones (Settings → Library).
+    // any, the saved ones (Settings → General).
     let roots_from_cli = !roots.is_empty();
     if !roots_from_cli {
         roots = settings.music_dirs.clone();
@@ -8554,6 +8865,8 @@ fn main() -> Result<()> {
     // Bracketed paste: a pasted URL arrives as one piece, not as keys.
     let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
     let mut app = App::new(db_path, roots, roots_from_cli, settings, settings_files, keys);
+    // Before the first key is read: the answer comes in on stdin.
+    app.kitty = art::kitty_picker();
     app.restore_session();
     let key_note = match key_problems.len() {
         0 => None,
@@ -8593,6 +8906,24 @@ mod tests {
         assert!(matches_words(&words, "Late night jazz at the Café"));
         assert!(!matches_words(&words, "Jazz classics"));
         assert!(matches_words(&filter_words(""), "anything"));
+    }
+
+    #[test]
+    fn height_tiers() {
+        // Status line 1 + Player 17, then the tab bar 1 + Artist / Album 12
+        // + 10 for everything, 15 for one area.
+        assert_eq!(Tier::of(120, 41, true), Tier::Full);
+        assert_eq!(Tier::of(120, 40, true), Tier::Single);
+        assert_eq!(Tier::of(120, 33, true), Tier::Single);
+        assert_eq!(Tier::of(120, 32, true), Tier::PlayerOnly);
+        assert_eq!(Tier::of(120, 18, true), Tier::PlayerOnly);
+        assert_eq!(Tier::of(120, 17, true), Tier::Compact);
+        // At least 3 tracks in Tracks, in the Player's place.
+        assert_eq!(Tier::of(120, 13, true), Tier::Compact);
+        assert_eq!(Tier::of(120, 12, true), Tier::TooSmall);
+        assert_eq!(Tier::of(120, 9, false), Tier::Compact);
+        assert_eq!(Tier::of(120, 8, false), Tier::TooSmall);
+        assert_eq!(Tier::of(59, 50, true), Tier::TooSmall);
     }
 
     #[test]

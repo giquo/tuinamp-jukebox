@@ -4,6 +4,8 @@
 //! - **Bars**: the spectrum (see `spectrum`), with peak caps that stay a
 //!   moment above each bar and then drop, like Winamp's.
 //! - **Mirror**: the same bars growing up and down from the middle.
+//! - **Mirror L/R**: bars lying down, one a row (the lows at the bottom),
+//!   growing from the middle out to the left and the right.
 //! - **Line**: the spectrum as a line, in braille dots.
 //! - **Scope**: the sound wave itself, like an oscilloscope.
 //! - **Meter**: how loud it is (RMS), with the latest peak held.
@@ -40,6 +42,7 @@ use crate::{
 pub enum Mode {
     Bars,
     Mirror,
+    MirrorLr,
     Line,
     Scope,
     Meter,
@@ -49,8 +52,17 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub const ALL: [Mode; 8] =
-        [Mode::Bars, Mode::Mirror, Mode::Line, Mode::Scope, Mode::Meter, Mode::Led, Mode::Dots, Mode::Lumi];
+    pub const ALL: [Mode; 9] = [
+        Mode::Bars,
+        Mode::Mirror,
+        Mode::MirrorLr,
+        Mode::Line,
+        Mode::Scope,
+        Mode::Meter,
+        Mode::Led,
+        Mode::Dots,
+        Mode::Lumi,
+    ];
 
     pub fn next(self) -> Self {
         let at = Self::ALL.iter().position(|&m| m == self).unwrap_or(0);
@@ -62,6 +74,7 @@ impl Mode {
         match self {
             Mode::Bars => "bars",
             Mode::Mirror => "mirror",
+            Mode::MirrorLr => "mirror-lr",
             Mode::Line => "line",
             Mode::Scope => "scope",
             Mode::Meter => "meter",
@@ -80,6 +93,7 @@ impl Mode {
         match self {
             Mode::Bars => t!("spectrum bars"),
             Mode::Mirror => t!("mirrored bars"),
+            Mode::MirrorLr => t!("bars mirrored left/right"),
             Mode::Line => t!("spectrum line"),
             Mode::Scope => t!("oscilloscope"),
             Mode::Meter => t!("loudness meter"),
@@ -90,10 +104,11 @@ impl Mode {
     }
 
     /// How many spectrum bars it wants for `width` columns: the line has
-    /// two dots per column, Lumi two bars, and an LED bar takes two
-    /// columns (three dots and a gap).
-    pub fn bars_for(self, width: u16) -> usize {
+    /// two dots per column, Lumi two bars, an LED bar takes two columns
+    /// (three dots and a gap), and Mirror L/R has a bar a row.
+    pub fn bars_for(self, width: u16, height: u16) -> usize {
         match self {
+            Mode::MirrorLr => height as usize,
             Mode::Line | Mode::Lumi => width as usize * 2,
             Mode::Led | Mode::Dots => width as usize / 2,
             _ => width as usize,
@@ -159,6 +174,7 @@ impl Visualizer {
         match self.mode {
             Mode::Bars => self.draw_bars(t, buf, area, bars),
             Mode::Mirror => self.draw_mirror(t, buf, area, bars),
+            Mode::MirrorLr => self.draw_mirror_lr(t, buf, area, bars),
             Mode::Line => draw_line(t, buf, area, bars),
             Mode::Scope => draw_scope(t, buf, area, samples),
             Mode::Meter => self.draw_meter(t, buf, area),
@@ -211,19 +227,45 @@ impl Visualizer {
     }
 
     fn draw_bars(&self, t: &Theme, buf: &mut Buffer, area: Rect, bars: &[f32]) {
-        let rows = area.height as usize;
         for (i, (&v, &peak)) in bars.iter().zip(&self.peaks).enumerate().take(area.width as usize) {
-            let x = area.x + i as u16;
-            let cell_y = |r: usize| area.bottom() - 1 - r as u16;
-            let h = eighths(v, rows);
-            for r in 0..rows {
-                let fill = h.saturating_sub(r * 8).min(8);
-                if fill > 0 {
-                    put(buf, x, cell_y(r), LOWER[fill], gradient(t, (r as f32 + 0.5) / rows as f32));
+            bar_column(t, buf, area, area.x + i as u16, v, peak);
+        }
+    }
+
+    /// Bars lying down, a row each, the lows at the bottom: from the
+    /// middle out to the right, and the same to the left. With an odd
+    /// width the middle column is both sides' root.
+    fn draw_mirror_lr(&self, t: &Theme, buf: &mut Buffer, area: Rect, bars: &[f32]) {
+        let width = area.width as usize;
+        let half = width.div_ceil(2);
+        // The columns just left and right of the middle.
+        let left_base = area.x + (width.saturating_sub(1) / 2) as u16;
+        let right_base = area.x + (width / 2) as u16;
+        for (i, (&v, &peak)) in bars.iter().zip(&self.peaks).enumerate().take(area.height as usize) {
+            let y = area.bottom() - 1 - i as u16;
+            let h = eighths(v, half);
+            for c in 0..half {
+                let fill = h.saturating_sub(c * 8).min(8);
+                if fill == 0 {
+                    break;
+                }
+                let color = gradient(t, (c as f32 + 0.5) / half as f32);
+                put(buf, right_base + c as u16, y, LEFT[fill], color);
+                // Leftward: the same block, mirrored (drawn reversed).
+                let x = left_base - c as u16;
+                if fill == 8 {
+                    put(buf, x, y, '█', color);
+                } else {
+                    put(buf, x, y, LEFT[8 - fill], color);
+                    buf[(x, y)].set_bg(t.bg).modifier.insert(Modifier::REVERSED);
                 }
             }
-            if let Some((r, c)) = cap(h, eighths(peak, rows), rows) {
-                put(buf, x, cell_y(r), c, t.fg);
+            // The peak: a thin mark on each side, past the bar.
+            let p = eighths(peak, half);
+            let c = p / 8;
+            if p > h && c >= h.div_ceil(8) && c < half {
+                put(buf, right_base + c as u16, y, '▏', t.fg);
+                put(buf, left_base - c as u16, y, '▕', t.fg);
             }
         }
     }
@@ -433,6 +475,26 @@ fn fade(bg: Color, color: Color, k: f32) -> Option<Color> {
     }
 }
 
+/// One spectrum bar `v` high (0..1) in column `x`, up from the bottom of
+/// `area`, colored by height, with its peak cap.
+fn bar_column(t: &Theme, buf: &mut Buffer, area: Rect, x: u16, v: f32, peak: f32) {
+    if x >= area.right() {
+        return;
+    }
+    let rows = area.height as usize;
+    let cell_y = |r: usize| area.bottom() - 1 - r as u16;
+    let h = eighths(v, rows);
+    for r in 0..rows {
+        let fill = h.saturating_sub(r * 8).min(8);
+        if fill > 0 {
+            put(buf, x, cell_y(r), LOWER[fill], gradient(t, (r as f32 + 0.5) / rows as f32));
+        }
+    }
+    if let Some((r, c)) = cap(h, eighths(peak, rows), rows) {
+        put(buf, x, cell_y(r), c, t.fg);
+    }
+}
+
 /// The peak cap's row and glyph over a bar `h` eighths tall, with the
 /// peak at `p` eighths, in `rows` rows; none if it's on the bar.
 fn cap(h: usize, p: usize, rows: usize) -> Option<(usize, char)> {
@@ -603,8 +665,10 @@ mod tests {
         }
         assert_eq!(Mode::Lumi.next(), Mode::Bars);
         // Two columns a bar.
-        assert_eq!(Mode::Led.bars_for(29), 14);
-        assert_eq!(Mode::Led.bars_for(30), 15);
+        assert_eq!(Mode::Led.bars_for(29, 7), 14);
+        assert_eq!(Mode::Led.bars_for(30, 7), 15);
+        // A bar a row.
+        assert_eq!(Mode::MirrorLr.bars_for(30, 7), 7);
     }
 
     #[test]

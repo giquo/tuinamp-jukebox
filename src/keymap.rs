@@ -123,12 +123,12 @@ actions! {
     FocusDown: Global "focus_down" ["Ctrl+j", "Ctrl+Down"] "panel below";
     FocusUp: Global "focus_up" ["Ctrl+k", "Ctrl+Up"] "panel above";
     FocusRight: Global "focus_right" ["Ctrl+l", "Ctrl+Right"] "panel to the right";
-    TabPlaylist: Global "tab_playlist" ["1"] "Playlist";
-    TabManage: Global "tab_manage" ["2"] "Manage";
-    TabQueue: Global "tab_queue" ["3"] "Queue";
-    TabLibrary: Global "tab_library" ["4"] "Library";
-    TabRadio: Global "tab_radio" ["5"] "Radio";
-    TabYoutube: Global "tab_youtube" ["6"] "Youtube";
+    TabLibrary: Global "tab_library" ["1"] "Library";
+    TabRadio: Global "tab_radio" ["2"] "Radio";
+    TabYoutube: Global "tab_youtube" ["3"] "Youtube";
+    TabPlaylist: Global "tab_playlist" ["7"] "Playlist";
+    TabManage: Global "tab_manage" ["8"] "Manage";
+    TabQueue: Global "tab_queue" ["9"] "Queue";
     GoCurrent: Global "go_current" ["g c"] "current track";
     GoPlaylist: Global "go_playlist" ["g p"] "playlist";
     GoManage: Global "go_manage" ["g m"] "manage";
@@ -610,7 +610,7 @@ impl Keymap {
         if !text.contains('@') {
             return text.to_string();
         }
-        // A range: "@tab_playlist-@tab_youtube" → "1-6".
+        // A range: "@tab_library-@tab_youtube" → "1-3".
         if let Some((from, to)) = text.split_once("-@") {
             return format!("{}-{}", self.expand(from, short), self.expand(&format!("@{to}"), short));
         }
@@ -796,7 +796,7 @@ mod tests {
         assert_eq!(map.expand("@settings", false), "␣ ,");
         assert_eq!(map.expand("@playlist.cut", false), "d d  Del");
         assert_eq!(map.expand("name*", false), "name*");
-        assert_eq!(map.expand("@tab_playlist-@tab_youtube", true), "1-6");
+        assert_eq!(map.expand("@tab_library-@tab_youtube", true), "1-3");
         assert_eq!(map.expand("@nope", false), "@nope");
         let (map, _) = Keymap::from_config("[keys]\nmute = \"\"\n");
         assert_eq!(map.expand("@mute", true), "—");

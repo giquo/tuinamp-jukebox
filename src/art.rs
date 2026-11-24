@@ -1,38 +1,121 @@
-//! Album art, shrunk to a handful of pixels and drawn with half blocks:
-//! each terminal cell is a `▀` whose foreground is the top pixel and whose
-//! background is the bottom one, so `w × h` cells show `w × 2h` pixels.
+//! Album art. In kitty, as real pixels through its graphics protocol
+//! (see `kitty_picker`); elsewhere shrunk to a handful of pixels and drawn
+//! with half blocks: each terminal cell is a `▀` whose foreground is the
+//! top pixel and whose background is the bottom one, so `w × h` cells show
+//! `w × 2h` pixels.
 
 use std::{
     fs,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver},
     thread,
+    time::Duration,
 };
 
-use lofty::{picture::PictureType, prelude::*};
-use ratatui::{buffer::Buffer, layout::Rect, style::Color};
+use std::cell::RefCell;
 
-/// Art size in cells. Cells are about twice as tall as wide, so 10 × 5
-/// cells (10 × 10 pixels) looks square.
-pub const COLS: u16 = 10;
+use image::{DynamicImage, RgbImage, imageops::FilterType};
+use lofty::{picture::PictureType, prelude::*};
+use ratatui::{
+    buffer::Buffer,
+    layout::{Rect, Size},
+    style::Color,
+    widgets::Widget,
+};
+use ratatui_image::{
+    Image, Resize,
+    picker::{Picker, ProtocolType, cap_parser::QueryStdioOptions},
+    protocol::Protocol,
+};
+
+/// The smallest the art gets, in cells. Cells are about twice as tall as
+/// wide, so 10 × 5 cells (10 × 10 pixels) looks square.
 pub const ROWS: u16 = 5;
+
+/// Pixels a side the cover is kept at; it's shrunk to the cells it gets.
+/// Enough for kitty's real pixels at a large Player.
+const SOURCE: u32 = 512;
+
+/// Ask the terminal (once, at startup) whether it speaks kitty's graphics
+/// protocol, and its cell size in pixels. Only kitty's: sixel and iTerm2
+/// images are drawn outside ratatui's cells, so dialogs couldn't cover
+/// them. None elsewhere: half blocks.
+///
+/// Only asked where the environment says kitty (or Ghostty, which speaks
+/// it too): a terminal that doesn't answer (tmux, for one) would hold up
+/// the start until the wait runs out.
+pub fn kitty_picker() -> Option<Picker> {
+    let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let kitty = !var("KITTY_WINDOW_ID").is_empty()
+        || var("TERM").contains("kitty")
+        || var("TERM_PROGRAM").eq_ignore_ascii_case("ghostty");
+    if !kitty {
+        return None;
+    }
+    let options = QueryStdioOptions { timeout: Duration::from_millis(500), ..Default::default() };
+    let picker = Picker::from_query_stdio_with_options(options).ok()?;
+    (picker.protocol_type() == ProtocolType::Kitty).then_some(picker)
+}
 
 /// Image files looked for next to the track when it has no embedded art.
 const FOLDER_NAMES: &[&str] = &["cover", "folder", "front", "album", "albumart"];
 
-/// A cover already shrunk to `COLS × 2·ROWS` RGB pixels, row by row.
+/// A cover shrunk to `SOURCE` pixels a side, and what it was last drawn
+/// as (half blocks, or a kitty image), so it's only resized again when
+/// the Player is.
 pub struct Cover {
-    pixels: Vec<[u8; 3]>,
+    source: RgbImage,
+    fitted: RefCell<Option<RgbImage>>,
+    kitty: RefCell<Option<(Size, Protocol)>>,
 }
 
 impl Cover {
-    /// Paint into `area` (clipped to it), top-left aligned.
-    pub fn render(&self, area: Rect, buf: &mut Buffer) {
-        let w = COLS as usize;
-        for row in 0..ROWS.min(area.height) {
-            for col in 0..COLS.min(area.width) {
-                let top = self.pixels[(row as usize * 2) * w + col as usize];
-                let bottom = self.pixels[(row as usize * 2 + 1) * w + col as usize];
+    /// Paint filling `area`: with `kitty`, as a kitty image; else in half
+    /// blocks, `width × 2·height` pixels.
+    pub fn render(&self, area: Rect, buf: &mut Buffer, kitty: Option<&Picker>) {
+        if let Some(picker) = kitty
+            && self.render_kitty(area, buf, picker)
+        {
+            return;
+        }
+        self.render_blocks(area, buf);
+    }
+
+    /// As a kitty image, sent to the terminal once per size. False if it
+    /// couldn't be made.
+    fn render_kitty(&self, area: Rect, buf: &mut Buffer, picker: &Picker) -> bool {
+        let size = area.as_size();
+        let mut kitty = self.kitty.borrow_mut();
+        if kitty.as_ref().is_none_or(|(s, _)| *s != size) {
+            let img = DynamicImage::ImageRgb8(self.source.clone());
+            *kitty = picker
+                .new_protocol(img, size, Resize::Scale(Some(FilterType::Triangle)))
+                .ok()
+                .map(|p| (size, p));
+        }
+        match kitty.as_ref() {
+            Some((_, protocol)) => {
+                Image::new(protocol).render(area, buf);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn render_blocks(&self, area: Rect, buf: &mut Buffer) {
+        let (w, h) = (area.width as u32, area.height as u32 * 2);
+        if w == 0 || h == 0 {
+            return;
+        }
+        let mut fitted = self.fitted.borrow_mut();
+        if fitted.as_ref().is_none_or(|f| f.dimensions() != (w, h)) {
+            *fitted = Some(image::imageops::resize(&self.source, w, h, FilterType::Triangle));
+        }
+        let img = fitted.as_ref().expect("just fitted");
+        for row in 0..area.height {
+            for col in 0..area.width {
+                let top = img.get_pixel(col as u32, row as u32 * 2).0;
+                let bottom = img.get_pixel(col as u32, row as u32 * 2 + 1).0;
                 if let Some(cell) = buf.cell_mut((area.x + col, area.y + row)) {
                     cell.set_symbol("▀")
                         .set_fg(rgb(top))
@@ -62,11 +145,10 @@ pub fn spawn_load(track: PathBuf) -> Receiver<(PathBuf, Option<Cover>)> {
 fn load(track: &Path) -> Option<Cover> {
     let bytes = embedded(track).or_else(|| from_folder(track))?;
     let img = image::load_from_memory(&bytes).ok()?;
-    let small = img
-        .thumbnail_exact(COLS as u32, ROWS as u32 * 2)
-        .into_rgb8();
     Some(Cover {
-        pixels: small.pixels().map(|p| p.0).collect(),
+        source: img.thumbnail_exact(SOURCE, SOURCE).into_rgb8(),
+        fitted: RefCell::new(None),
+        kitty: RefCell::new(None),
     })
 }
 
@@ -105,3 +187,29 @@ fn from_folder(track: &Path) -> Option<Vec<u8>> {
     fs::read(best?.1).ok()
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui_image::FontSize;
+
+    fn cover() -> Cover {
+        let img = RgbImage::from_fn(SOURCE, SOURCE, |x, y| image::Rgb([x as u8, y as u8, 128]));
+        Cover { source: img, fitted: RefCell::new(None), kitty: RefCell::new(None) }
+    }
+
+    #[test]
+    fn kitty_draws_placeholders_and_blocks_otherwise() {
+        let area = Rect::new(0, 0, 14, 7);
+        let mut picker = Picker::from_fontsize(FontSize { width: 10, height: 20 });
+        picker.set_protocol_type(ProtocolType::Kitty);
+        let mut buf = Buffer::empty(area);
+        cover().render(area, &mut buf, Some(&picker));
+        // Kitty's placeholder character, U+10EEEE, in the art's cells.
+        assert!(buf.content.iter().any(|c| c.symbol().starts_with('\u{10EEEE}')));
+
+        let mut buf = Buffer::empty(area);
+        cover().render(area, &mut buf, None);
+        assert!(buf.content.iter().all(|c| c.symbol() == "▀"));
+    }
+}

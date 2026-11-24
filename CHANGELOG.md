@@ -10,6 +10,72 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-24
+
+The new layout: the Player across the top, the Playlist beside or under
+the library, steps for every terminal size, and album art in kitty.
+
+### Changed
+- Settings: Library, Radio and Playback are one tab, General: Music
+  folders, Recordings and Fades one under the other, `j` `k` going from one
+  to the next. Five tabs now (`1`-`5`): General, Theme, YouTube, Language,
+  About.
+- New layout on wide screens: the Player across the whole top, and the
+  Playlist panel moved down to the right of the main panel. On the Library
+  tab, Album Artist 35% and Album 35% side by side (12 rows tall), Tracks
+  under them, and the Playlist 30% the whole height; on the Youtube tab
+  My YouTube 20% · results 60% · Playlist 20%.
+  The Radio tab has no Playlist (it shows while it has focus, e.g. after
+  `7`/`8`/`9` or `g c`).
+- Tab keys: `1` `2` `3` Library · Radio · Youtube, `7` `8` `9` Playlist ·
+  Manage · Queue (were `4`-`6` and `1`-`3`).
+- `Ctrl+h/j/k/l` follow the new layout: `Ctrl+k` from any lower panel goes
+  to the Player, `Ctrl+l` from Album or Tracks (or the YouTube results)
+  to the Playlist and `Ctrl+h` back, `Ctrl+j` from Artist or Album to
+  Tracks.
+- The layout follows the terminal's size, in steps:
+  - Width: from 100 columns the Playlist sits right of the main panel;
+    from 60 to 99 it goes under it, full width. Below 60 columns, or too
+    short for Tracks to show 3 tracks (13 rows, 9 without borders), a note
+    says the terminal is too small and what it needs.
+  - Height: Artist and Album are 12 rows tall. From 41 rows Tracks (wide)
+    or the Playlist (narrow) shows under them; from 33 there's one area
+    under the Player, where Tracks takes Artist and Album's place (`g t`,
+    `Ctrl+j`; `Ctrl+k` goes back) and, on a narrow screen, the Playlist
+    too (`7` `8` `9`, `Ctrl+j`). From 18 rows only the Player shows, with a
+    taller visualizer and art; below 18, a compact Player: the title, the
+    track, the seek bar and one row of controls with the volume lying
+    down. Going to a panel then (`g r`/`g l`/`g t`, `1`-`3`, `7`-`9`,
+    `Ctrl+j`) shows it in the Player's place, and `Ctrl+k` goes back. The
+    panel that had focus gets it back when there's room again.
+- A narrow Playlist panel shrinks the other tabs to their icon, drops the
+  Artist column, puts its name and count on their own row above the
+  buttons, and wraps its empty-list notes.
+- The Player, rebuilt: its name centered on top in plain letters, a row
+  from the edge; previous, play/pause, stop and next in a column on the
+  left; on the right the bitrate, sample rate and speed with shuffle,
+  repeat and a new EQ toggle under them, and the volume beside them as a
+  bar standing the whole height (click or drag it, wheel over it). The
+  album art is square and as tall as the visualizer, which gets the rest
+  of the height. The seek bar's waveform is three rows tall (12 dots,
+  finer loudness), with a free row above and below it. The Player is two
+  rows taller (17).
+
+### Added
+- An EQ toggle in the Player. The equalizer itself isn't there yet.
+- Settings → About: the name, version and platform, the author, where the
+  source lives, where this install keeps its config and data, and the
+  terminal's size, kitty graphics and icon set (handy for a bug report).
+  A click on the Player's title opens it; the cheatsheet (F1) shows the
+  version at its bottom left.
+- Album art in real pixels in kitty (and Ghostty), through kitty's graphics
+  protocol; other terminals keep the half blocks. Under a dialog it's
+  drawn in half blocks for the moment, so the backdrop dims it.
+- A visualizer look, Mirror L/R: the spectrum as bars lying down, one a
+  row with the lows at the bottom, growing from the middle out to the left
+  and the right (`␣ v` cycles to
+  it, right after Mirror; `visualizer = "mirror-lr"` in state.toml).
+
 ## [0.8.1] - 2026-11-22
 
 Flat panels.
@@ -464,19 +530,27 @@ fades and crossfade, and the memory and CPU work came first and made
 editor was finished in 0.6.0 with the file-name helpers (the form and bulk
 editing came in 0.2.0), and the config file, icons, user themes, keys and
 languages made 0.7.0. Sorting the tracks by any column, jumping to a tenth
-of the track and a quieter status line made 0.8.0. The equalizer stays as a
-milestone of its own.
+of the track and a quieter status line made 0.8.0. The new layout (the
+Player on top, steps for every terminal size, kitty album art, Settings →
+General and About) wasn't planned and made 0.9.0, so the milestones after
+it moved one number up.
 
-### 0.9.0 - Equalizer
-- 10 bands, with presets. Speed and A-B repeat, once part of this
-  milestone, are in (in 0.5.0).
+### 0.10.0 - Equalizer
+- 10 bands, Winamp style, with presets, behind the Player's EQ toggle
+  (there since 0.9.0, not doing anything yet).
+- Speed and A-B repeat, once part of this milestone, are in (in 0.5.0).
 
-### 0.10.0 - More radio formats
+### 0.11.0 - More radio formats
 - HLS (`.m3u8`) streams, HE-AAC and Opus. Likely needs decoders outside
   Symphonia, so it may slip without holding up the rest.
 
-### 0.11.0 - Release candidate
+### 0.12.0 - Release candidate
 - Polish, documentation and fixes from everyday use, then 1.0.0.
+- Small screens, a second look: how the steps feel in daily use (the jump
+  from one area to the Player alone at 33 rows, Tracks' height on a
+  narrow screen).
+- A license, and the repository made public (Settings → About links to
+  it).
 - A TUInamp mascot: a sheep drawn in block characters (art by giquo).
 
 ### 1.0.0 - Distribution
@@ -501,7 +575,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.6.0...v0.7.0

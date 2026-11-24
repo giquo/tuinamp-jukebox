@@ -21,8 +21,9 @@ Displays the track currently playing.
 #### Head unit
 - Show the current time of the playing track. Clicking it (or a key) cycles between **elapsed time** and **remaining time** (shown negative, e.g. `-02:47`).
 - Show the quality: bitrate in kbps (plus sample rate, e.g. `320 kbps · 44.1 kHz`; mark VBR).
-- Show a bar visualization (spectrum analyzer via FFT), plus other views: peak caps, mirror, line, oscilloscope, VU meter, LED, dots, luminance. (done, `␣ v` cycles them)
+- Show a bar visualization (spectrum analyzer via FFT), plus other views: peak caps, mirror (up/down and left/right), line, oscilloscope, VU meter, LED, dots, luminance. (done, `␣ v` cycles them)
 - Show the track name (scroll/marquee if too long, Winamp style).
+- Show the album art, square and as tall as the visualizer: real pixels in kitty / Ghostty (kitty graphics protocol), half blocks elsewhere. (done)
 
 #### Control Buttons
 - **Previous track**, disabled if there isn't one.
@@ -44,8 +45,8 @@ Displays the track currently playing.
 #### Playback engine (later)
 - Gapless playback.
 - ReplayGain (track/album).
-- Crossfade (done: Settings → Playback, 0-5 s).
-- **Equalizer** (10-band, Winamp style) with presets. (planned, 0.9.0)
+- Crossfade (done: Settings → General → Fades, 0-5 s).
+- **Equalizer** (10-band, Winamp style) with presets. (planned, 0.10.0; the EQ toggle is in the Player since 0.9.0)
 
 ---
 
@@ -199,7 +200,7 @@ and fix them here.
 - `j`/`k` move, `Ctrl-h/j/k/l` move focus between panels (Player, Playlist, Artist, Album, Tracks), `gg`/`G` top/bottom, `Ctrl-d`/`Ctrl-u` half page.
 - Search mode (`/`) recolors the library panel (thick border + search color with the Terminal theme; elsewhere the SEARCH badge on the tab bar) and the status badge, so it's obvious where keys go.
 - `/` search, `n`/`N` next/previous match.
-- Number keys switch tabs, like cmus views: `1`-`3` Playlist / Manage / Queue, `4`-`6` Library / Radio / Youtube. `Tab` is free.
+- Number keys switch tabs, like cmus views: `1`-`3` Library / Radio / Youtube, `7`-`9` Playlist / Manage / Queue. `Tab` is free.
 - `Space` play/pause; `<`/`>` previous/next; `-`/`+` volume; `m` mute.
 - `dd` remove from playlist/queue, `p` paste (move tracks), `v` visual selection for multiple tracks.
 - Keybindings remappable via config (done, 0.7.0: `[keys]` in config.toml, `tuinamp --keys` lists them).
@@ -270,7 +271,9 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 4. Queue + saved playlists. (done, 0.2.0 and 0.3.0)
 5. Vim motions, config file, MPRIS. (done: vim motions, MPRIS; the config file in 0.7.0)
 6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5). (done, 0.2.0; file-name helpers in 0.6.0)
-7. Visualizer, EQ, playback speed, A-B repeat. (done, 0.5.0: visualizer, speed, A-B repeat; the EQ is 0.9.0)
-8. Radio. (done: streams, titles, station list, recording; HLS, HE-AAC and Opus are 0.10.0)
+7. Visualizer, EQ, playback speed, A-B repeat. (done, 0.5.0: visualizer, speed, A-B repeat; the EQ is 0.10.0)
+8. Radio. (done: streams, titles, station list, recording; HLS, HE-AAC and Opus are 0.11.0)
 9. YouTube Music. (done for 0.4.0: search, links, cache, My YouTube; YouTube Music's own search later)
-10. Distribution: deb, rpm, Linux binaries, Termux, Windows, macOS (for 1.0.0).
+10. Layout: the Player on top, the Playlist beside or under the library, steps for every terminal size, album art in kitty. (done, 0.9.0)
+11. Release candidate: polish, a license, the repository made public. (0.12.0)
+12. Distribution: deb, rpm, Linux binaries, Termux, Windows, macOS (for 1.0.0).

@@ -61,7 +61,6 @@ impl Mode {
 pub struct Glyphs {
     // Panel, tab and pane titles. Empty in the plain sets: the title is
     // then just its name.
-    pub t_player: &'static str,
     pub t_playlist: &'static str,
     pub t_manage: &'static str,
     pub t_queue: &'static str,
@@ -86,6 +85,7 @@ pub struct Glyphs {
     pub repeat: &'static str,
     pub vol: &'static str,
     pub mute: &'static str,
+    pub eq: &'static str,
 
     // What a track or list is.
     pub music: &'static str,   // one column
@@ -107,7 +107,6 @@ impl Glyphs {
 /// Nerd Font glyphs: Font Awesome for the buttons, Material Design for
 /// the titles.
 pub const NERD: Glyphs = Glyphs {
-    t_player: "\u{f025}",       // fa-headphones
     t_playlist: "\u{f0cb8}",    // md-playlist_music
     t_manage: "\u{f0900}",      // md-playlist_edit
     t_queue: "\u{f0411}",       // md-playlist_play
@@ -131,6 +130,7 @@ pub const NERD: Glyphs = Glyphs {
     repeat: "\u{f01e}",
     vol: "\u{f028}",
     mute: "\u{f026}",
+    eq: "\u{f1de}",    // fa-sliders
 
     music: "\u{f001}",
     radio: "\u{f0439}",       // md-radio
@@ -144,7 +144,6 @@ pub const NERD: Glyphs = Glyphs {
 /// Symbols from the Geometric Shapes, Arrows and Miscellaneous blocks,
 /// which ship with nearly every monospace font, all one column wide.
 pub const UNICODE: Glyphs = Glyphs {
-    t_player: "",
     t_playlist: "",
     t_manage: "",
     t_queue: "",
@@ -168,6 +167,7 @@ pub const UNICODE: Glyphs = Glyphs {
     repeat: "↻",
     vol: "◁)",
     mute: "◁×",
+    eq: "≋",
 
     music: "♪",
     radio: "≋",
@@ -180,7 +180,6 @@ pub const UNICODE: Glyphs = Glyphs {
 
 /// Only ASCII.
 pub const ASCII: Glyphs = Glyphs {
-    t_player: "",
     t_playlist: "",
     t_manage: "",
     t_queue: "",
@@ -204,6 +203,7 @@ pub const ASCII: Glyphs = Glyphs {
     repeat: "RPT",
     vol: "<)",
     mute: "<x",
+    eq: "EQ",
 
     music: "*",
     radio: "~",
@@ -241,7 +241,7 @@ mod tests {
     #[test]
     fn plain_sets_are_plain() {
         let fields = |g: &Glyphs| {
-            [g.prev, g.play, g.pause, g.stop, g.next, g.shuffle, g.repeat, g.vol, g.mute, g.music,
+            [g.prev, g.play, g.pause, g.stop, g.next, g.shuffle, g.repeat, g.vol, g.mute, g.eq, g.music,
              g.radio, g.youtube, g.liked, g.liked_music, g.watch_later, g.yt_playlist]
         };
         // Nothing from the Private Use Area, where Nerd Font glyphs are.

@@ -22,7 +22,7 @@ unless a row says otherwise.
 | `m` | Mute | |
 | `s` | Shuffle | |
 | `r` | Repeat: all → one → off | |
-| `␣ v` | Next visualizer look | Bars, mirror, line, scope, meter, LED, dots, lumi. Clicking the visualizer does it too |
+| `␣ v` | Next visualizer look | Bars, mirror, mirror left/right, line, scope, meter, LED, dots, lumi. Clicking the visualizer does it too |
 
 ## Moving around (anywhere)
 
@@ -33,8 +33,8 @@ unless a row says otherwise.
 | `Ctrl+d` `Ctrl+u` | Half a page | |
 | `g g` / `G`, `Home` / `End` | Top / bottom | |
 | `Ctrl+h` `j` `k` `l` / `Ctrl+arrows` | Move between panels | |
-| `1` `2` `3` | Playlist · Manage · Queue tabs | |
-| `4` `5` `6` | Library · Radio · Youtube tabs | |
+| `1` `2` `3` | Library · Radio · Youtube tabs | |
+| `7` `8` `9` | Playlist · Manage · Queue tabs | |
 | `g c` | Go to the current track | Playlist row, Tracks pane, or the Youtube tab's results |
 | `g p` `g m` `g q` | Go to Playlist / Manage / Queue | |
 | `g r` `g l` `g t` | Go to Artists / Albums / Tracks | |
@@ -135,7 +135,7 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `e` | Add to the queue | |
 | `y` | Copy the song's link | Also in Playlist, Queue, and the Player (the one playing) |
 | `Ctrl+v` / `␣ y v` | Play the YouTube link on the clipboard | Pasting a link plays it too |
-| `Ctrl+h` / `Ctrl+l` | My YouTube pane ↔ the results | |
+| `Ctrl+h` / `Ctrl+l` | My YouTube pane ↔ the results ↔ the Playlist | |
 | `u` | My YouTube: load your lists again | Same as `␣ y u` |
 | `P` | My YouTube: next profile used | Same as `␣ y n` |
 | `c` (while loading) | Whether it starts once it's in | |
@@ -166,17 +166,18 @@ names each file after its tags as saved, in the same folder, with the track as
 
 | Keys | Where | Does |
 |---|---|---|
-| `Tab` / `Shift+Tab`, `1`–`6` | Everywhere | Next / previous tab, or straight to one |
+| `Tab` / `Shift+Tab`, `1`–`5` | Everywhere | Next / previous tab, or straight to one |
 | `l` `→` / `h` `←` | Everywhere but a YouTube cache row | Next / previous tab |
 | `Esc` / `q` | Everywhere | Close |
-| `a` / `d` | Library | Add / remove a music folder |
+| `j` `k`, `g` `G` | General | Move, across Music folders, Recordings and Fades |
+| `a` / `d` | General: Music folders | Add / remove a music folder |
 | `j` `k`, `Enter` | Theme | Move, apply |
 | `n` / `c` / `e` / `d` | Theme | New theme · copy the selected one · edit / delete one of yours |
 | `i` | Theme | Icons: Nerd Font → Unicode → ASCII |
 | `↑` `↓` `Tab`, `Enter`, `Esc` | Theme editor | Field, save, cancel |
 | `h` `l`, `v`, `y` | Theme editor: File | Move, select, copy the selection (or the whole path) |
-| `Enter`, `d`, `-` `+` | Radio | Edit the recordings folder, default folder, minutes back |
-| `j` `k`, `-` `+`, `d` | Playback | Move, fade ±0.1 s, off |
+| `Enter`, `d`, `-` `+` | General: Recordings | Edit the recordings folder, default folder, minutes back |
+| `-` `+`, `d` | General: Fades | Fade ±0.1 s, off |
 | `Enter`, `d` | YouTube: Profile | Choose the profile, none |
 | `-` `+` | YouTube: Clean up | Days unplayed |
 | `d` / `D` | YouTube: cache | Delete the song / delete all |

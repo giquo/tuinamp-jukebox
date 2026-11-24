@@ -27,13 +27,20 @@ use crate::{
     youtube::{self, BrowserProfile, Cached},
 };
 
-pub const TABS: [&str; 6] = [n!("Library"), n!("Theme"), n!("Radio"), n!("Playback"), n!("YouTube"), n!("Language")];
+pub const TABS: [&str; 5] = [n!("General"), n!("Theme"), n!("YouTube"), n!("Language"), n!("About")];
+/// Pages: what a tab shows (see `SettingsDialog::page`). General has
+/// three, its sections: the music folders, the radio's recordings and the
+/// fades, one under the other.
 pub const LIBRARY: usize = 0;
 pub const THEME: usize = 1;
 pub const RADIO: usize = 2;
 pub const PLAYBACK: usize = 3;
 pub const YOUTUBE: usize = 4;
 pub const LANGUAGE: usize = 5;
+pub const ABOUT: usize = 6;
+/// Each tab's page (General's is whichever of its sections is selected).
+const TAB_PAGES: [usize; 5] = [LIBRARY, THEME, YOUTUBE, LANGUAGE, ABOUT];
+const GENERAL: usize = 0;
 /// Playback tab rows.
 pub const FADE_OUT: usize = 0;
 pub const CROSSFADE: usize = 1;
@@ -47,11 +54,14 @@ const YT_ROWS: usize = 2;
 
 /// Narrowest the dialog gets (unless the terminal is), and its height.
 const WIDTH: u16 = 68;
-const HEIGHT: u16 = 24;
+const HEIGHT: u16 = 26;
 
 pub struct SettingsDialog {
-    /// LIBRARY or THEME.
+    /// The tab shown (an index into TABS).
     pub tab: usize,
+    /// General tab: the section the selected row is in (LIBRARY, RADIO or
+    /// PLAYBACK).
+    pub section: usize,
     /// Library tab: selected row. 0..folders are the folders, `folders`
     /// itself is the "+ Add folder" row.
     pub folder: usize,
@@ -165,7 +175,8 @@ impl ProfilePicker {
 impl SettingsDialog {
     pub fn new(theme: usize) -> Self {
         Self {
-            tab: LIBRARY,
+            tab: GENERAL,
+            section: LIBRARY,
             folder: 0,
             theme,
             theme_top: 0,
@@ -187,6 +198,53 @@ impl SettingsDialog {
             confirm_delete_theme: None,
             language: crate::i18n::Lang::ALL.iter().position(|l| *l == crate::i18n::current()).unwrap_or(0),
         }
+    }
+
+    /// What's shown: the tab's page, or on the General tab the section
+    /// the selected row is in.
+    pub fn page(&self) -> usize {
+        if self.tab == GENERAL { self.section } else { TAB_PAGES[self.tab] }
+    }
+
+    /// Show `page`: its tab, and on General its section.
+    pub fn show(&mut self, page: usize) {
+        if matches!(page, LIBRARY | RADIO | PLAYBACK) {
+            self.tab = GENERAL;
+            self.section = page;
+        } else {
+            self.tab = TAB_PAGES.iter().position(|&p| p == page).unwrap_or(GENERAL);
+        }
+    }
+
+    /// General's rows, top to bottom: the folders and "+ Add folder", the
+    /// two of Recordings, the two of Fades. Which one is selected.
+    pub fn general_row(&self, folders: usize) -> usize {
+        match self.section {
+            LIBRARY => self.folder,
+            RADIO => folders + 1 + self.radio_row,
+            _ => folders + 3 + self.playback_row,
+        }
+    }
+
+    /// Select General's row `row` (see `general_row`), and its section.
+    pub fn select_general(&mut self, row: usize, folders: usize) {
+        let row = row.min(folders + 4);
+        if row <= folders {
+            self.section = LIBRARY;
+            self.folder = row;
+        } else if row <= folders + 2 {
+            self.section = RADIO;
+            self.radio_row = row - folders - 1;
+        } else {
+            self.section = PLAYBACK;
+            self.playback_row = row - folders - 3;
+        }
+    }
+
+    /// j / k on the General tab: from section to section.
+    pub fn move_general(&mut self, delta: isize, folders: usize) {
+        let row = (self.general_row(folders) as isize).saturating_add(delta).clamp(0, folders as isize + 4);
+        self.select_general(row as usize, folders);
     }
 
     /// The cached song selected in the YouTube tab.
@@ -381,6 +439,12 @@ pub struct View {
     /// The YouTube profile (empty: none), and how it's shown.
     pub yt_profile: String,
     pub yt_profile_label: String,
+    /// For the About tab: the version (with the platform), where the
+    /// config and the data are, and the terminal's size and abilities.
+    pub version: String,
+    pub config_file: PathBuf,
+    pub data_dir: PathBuf,
+    pub terminal: String,
 }
 
 pub fn draw(
@@ -396,36 +460,39 @@ pub fn draw(
     let [row] = Layout::vertical([Constraint::Length(height)]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
-    let hint = if d.adding.is_some() && d.tab != LIBRARY {
+    let page = d.page();
+    let hint = if d.adding.is_some() && page != LIBRARY {
         t!(" Tab complete · Enter save · Esc cancel ")
     } else if d.adding.is_some() {
         t!(" Tab complete · Enter add · Esc cancel ")
     } else if d.confirm_remove.is_some() {
         t!(" y remove · n keep ")
-    } else if d.tab == LIBRARY {
+    } else if page == LIBRARY {
         t!(" a add · d remove · Tab next · Esc close ")
-    } else if d.tab == RADIO {
+    } else if page == RADIO {
         t!(" Enter edit · d default · - + minutes · Esc close ")
-    } else if d.tab == PLAYBACK {
+    } else if page == PLAYBACK {
         t!(" j k move · - + 0.1 s · d off · Esc close ")
-    } else if d.tab == THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == crate::theme_edit::FILE) {
+    } else if page == THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == crate::theme_edit::FILE) {
         t!(" h l move · v select · y copy · ↑ ↓ fields · Enter save · Esc cancel ")
-    } else if d.tab == THEME && d.theme_edit.is_some() {
+    } else if page == THEME && d.theme_edit.is_some() {
         t!(" ↑ ↓ Tab fields · Enter save · Esc cancel ")
-    } else if d.tab == THEME && d.confirm_delete_theme.is_some() {
+    } else if page == THEME && d.confirm_delete_theme.is_some() {
         t!(" y delete · n keep ")
     } else if d.confirm_clear {
         t!(" y delete all · n keep ")
-    } else if d.tab == YOUTUBE && d.picker.is_some() {
+    } else if page == YOUTUBE && d.picker.is_some() {
         t!(" Enter choose · Esc back ")
-    } else if d.tab == YOUTUBE && d.yt_row == PROFILE {
+    } else if page == YOUTUBE && d.yt_row == PROFILE {
         t!(" Enter choose · d none · Esc close ")
-    } else if d.tab == YOUTUBE && d.yt_row == CLEAN {
+    } else if page == YOUTUBE && d.yt_row == CLEAN {
         t!(" - + days · D delete all · Esc close ")
-    } else if d.tab == YOUTUBE {
+    } else if page == YOUTUBE {
         t!(" s sort · S reverse · h l scroll · d delete · D delete all · Esc close ")
-    } else if d.tab == LANGUAGE {
+    } else if page == LANGUAGE {
         t!(" Enter apply · Tab next · Esc close ")
+    } else if page == ABOUT {
+        t!(" Tab next · Esc close ")
     } else {
         t!(" Enter apply · n new · c copy · e edit · d delete · i icons · Esc close ")
     };
@@ -451,29 +518,68 @@ pub fn draw(
     line_hits(hits, tab_row, &tab_line, tab_hits);
     frame.render_widget(tab_line, tab_row);
 
-    match d.tab {
-        LIBRARY => draw_library(t, frame, body, d, &view.folders, view.from_cli, hits),
-        RADIO => draw_radio(t, frame, body, d, view, hits),
-        PLAYBACK => draw_playback(t, frame, body, d, view, hits),
+    match page {
+        LIBRARY | RADIO | PLAYBACK => draw_general(t, frame, body, d, view, hits),
+        ABOUT => draw_about(t, frame, body, view),
         LANGUAGE => draw_languages(t, frame, body, d, hits),
         YOUTUBE => draw_youtube(t, frame, body, d, view, hits),
         _ => draw_themes(t, frame, body, d, view, hits),
     }
 }
 
-fn draw_library(
-    t: &Theme,
-    frame: &mut Frame,
-    area: Rect,
-    d: &SettingsDialog,
-    folders: &[FolderInfo],
-    from_cli: bool,
-    hits: &mut Vec<(Rect, Hit)>,
-) {
+/// A section of the General tab: its title and rows (`rows` says which
+/// lines are rows, to select and tap), and the notes on its selected row,
+/// shown under all three.
+struct Section<'a> {
+    lines: Vec<Line<'a>>,
+    rows: Vec<usize>,
+    notes: Vec<Line<'a>>,
+}
+
+/// The General tab: Music folders, Recordings and Fades one under the
+/// other, then the notes on the selected row and what went wrong.
+fn draw_general(t: &Theme, frame: &mut Frame, area: Rect, d: &SettingsDialog, view: &View, hits: &mut Vec<(Rect, Hit)>) {
     let w = area.width as usize;
+    let sections = [
+        library_section(t, d, &view.folders, view.from_cli, w),
+        radio_section(t, d, view, w),
+        playback_section(t, d, view, w),
+    ];
+    let mut lines = Vec::new();
+    let mut row = 0;
+    let mut notes = Vec::new();
+    for (k, sec) in sections.into_iter().enumerate() {
+        if k > 0 {
+            lines.push(Line::default());
+        }
+        let first = lines.len();
+        // Taps on rows count across all three, as `general_row` does.
+        for &i in &sec.rows {
+            let y = area.y + (first + i) as u16;
+            if y < area.bottom() {
+                hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(row)));
+            }
+            row += 1;
+        }
+        lines.extend(sec.lines);
+        if [LIBRARY, RADIO, PLAYBACK][k] == d.section {
+            notes = sec.notes;
+        }
+    }
+    lines.push(Line::default());
+    lines.extend(notes);
+    if let Some(e) = &d.error {
+        lines.push(Line::default());
+        lines.push(Line::from(format!("  {e}").fg(crate::radio::art::REC_RED)));
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn library_section<'a>(t: &Theme, d: &SettingsDialog, folders: &[FolderInfo], from_cli: bool, w: usize) -> Section<'a> {
+    let active = d.section == LIBRARY && d.adding.is_none();
     let mut lines = vec![Line::from(t!(" Music folders").fg(t.accent).bold())];
     for (i, f) in folders.iter().enumerate() {
-        let selected = i == d.folder && d.adding.is_none();
+        let selected = active && i == d.folder;
         let (right, right_color) = if !f.exists {
             (t!("not found").to_string(), crate::radio::art::REC_RED)
         } else {
@@ -496,148 +602,111 @@ fn draw_library(
         }
         lines.push(line);
     }
-    let add = Line::from(t!("  + Add folder")).fg(if d.folder == folders.len() { t.accent } else { t.muted });
-    lines.push(if d.folder == folders.len() && d.adding.is_none() { add.bg(t.surface) } else { add });
-    // Rows 1.. are the folders and the Add row, for taps.
-    for i in 0..=folders.len() {
-        let y = area.y + 1 + i as u16;
-        if y < area.bottom() {
-            hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(i)));
-        }
-    }
-    lines.push(Line::default());
+    let on_add = d.section == LIBRARY && d.folder == folders.len();
+    let add = Line::from(t!("  + Add folder")).fg(if on_add { t.accent } else { t.muted });
+    lines.push(if on_add && d.adding.is_none() { add.bg(t.surface) } else { add });
+    let rows = (1..=folders.len() + 1).collect();
 
-    if let Some(field) = &d.adding {
-        lines.push(field_line(t, t!("Path"), 6, field, true, w.saturating_sub(10)));
-        lines.push(Line::from(t!("  A folder with music in it; subfolders count too").fg(t.dim)));
+    let mut notes = Vec::new();
+    if d.section != LIBRARY {
+    } else if let Some(field) = &d.adding {
+        notes.push(field_line(t, t!("Path"), 6, field, true, w.saturating_sub(10)));
+        notes.push(Line::from(t!("  A folder with music in it; subfolders count too").fg(t.dim)));
     } else if let Some(i) = d.confirm_remove
         && let Some(f) = folders.get(i)
     {
         let path = shorten(&tilde(&f.path), w.saturating_sub(12));
-        lines.push(Line::from(t!("  Remove {path}?", path = path).fg(t.fg).bold()));
-        lines.push(Line::from(
+        notes.push(Line::from(t!("  Remove {path}?", path = path).fg(t.fg).bold()));
+        notes.push(Line::from(
             t!("  Its {n} tracks leave the library, with their play counts.", n = thousands(f.tracks))
                 .fg(t.muted),
         ));
-        lines.push(Line::from(t!("  The files themselves stay where they are.").fg(t.dim)));
-        lines.push(Line::default());
-        lines.push(Line::from(vec![
+        notes.push(Line::from(t!("  The files themselves stay where they are.").fg(t.dim)));
+        notes.push(Line::default());
+        notes.push(Line::from(vec![
             Span::from("  y").fg(t.accent).bold(),
             Span::from(t!(" remove    ")).fg(t.dim),
             Span::from("n").fg(t.accent).bold(),
             Span::from(t!(" keep it")).fg(t.dim),
         ]));
     } else {
-        lines.push(Line::from(t!("  Changes rescan the library right away.").fg(t.dim)));
+        notes.push(Line::from(t!("  Changes rescan the library right away.").fg(t.dim)));
         if from_cli {
-            lines.push(Line::from(
+            notes.push(Line::from(
                 t!("  This session scans the folders given on the command line;").fg(t.dim),
             ));
-            lines.push(Line::from(t!("  a change here switches to these.").fg(t.dim)));
+            notes.push(Line::from(t!("  a change here switches to these.").fg(t.dim)));
         }
     }
-    if let Some(e) = &d.error {
-        lines.push(Line::default());
-        lines.push(Line::from(format!("  {e}").fg(crate::radio::art::REC_RED)));
-    }
-    frame.render_widget(Paragraph::new(lines), area);
+    Section { lines, rows, notes }
 }
 
-fn draw_radio(
-    t: &Theme,
-    frame: &mut Frame,
-    area: Rect,
-    d: &SettingsDialog,
-    view: &View,
-    hits: &mut Vec<(Rect, Hit)>,
-) {
-    let w = area.width as usize;
-    let row = |i: usize, label: &str, value: String, note: &str| {
-        let selected = d.radio_row == i && d.adding.is_none();
-        let value = shorten(&value, w.saturating_sub(note.chars().count() + 22));
-        let pad = w.saturating_sub(18 + value.chars().count() + note.chars().count() + 2);
-        let line = Line::from(vec![
-            Span::from(format!("  {label:<16}")).fg(if selected { t.accent } else { t.muted }).bold(),
-            Span::from(value).fg(t.fg),
-            Span::raw(" ".repeat(pad)),
-            Span::from(note.to_string()).fg(t.dim),
-            Span::raw("  "),
-        ]);
-        if selected { line.bg(t.surface) } else { line }
-    };
-    let mut lines = vec![
+/// A row of Recordings or Fades: the label, the value, a note on the
+/// right.
+fn setting_line<'a>(t: &Theme, selected: bool, label: &str, value: String, note: &str, w: usize) -> Line<'a> {
+    let value = shorten(&value, w.saturating_sub(note.chars().count() + 22));
+    let pad = w.saturating_sub(18 + value.chars().count() + note.chars().count() + 2);
+    let line = Line::from(vec![
+        Span::from(format!("  {label:<16}")).fg(if selected { t.accent } else { t.muted }).bold(),
+        Span::from(value).fg(t.fg),
+        Span::raw(" ".repeat(pad)),
+        Span::from(note.to_string()).fg(t.dim),
+        Span::raw("  "),
+    ]);
+    if selected { line.bg(t.surface) } else { line }
+}
+
+fn radio_section<'a>(t: &Theme, d: &SettingsDialog, view: &View, w: usize) -> Section<'a> {
+    let active = d.section == RADIO && d.adding.is_none();
+    let lines = vec![
         Line::from(t!(" Recordings").fg(t.accent).bold()),
-        row(
-            RECORD_DIR,
+        setting_line(
+            t,
+            active && d.radio_row == RECORD_DIR,
             t!("Folder"),
             tilde(&view.record_dir),
             if view.record_default { t!("default") } else { "" },
+            w,
         ),
-        row(BACK_MINUTES, t!("From back"), t!("{n} min", n = view.back_minutes), "- +"),
+        setting_line(
+            t,
+            active && d.radio_row == BACK_MINUTES,
+            t!("From back"),
+            t!("{n} min", n = view.back_minutes),
+            "- +",
+            w,
+        ),
     ];
-    for i in [RECORD_DIR, BACK_MINUTES] {
-        let y = area.y + 1 + i as u16;
-        if y < area.bottom() {
-            hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(i)));
-        }
-    }
-    lines.push(Line::default());
-    if let Some(field) = &d.adding {
-        lines.push(field_line(t, t!("Path"), 6, field, true, w.saturating_sub(10)));
-        lines.push(Line::from(t!("  Created on the first recording if it isn't there yet").fg(t.dim)));
-        lines.push(Line::from(t!("  Empty: back to the default folder").fg(t.dim)));
+    let mut notes = Vec::new();
+    if d.section != RADIO {
+    } else if let Some(field) = &d.adding {
+        notes.push(field_line(t, t!("Path"), 6, field, true, w.saturating_sub(10)));
+        notes.push(Line::from(t!("  Created on the first recording if it isn't there yet").fg(t.dim)));
+        notes.push(Line::from(t!("  Empty: back to the default folder").fg(t.dim)));
     } else if d.radio_row == RECORD_DIR {
-        lines.push(Line::from(t!("  Where r and R in the Radio tab save their files,").fg(t.dim)));
-        lines.push(Line::from(t!("  named after the station, song and time.").fg(t.dim)));
+        notes.push(Line::from(t!("  Where r and R in the Radio tab save their files,").fg(t.dim)));
+        notes.push(Line::from(t!("  named after the station, song and time.").fg(t.dim)));
     } else {
-        lines.push(Line::from(t!("  How far back R starts a recording. The radio keeps").fg(t.dim)));
-        lines.push(Line::from(t!("  that much audio, so a change counts from the next").fg(t.dim)));
-        lines.push(Line::from(t!("  station you tune in.").fg(t.dim)));
+        notes.push(Line::from(t!("  How far back R starts a recording. The radio keeps").fg(t.dim)));
+        notes.push(Line::from(t!("  that much audio, so a change counts from the next").fg(t.dim)));
+        notes.push(Line::from(t!("  station you tune in.").fg(t.dim)));
     }
-    if let Some(e) = &d.error {
-        lines.push(Line::default());
-        lines.push(Line::from(format!("  {e}").fg(crate::radio::art::REC_RED)));
-    }
-    frame.render_widget(Paragraph::new(lines), area);
+    Section { lines, rows: vec![1, 2], notes }
 }
 
-fn draw_playback(
-    t: &Theme,
-    frame: &mut Frame,
-    area: Rect,
-    d: &SettingsDialog,
-    view: &View,
-    hits: &mut Vec<(Rect, Hit)>,
-) {
-    let w = area.width as usize;
+fn playback_section<'a>(t: &Theme, d: &SettingsDialog, view: &View, w: usize) -> Section<'a> {
+    let active = d.section == PLAYBACK;
     let secs = |tenths: u16| {
         if tenths == 0 { t!("off").to_string() } else { format!("{} s", crate::settings::tenths(tenths)) }
     };
-    let row = |i: usize, label: &str, value: String| {
-        let selected = d.playback_row == i;
-        let pad = w.saturating_sub(18 + value.chars().count() + 5);
-        let line = Line::from(vec![
-            Span::from(format!("  {label:<16}")).fg(if selected { t.accent } else { t.muted }).bold(),
-            Span::from(value).fg(t.fg),
-            Span::raw(" ".repeat(pad)),
-            Span::from("- +").fg(t.dim),
-            Span::raw("  "),
-        ]);
-        if selected { line.bg(t.surface) } else { line }
-    };
-    let mut lines = vec![
+    let lines = vec![
         Line::from(t!(" Fades").fg(t.accent).bold()),
-        row(FADE_OUT, t!("Fade out"), secs(view.fade_out)),
-        row(CROSSFADE, t!("Crossfade"), secs(view.crossfade)),
+        setting_line(t, active && d.playback_row == FADE_OUT, t!("Fade out"), secs(view.fade_out), "- +", w),
+        setting_line(t, active && d.playback_row == CROSSFADE, t!("Crossfade"), secs(view.crossfade), "- +", w),
     ];
-    for i in [FADE_OUT, CROSSFADE] {
-        let y = area.y + 1 + i as u16;
-        if y < area.bottom() {
-            hits.push((Rect { y, height: 1, ..area }, Hit::SettingsRow(i)));
-        }
-    }
-    lines.push(Line::default());
-    let help: &[&str] = if d.playback_row == FADE_OUT {
+    let help: &[&str] = if !active {
+        &[]
+    } else if d.playback_row == FADE_OUT {
         &[
             t!("  How long pause and stop take to fade to silence,"),
             t!("  0 to 5 s. Play always starts right away, at full volume."),
@@ -649,7 +718,35 @@ fn draw_playback(
             t!("  and not after the last track (it plays out as it is)."),
         ]
     };
-    lines.extend(help.iter().map(|&l| Line::from(l.fg(t.dim))));
+    let notes = help.iter().map(|&l| Line::from(l.fg(t.dim))).collect();
+    Section { lines, rows: vec![1, 2], notes }
+}
+
+/// The About tab: the name and version, who made it and where it lives,
+/// then where this install keeps its files and what this terminal can do,
+/// for a bug report.
+fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
+    let w = area.width as usize;
+    let row = |label: &str, value: String| {
+        let value = shorten(&value, w.saturating_sub(16));
+        Line::from(vec![Span::from(format!("  {label:<12}")).fg(t.muted).bold(), Span::from(value).fg(t.fg)])
+    };
+    let lines = vec![
+        Line::default(),
+        Line::from("TUInamp Jukebox".fg(t.accent).bold()).centered(),
+        Line::from(view.version.clone().fg(t.fg)).centered(),
+        Line::default(),
+        Line::from(t!("A music player for the terminal, in the spirit of Winamp and Musicmatch.").fg(t.muted)).centered(),
+        Line::default(),
+        row(t!("Author"), "Giquo".into()),
+        row(t!("Source"), crate::REPO_URL.into()),
+        Line::default(),
+        row(t!("Config"), tilde(&view.config_file)),
+        row(t!("Data"), tilde(&view.data_dir)),
+        row(t!("Terminal"), view.terminal.clone()),
+        Line::default(),
+        Line::from(t!("  Built with ratatui, rodio, symphonia, lofty and image; YouTube through yt-dlp.").fg(t.dim)),
+    ];
     frame.render_widget(Paragraph::new(lines), area);
 }
 
@@ -1132,6 +1229,28 @@ mod tests {
         assert_eq!(fit("abcdef", 4, true), "…ab…");
         assert_eq!(skip_cols("ナーヴ", 2), "ーヴ");
         assert_eq!(skip_cols("ナーヴ", 1), "ーヴ");
+    }
+
+    #[test]
+    fn general_rows_run_across_its_sections() {
+        let mut d = SettingsDialog::new(0);
+        // Two folders: rows 0 1, "+ Add folder" 2, Recordings 3 4, Fades 5 6.
+        for row in 0..7 {
+            d.select_general(row, 2);
+            assert_eq!(d.general_row(2), row);
+        }
+        d.select_general(2, 2);
+        assert_eq!((d.page(), d.folder), (LIBRARY, 2));
+        d.move_general(1, 2);
+        assert_eq!((d.page(), d.radio_row), (RADIO, RECORD_DIR));
+        d.move_general(2, 2);
+        assert_eq!((d.page(), d.playback_row), (PLAYBACK, FADE_OUT));
+        d.move_general(isize::MAX / 2, 2);
+        assert_eq!((d.page(), d.playback_row), (PLAYBACK, CROSSFADE));
+        d.show(ABOUT);
+        assert_eq!(d.page(), ABOUT);
+        d.show(RADIO);
+        assert_eq!((d.tab, d.page()), (GENERAL, RADIO));
     }
 
     #[test]

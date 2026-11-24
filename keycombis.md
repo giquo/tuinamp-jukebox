@@ -14,14 +14,14 @@
 
 
 #### tabs (number keys, like cmus)
-- `1` - playlist
-- `2` - manage
-- `3` - queue
-- `4` - library
-- `5` - radio
-- `6` - youtube
+- `1` - library
+- `2` - radio
+- `3` - youtube
+- `7` - playlist
+- `8` - manage
+- `9` - queue
 
-#### youtube (tab `6`, draft)
+#### youtube (tab `3`, draft)
 - `/` - type a search, `Enter` runs it, `Esc` cancels
 - `Enter` - play the selected song now (the first time, it plays while it downloads)
 - `p` - add it to the playlist (and start downloading it)
@@ -34,7 +34,7 @@
 - `c` while it's loading - whether it starts once it's in
 - `h` / `l` (Player) seek only once the song is downloaded
 
-#### radio (tab `5`)
+#### radio (tab `2`)
 - `Enter` - play the selected station (on the one playing: stop)
 - `c` / `x` - stop / play it again (live radio can't pause)
 - `<` / `>` - previous / next station
@@ -45,7 +45,7 @@
 - `r` - record from now; again: stop
 - `R` - record from minutes back (`record_back_minutes` under `[radio]` in config.toml, default 5)
 
-#### playlist (tab `1`)
+#### playlist (tab `7`)
 - `dd` / `Del` - cut the track; the playing one keeps playing on its own
 - `p` / `P` - paste what was cut after / before the cursor (moves it; the playing track
   takes over again from its new place)
@@ -56,14 +56,14 @@
   keeps the search, `Esc` goes back. Matches show in the search color
 - `n` / `N` - next / previous match (wraps around); `Esc` clears the match colors
 
-#### playlists (tabs `1` and `2`)
+#### playlists (tabs `7` and `8`)
 - `Ctrl+s` / `␣ p s` - save the playlist over the one it came from (Untitled: asks for a name)
 - `␣ p a` - save as a new playlist (asks before replacing one with that name)
 - The bottom row shows the playlist's name, with `*` while it has unsaved changes
 - Manage tab: `Enter` load (replaces the playlist; asks if that loses changes), `a` append,
   `R` rename, `d` / `Del` delete (asks first). The bottom-row buttons do the same
 
-#### queue (tab `3`, like Rhythmbox's play queue)
+#### queue (tab `9`, like Rhythmbox's play queue)
 - `e` (anywhere) - queue the selection: a track, an album or artist, a VISUAL selection,
   a playlist row, or a saved playlist on the Manage tab
 - Queued tracks play before the playlist goes on, and leave the queue once played or skipped;
