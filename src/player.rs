@@ -28,7 +28,7 @@ use std::{
     cell::RefCell,
     collections::VecDeque,
     fs::File,
-    io::BufReader,
+    io::{BufReader, Cursor, Read, Seek},
     path::Path,
     sync::{
         Arc, Mutex,
@@ -178,17 +178,36 @@ impl Audio {
     /// Replace whatever is loaded with `path`, paused at the start.
     /// Fails if the file can't be opened or its format can't be decoded.
     pub fn load(&self, path: &Path) -> Result<(), String> {
-        let file = File::open(path).map_err(|e| e.to_string())?;
+        let mut file = File::open(path).map_err(|e| e.to_string())?;
         let len = file.metadata().map_err(|e| e.to_string())?.len();
+        let ext = path.extension().and_then(|e| e.to_str());
+        // Files up to IN_MEMORY_MAX are read whole now, so the disk can
+        // go to sleep while they play: a spun-down hard disk takes many
+        // seconds to wake, longer than the audio buffer lasts. Bigger
+        // ones (a whole album in one file) are read as they play.
+        if len <= IN_MEMORY_MAX {
+            let mut bytes = Vec::with_capacity(len as usize);
+            file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+            let len = bytes.len() as u64;
+            self.load_decoder(Cursor::new(bytes), len, ext)
+        } else {
+            self.load_decoder(BufReader::new(file), len, ext)
+        }
+    }
+
+    fn load_decoder<R>(&self, data: R, len: u64, ext: Option<&str>) -> Result<(), String>
+    where
+        R: Read + Seek + Send + Sync + 'static,
+    {
         let mut builder = Decoder::builder()
-            .with_data(BufReader::new(file))
+            .with_data(data)
             // Knowing the size and that we can jump around in the file
             // makes seeking work (and fast).
             .with_byte_len(len)
             .with_seekable(true);
         // The extension tells the decoder what to expect, saving it
         // from guessing.
-        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        if let Some(ext) = ext {
             builder = builder.with_hint(ext);
         }
         let decoder = builder.build().map_err(|e| e.to_string())?;
@@ -400,6 +419,11 @@ struct Tap<S> {
 
 /// Samples per hand-over: ~6 ms at 44.1 kHz, small next to a 50 ms frame.
 const BATCH: usize = 256;
+
+/// The biggest file `Audio::load` reads whole into memory (compressed, as
+/// it is on disk): a long FLAC song fits, an hour-long album in one file
+/// doesn't.
+const IN_MEMORY_MAX: u64 = 100 * 1024 * 1024;
 
 impl<S: Source> Tap<S> {
     fn new(inner: S, tapped: Arc<Tapped>, fade: Arc<Gain>, gain: f32) -> Self {

@@ -10,6 +10,11 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Fixed
+- Songs up to 100 MB are read whole into memory when they start, so a
+  hard disk that goes to sleep mid-song no longer cuts the sound out
+  while it spins back up. Bigger files are still read as they play.
+
 ## [0.9.0] - 2026-11-24
 
 The new layout: the Player across the top, the Playlist beside or under
