@@ -1,0 +1,112 @@
+TUInamp Jukebox para Windows
+============================
+
+Un reproductor de música que se maneja con el teclado (y también con el
+ratón). Toca tus canciones, la radio por internet y, si quieres, YouTube.
+
+
+1. ANTES DE ABRIRLO (solo la primera vez)
+-----------------------------------------
+
+a) Desbloquea el ZIP. Windows desconfía de los archivos descargados:
+   - Haz clic derecho sobre el archivo .zip y elige "Propiedades".
+   - Abajo, marca la casilla "Desbloquear" y pulsa "Aceptar".
+   (Si no aparece esa casilla, no pasa nada: sigue adelante.)
+
+b) Descomprime el ZIP. Haz clic derecho sobre él y elige "Extraer todo...",
+   luego "Extraer". No lo abras desde dentro del ZIP: tiene que estar en
+   una carpeta normal. Puedes dejar esa carpeta donde quieras (por ejemplo
+   en Documentos).
+
+c) Recomendado: instala "Windows Terminal". En Windows 11 ya viene
+   instalado. En Windows 10, ábrelo desde la Microsoft Store (búscalo por
+   su nombre) y pulsa "Obtener". Sin él también funciona, pero se ve peor.
+
+
+2. ABRIRLO
+----------
+
+Dentro de la carpeta, haz doble clic en "TUInamp" (el archivo TUInamp.bat).
+
+Si sale una ventana azul que dice "Windows protegió su PC", pulsa
+"Más información" y después "Ejecutar de todas formas". Sale porque el
+programa es nuevo y Windows aún no lo conoce; solo pasa la primera vez.
+
+Truco: para tenerlo a mano, haz clic derecho en "TUInamp", elige
+"Mostrar más opciones" (en Windows 11) y "Enviar a" > "Escritorio (crear
+acceso directo)".
+
+
+3. TU MÚSICA
+------------
+
+La primera vez busca canciones en tu carpeta "Música". Si las tienes en
+otro sitio:
+
+   1. Pulsa la barra Espaciadora y después la coma ( , ). Se abren los Ajustes.
+   2. En "Carpetas de música", baja con la flecha hasta "+ Añadir carpeta"
+      y pulsa Enter.
+   3. Escribe la ruta de la carpeta, por ejemplo:  D:\Mis canciones
+      y pulsa Enter. Empezará a leerla (con mucha música tarda un poco).
+   4. Pulsa Esc para cerrar los Ajustes.
+
+Sirve casi cualquier formato: MP3, FLAC, M4A, OGG, OPUS, WAV...
+
+
+4. LO BÁSICO
+------------
+
+   Flechas ↑ ↓ ...................... moverse por las listas
+   Ctrl + flechas ................... pasar de un panel a otro
+   Enter ............................ reproducir lo seleccionado
+   c ................................ pausa / seguir
+   < y > ............................ canción anterior / siguiente
+   + y - ............................ subir / bajar el volumen
+   p ................................ añadir a la lista (Playlist)
+   /  ............................... buscar (Esc borra la búsqueda)
+   1  2  3 .......................... Biblioteca, Radio, YouTube
+   F1 ............................... ayuda con todas las teclas
+   q ................................ salir
+
+También puedes hacer clic con el ratón en los paneles, las pestañas y los
+botones.
+
+Si las letras o la ventana se ven muy pequeñas o grandes: Ctrl + rueda del
+ratón (en Windows Terminal) cambia el tamaño del texto. El programa se
+adapta al tamaño de la ventana; si es muy pequeña te lo dirá.
+
+
+5. YOUTUBE (opcional)
+---------------------
+
+Para la pestaña YouTube hace falta otro programa gratuito, yt-dlp. Todo lo
+demás funciona sin él. Para instalarlo:
+
+   1. Pulsa la tecla Windows, escribe  cmd  y pulsa Enter.
+   2. En la ventana negra escribe esto y pulsa Enter:
+
+         winget install yt-dlp.yt-dlp
+
+      (si pregunta algo, escribe  S  y Enter)
+   3. Cuando termine, cierra esa ventana y vuelve a abrir TUInamp.
+
+
+6. SI ALGO NO VA
+----------------
+
+- Se ven cuadraditos o signos raros en vez de iconos: abre los Ajustes
+  (Espacio y luego coma), pasa a la pestaña "Tema" con la flecha →, y
+  pulsa la letra  i  hasta que se vea bien. Esc para cerrar.
+- No suena: revisa el volumen de Windows y que esté elegido el altavoz o
+  los auriculares correctos (icono del altavoz, abajo a la derecha). Si
+  cambias de altavoz, cierra y vuelve a abrir TUInamp.
+- La ventana se abre y se cierra sola: asegúrate de haber descomprimido
+  el ZIP (paso 1b) y de que tuinamp.exe está en la misma carpeta que
+  TUInamp.bat.
+- Para empezar de cero, borra la carpeta de ajustes: pulsa Windows + R,
+  escribe  %APPDATA%\tuinamp  y pulsa Enter, y borra lo que haya dentro
+  (con TUInamp cerrado). Tu música no se toca: solo se borran los ajustes
+  y las playlists guardadas; al abrirlo vuelve a leer tus canciones.
+
+Cualquier problema o idea, cuéntaselo a quien te pasó el programa: ¡ayuda
+mucho!

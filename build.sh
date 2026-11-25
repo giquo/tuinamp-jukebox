@@ -6,8 +6,10 @@
 #   ./build.sh all                    this machine + Windows
 #
 # Gives e.g. dist/tuinamp-0.1.0-linux-x86_64 and
-# dist/tuinamp-0.1.0-windows-x86_64.exe. The version comes from
-# Cargo.toml, so bump it there.
+# dist/tuinamp-0.1.0-windows-x86_64.exe, and for Windows also
+# dist/tuinamp-0.1.0-windows-x86_64.zip to hand out: the .exe, a
+# TUInamp.bat that opens it in Windows Terminal, and LEEME.txt (windows/).
+# The version comes from Cargo.toml, so bump it there.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -36,6 +38,27 @@ platform() {
     echo "$os-$arch"
 }
 
+# The ZIP for Windows: one folder, TUInamp-<version>, with tuinamp.exe and
+# the files in windows/, given Windows line endings (cmd misreads a .bat
+# without them), and the .txt a UTF-8 BOM so every Notepad shows its
+# accents.
+windows_zip() {
+    local exe=$1 zip=$2 tmp dir out
+    tmp=$(mktemp -d)
+    dir="$tmp/TUInamp-$version"
+    mkdir "$dir"
+    cp "$exe" "$dir/tuinamp.exe"
+    for f in windows/*; do
+        out="$dir/$(basename "$f")"
+        [[ $f == *.txt ]] && printf '\xef\xbb\xbf' > "$out"
+        sed 's/\r*$/\r/' "$f" >> "$out"
+    done
+    rm -f "$zip"
+    (cd "$tmp" && python3 -m zipfile -c "$OLDPWD/$zip" "TUInamp-$version")
+    rm -rf "$tmp"
+    echo "    $zip ($(du -h "$zip" | cut -f1))"
+}
+
 mkdir -p dist
 for target in "${targets[@]}"; do
     echo "==> $target"
@@ -45,4 +68,5 @@ for target in "${targets[@]}"; do
     out="dist/tuinamp-$version-$(platform "$target")$ext"
     cp "target/$target/release/tuinamp$ext" "$out"
     echo "    $out ($(du -h "$out" | cut -f1))"
+    [[ $target == *windows* ]] && windows_zip "$out" "${out%.exe}.zip"
 done

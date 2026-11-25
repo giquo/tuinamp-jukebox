@@ -10,6 +10,21 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-11-25
+
+A Windows ZIP to hand out.
+
+### Added
+- `build.sh` also makes `dist/tuinamp-<version>-windows-x86_64.zip`: a
+  `TUInamp-<version>` folder with `tuinamp.exe`, `TUInamp.bat` and
+  `LEEME.txt` (from `windows/`). The `.bat` opens the player in Windows
+  Terminal when it's installed (the plain console if not), with plain
+  Unicode symbols on the first start since Windows' fonts have no Nerd
+  Font icons. `LEEME.txt` is a step-by-step guide in Spanish: unblocking
+  and extracting the ZIP, SmartScreen, adding music folders, the basic
+  keys, installing yt-dlp and what to do if something goes wrong. Both
+  get Windows line endings, and the `.txt` a UTF-8 BOM for Notepad.
+
 ## [0.9.1] - 2026-11-25
 
 A disk that goes to sleep no longer cuts the sound, and two layout
@@ -580,9 +595,10 @@ release:
 - Termux: an Android arm64 binary (`aarch64-linux-android`, built with the
   NDK; a regular Linux arm64 binary doesn't run there). Later maybe a
   package in the Termux repository.
-- Windows x86_64: a `.zip` with `tuinamp.exe`. Needs some porting first:
-  `tuinamp ctl` uses a Unix socket, and recording file names use `libc`
-  for the local time.
+- Windows x86_64: a `.zip` with `tuinamp.exe` (`build.sh` makes it since
+  0.9.2). Still to port: `tuinamp ctl` uses a Unix socket, so there's no
+  remote control on Windows yet, and recording file names there are
+  seconds since 1970 instead of the local time (no `libc`).
 - macOS: one universal binary for Apple Silicon and Intel, as a `.tar.gz`
   and through a Homebrew tap (`brew install giquo/tap/tuinamp`). Unsigned,
   as signing needs a paid Apple developer account.
@@ -594,7 +610,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.0...v0.8.1
