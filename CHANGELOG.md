@@ -10,6 +10,20 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-25
+
+A disk that goes to sleep no longer cuts the sound, and two layout
+touches.
+
+### Changed
+- The Playlist's selected tab (Playlist, Manage or Queue) is a plain chip
+  while the panel doesn't have focus, and takes the accent color only with
+  it, the way the other panels' titles fade. The Terminal theme, whose
+  borders show focus, keeps it colored.
+- The Youtube tab under 160 columns (on a wide screen) splits My YouTube,
+  the results and the Playlist 30% · 40% · 30%, so the side panels stay
+  readable; from 160 columns it's still 20% · 60% · 20%.
+
 ### Fixed
 - Songs up to 100 MB are read whole into memory when they start, so a
   hard disk that goes to sleep mid-song no longer cuts the sound out
@@ -580,7 +594,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.7.0...v0.8.0
