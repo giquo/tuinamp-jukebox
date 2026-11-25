@@ -511,7 +511,7 @@ pub fn draw(
     .areas(inner);
     let tab_line = Line::from(
         std::iter::once(Span::raw(" "))
-            .chain(tabs(t, &TABS.map(crate::i18n::tr), d.tab).spans)
+            .chain(tabs(t, &TABS.map(crate::i18n::tr), d.tab, true).spans)
             .collect::<Vec<_>>(),
     );
     let tab_hits = std::iter::once(None).chain((0..TABS.len()).map(|i| Some(Hit::SettingsTab(i))));

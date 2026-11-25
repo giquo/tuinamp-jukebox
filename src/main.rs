@@ -207,6 +207,10 @@ const REST_MIN_ROWS: u16 = 10;
 const ZONE_MIN_ROWS: u16 = 15;
 /// Library width needed for two of Artist / Album / Tracks; below it, one.
 const TWO_PANES_MIN_WIDTH: u16 = 70;
+/// Below this width a wide Youtube tab splits My YouTube, the results and
+/// the Playlist 30/40/30, so the side panes stay readable; above it,
+/// 20/60/20.
+const YT_EVEN_MAX_WIDTH: u16 = 160;
 /// How tall Artist and Album are, side by side over Tracks (wide) or the
 /// Playlist (narrow).
 const LIBRARY_TOP_ROWS: u16 = 12;
@@ -6081,7 +6085,11 @@ impl App {
         }
         match (self.screen, self.tier) {
             (Screen::Wide, _) => {
-                let share = if self.main_tab == 0 { 30 } else { 20 };
+                let share = match self.main_tab {
+                    0 => 30,
+                    2 if self.yt_even() => 30,
+                    _ => 20,
+                };
                 let [main, playlist] =
                     Layout::horizontal([Constraint::Percentage(100 - share), Constraint::Percentage(share)])
                         .areas(area);
@@ -6611,7 +6619,13 @@ impl App {
     fn draw_youtube(&mut self, frame: &mut Frame, area: Rect) {
         use Constraint::Percentage as P;
         let (lists, results) = if self.screen == Screen::Wide {
-            let [l, r] = Layout::horizontal([P(25), P(75)]).areas(area);
+            // Of the 70% left by the Playlist: 30 and 40 of the whole.
+            let split = if self.yt_even() {
+                [Constraint::Ratio(3, 7), Constraint::Ratio(4, 7)]
+            } else {
+                [P(25), P(75)]
+            };
+            let [l, r] = Layout::horizontal(split).areas(area);
             (Some(l), Some(r))
         } else if self.frame_width >= TWO_PANES_MIN_WIDTH {
             let [l, r] = Layout::horizontal([P(35), P(65)]).areas(area);
@@ -7090,7 +7104,7 @@ impl App {
         let g = self.g();
         let names = [(g.t_playlist, t!("Playlist")), (g.t_manage, t!("Manage")), (g.t_queue, t!("Queue"))];
         let full: Vec<String> = names.iter().map(|&(icon, name)| Glyphs::title(icon, name)).collect();
-        let mut tab_line = tabs(t, &full.iter().map(String::as_str).collect::<Vec<_>>(), self.playlist_tab);
+        let mut tab_line = tabs(t, &full.iter().map(String::as_str).collect::<Vec<_>>(), self.playlist_tab, focused);
         // Too narrow for all three names: the other tabs shrink to their
         // icon (or first letter, without icons).
         if tab_line.width() > tab_bar.width as usize {
@@ -7103,7 +7117,7 @@ impl App {
                     _ => name.chars().take(1).collect(),
                 })
                 .collect();
-            tab_line = tabs(t, &short.iter().map(String::as_str).collect::<Vec<_>>(), self.playlist_tab);
+            tab_line = tabs(t, &short.iter().map(String::as_str).collect::<Vec<_>>(), self.playlist_tab, focused);
         }
         line_hits(
             &mut self.hits,
@@ -7401,7 +7415,7 @@ impl App {
         let [tab_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
         let tab_bar = if t.base.is_some() { tab_bar.inner(Margin::new(1, 0)) } else { tab_bar };
-        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_library, t!("Library")), &Glyphs::title(self.g().t_radio, t!("Radio")), &Glyphs::title(self.g().t_youtube, t!("Youtube"))], self.main_tab);
+        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_library, t!("Library")), &Glyphs::title(self.g().t_radio, t!("Radio")), &Glyphs::title(self.g().t_youtube, t!("Youtube"))], self.main_tab, true);
         line_hits(
             &mut self.hits,
             tab_bar,
@@ -7452,6 +7466,11 @@ impl App {
 
     /// Wide screens show the Playlist right of the main panel, except on
     /// the Radio tab, where it only shows while it has focus.
+    /// A wide screen too narrow for 20/60/20 on the Youtube tab.
+    fn yt_even(&self) -> bool {
+        self.screen == Screen::Wide && self.frame_width < YT_EVEN_MAX_WIDTH
+    }
+
     fn wide_shows_playlist(&self) -> bool {
         self.main_tab != 1 || self.focus == Focus::Playlist
     }
@@ -8286,11 +8305,16 @@ fn selection(t: &Theme, focused: bool) -> Style {
 /// Tabs rendered inside a border title: " Playlist │ Manage │ Queue "
 /// Tabs drawn like nvim buffers: the selected one is a filled accent chip,
 /// the rest plain muted text on the bar.
-fn tabs(t: &Theme, names: &[&str], selected: usize) -> Line<'static> {
+fn tabs(t: &Theme, names: &[&str], selected: usize, focused: bool) -> Line<'static> {
+    // Without borders the selected tab is what shows focus (as a pane's
+    // title does), so it loses the accent without it.
+    let lit = focused || t.base.is_none();
     let spans = names.iter().enumerate().map(|(i, name)| {
         let s = Span::from(format!(" {name} "));
-        if i == selected {
+        if i == selected && lit {
             s.bg(t.accent).fg(t.on_accent).bold()
+        } else if i == selected {
+            s.bg(t.surface).fg(t.fg).bold()
         } else {
             s.fg(t.muted)
         }
