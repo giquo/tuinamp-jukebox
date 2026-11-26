@@ -1,5 +1,13 @@
 # Playlists
 
+**Contents**
+
+- [Playlist](#playlist)
+- [Manage: saved playlists](#manage-saved-playlists)
+- [Queue](#queue)
+- [Shuffle and repeat](#shuffle-and-repeat)
+- [Your session](#your-session)
+
 The Playlist panel has three tabs: **Playlist** (`7`), **Manage** (`8`,
 your saved playlists) and **Queue** (`9`). On a wide screen it sits to
 the right of the library; on a narrower one, under it.

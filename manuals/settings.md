@@ -1,5 +1,15 @@
 # Settings
 
+**Contents**
+
+- [General](#general)
+- [Theme](#theme)
+- [YouTube](#youtube)
+- [Language](#language)
+- [About](#about)
+- [config.toml](#configtoml)
+  - [Changing keys](#changing-keys)
+
 `␣ ,` (Space, then comma) opens Settings. It has five tabs: **General**,
 **Theme**, **YouTube**, **Language** and **About**. `Tab` / `Shift+Tab`
 or `h` `l` go from one to the next, `1`–`5` straight to one, `Esc` or

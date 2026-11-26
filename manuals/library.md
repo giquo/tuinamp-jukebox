@@ -1,5 +1,15 @@
 # Library
 
+**Contents**
+
+- [Your music folders](#your-music-folders)
+- [Moving around](#moving-around)
+- [Playing](#playing)
+- [Search](#search)
+- [Selecting several tracks](#selecting-several-tracks)
+- [Track info and the tag editor](#track-info-and-the-tag-editor)
+  - [From file names, and to them](#from-file-names-and-to-them)
+
 The Library tab (`1`) is your music, Musicmatch style: three panes,
 **Album Artist** (or **Artist**), **Album** and **Tracks**, each starting
 with an **All** entry. Pick an artist and the albums narrow to theirs;

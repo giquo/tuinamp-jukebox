@@ -1,5 +1,15 @@
 # Player
 
+**Contents**
+
+- [What it shows](#what-it-shows)
+- [Controls](#controls)
+- [Speed and A-B repeat](#speed-and-a-b-repeat)
+- [Equalizer](#equalizer)
+- [Fades](#fades)
+- [The screen, by size](#the-screen-by-size)
+- [Outside TUInamp](#outside-tuinamp)
+
 The Player runs across the top of the screen: what's playing, how it
 sounds, and the buttons to control it. Everything in it works with the
 keyboard from anywhere, and with the mouse on the Player itself.

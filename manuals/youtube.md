@@ -1,5 +1,12 @@
 # Youtube
 
+**Contents**
+
+- [Searching and playing](#searching-and-playing)
+- [My YouTube: your likes and playlists](#my-youtube-your-likes-and-playlists)
+  - [Signing in](#signing-in)
+- [The cache](#the-cache)
+
 The Youtube tab (`3`) searches YouTube and plays its songs like any
 other. It's optional: it needs [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 installed and on the `PATH`, and everything else in TUInamp works without

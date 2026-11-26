@@ -1,5 +1,12 @@
 # Radio
 
+**Contents**
+
+- [Playing a station](#playing-a-station)
+- [Formats](#formats)
+- [Your stations](#your-stations)
+- [Recording](#recording)
+
 The Radio tab (`2`) plays internet radio: a list of stations on the left,
 and on the right a little tabletop radio with what's on air: the station,
 the song, how long it's been on, the bitrate and the format.
