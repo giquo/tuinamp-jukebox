@@ -7,7 +7,7 @@ const ART: [&str; 5] = [
     "_╔═══════╗_",
     "\\║\\▀▀▀▀▀/║/",
     "",
-    " ▒█  ┬  █▒ ",
+    "⠛⣿█  ┬  █⣿⠛",
     "   ▀   ▀   ",
 ];
 
@@ -49,7 +49,7 @@ pub fn eyes_at(ms: u64) -> &'static str {
 /// Larry with `eyes`, row by row, each `WIDTH` columns wide.
 pub fn rows(eyes: &str) -> Vec<String> {
     ART.iter()
-        .map(|&l| if l.is_empty() { format!(" ▒▀ {eyes} ▀▒ ") } else { l.to_string() })
+        .map(|&l| if l.is_empty() { format!("⣤⣿▀ {eyes} ▀⣿⣤") } else { l.to_string() })
         .collect()
 }
 

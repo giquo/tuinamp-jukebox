@@ -3,8 +3,8 @@
 
     python3 assets/larry.py     (needs Pillow: pip install pillow)
 
-He's drawn the way a terminal draws him: block characters (█ ▀ ▌ ▒) and
-box lines (╔ ═ ║ ┬) as exact shapes, in cells twice as tall as wide. The
+He's drawn the way a terminal draws him: block characters (█ ▀ ▌), braille
+dots (⣿ ⣤ ⠛, his headphones) and box lines (╔ ═ ║ ┬) as exact shapes, in cells twice as tall as wide. The
 few other characters (_ \\ / ^ - U) are drawn as strokes too, so no font is
 needed and the SVG is as sharp as the PNGs. Writes, next to this file:
 
@@ -28,12 +28,12 @@ BG, FG, FRAME = "#1e1e2e", "#cdd6f4", "#6c7086"
 
 
 def larry(eyes: str) -> list[str]:
-    return ["_╔═══════╗_", "\\║\\▀▀▀▀▀/║/", f" ▒▀ {eyes} ▀▒ ", " ▒█  ┬  █▒ ", "   ▀   ▀   "]
+    return ["_╔═══════╗_", "\\║\\▀▀▀▀▀/║/", f"⣤⣿▀ {eyes} ▀⣿⣤", "⠛⣿█  ┬  █⣿⠛", "   ▀   ▀   "]
 
 
 # ───────────────────────────── shapes ─────────────────────────────
 # A picture is a list of shapes in pixels: ("rect", x0, y0, x1, y1) and
-# ("line", [(x, y), ...], width). Both renderers draw the same list.
+# ("line", [(x, y), ...], width) and ("dot", cx, cy, r). Both renderers draw the same list.
 
 
 def cell_shapes(ch: str, x: float, y: float, c: float) -> list:
@@ -61,14 +61,13 @@ def cell_shapes(ch: str, x: float, y: float, c: float) -> list:
         rect(x, y, x + c / 2, y + h)
     elif ch == "▐":
         rect(x + c / 2, y, x + c, y + h)
-    elif ch == "▒":
-        # Medium shade: a checkerboard, as terminals draw it.
-        n = 8
-        s = c / n
-        for i in range(n):
-            for j in range(2 * n):
-                if (i + j) % 2 == 0:
-                    rect(x + i * s, y + j * s, x + (i + 1) * s, y + (j + 1) * s)
+    elif 0x2800 <= ord(ch) <= 0x28FF:
+        # Braille: up to 8 dots, 2 across and 4 down; bit k is dot k + 1.
+        cols_rows = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (0, 3), (1, 3)]
+        bits = ord(ch) - 0x2800
+        for k, (i, j) in enumerate(cols_rows):
+            if bits >> k & 1:
+                out.append(("dot", x + (i + 0.5) * c / 2, y + (j + 0.5) * h / 4, c * 0.19))
     elif ch == "═":
         rect(x, my - gap - half, x + c, my - gap + half)
         rect(x, my + gap - half, x + c, my + gap + half)
@@ -153,6 +152,9 @@ def to_png(shapes: list, size: tuple[int, int], path: Path, card=True):
         elif kind == "line":
             _, pts, lw = s
             d.line([(px * S, py * S) for px, py in pts], fill=FG, width=round(lw * S), joint="curve")
+        elif kind == "dot":
+            _, cx, cy, r = s
+            d.ellipse([(cx - r) * S, (cy - r) * S, (cx + r) * S, (cy + r) * S], fill=FG)
     img.resize(size, Image.LANCZOS).save(path, optimize=True)
 
 
@@ -182,6 +184,9 @@ def to_svg(shapes: list, size: tuple[int, int], path: Path):
                 f'<polyline points="{p}" fill="none" stroke="{FG}" stroke-width="{f(lw)}" '
                 f'stroke-linejoin="round" stroke-linecap="butt"/>'
             )
+        elif kind == "dot":
+            _, cx, cy, r = s
+            out.append(f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="{FG}"/>')
     # All the blocks as one path: smaller, and no hairlines between them.
     out.append(f'<path fill="{FG}" d="{"".join(rects)}"/>')
     out.append("</svg>")
