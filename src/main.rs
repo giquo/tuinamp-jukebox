@@ -428,7 +428,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        n!("Playlist   tab 1"),
+        n!("Playlist   tab 7"),
         &[
             ("@playlist.cut", n!("cut the track (it keeps playing)")),
             ("@playlist.paste_after @playlist.paste_before", n!("paste after / before the cursor")),
@@ -453,7 +453,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        n!("Queue   tab 3"),
+        n!("Queue   tab 9"),
         &[
             ("@enqueue", n!("queue a track, album, artist or playlist")),
             ("", n!("queued tracks play before the playlist")),
@@ -492,7 +492,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        n!("Youtube   tab 6"),
+        n!("Youtube   tab 3"),
         &[
             ("@youtube.filter", n!("search YouTube (Enter runs it)")),
             ("@youtube.play", n!("play the song now")),
@@ -533,7 +533,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("", n!("(also in Settings → YouTube)")),
             ("3", n!("pick the browser profile you signed")),
             ("", n!("in with, Enter")),
-            ("4", n!("6: your lists are on the left")),
+            ("4", n!("3: your lists are on the left")),
             ("", n!("several accounts? one browser profile")),
             ("", n!("each; P in My YouTube switches")),
             ("", ""),
@@ -550,7 +550,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        n!("Radio   tab 5"),
+        n!("Radio   tab 2"),
         &[
             ("@radio.play", n!("play the station · again: stop")),
             ("@play_pause @stop", n!("stop / play it again")),
@@ -2993,7 +2993,7 @@ impl App {
         self.status = if self.yt_profile.is_empty() {
             t!("No YouTube profile: My YouTube stays empty").into()
         } else if self.yt_recent.is_empty() {
-            t!("YouTube profile: {profile} · your lists are in My YouTube (tab 6)", profile = self.yt_profile_label)
+            t!("YouTube profile: {profile} · your lists are in My YouTube (tab 3)", profile = self.yt_profile_label)
         } else {
             let n = self.yt_recent.len() + 1;
             t!("YouTube profile: {profile} · P in My YouTube switches ({n} profiles)", profile = self.yt_profile_label, n = n)

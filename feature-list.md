@@ -129,7 +129,7 @@ Each sub-pane lists its category, including an **All** entry.
 
 #### Tag editor (done, 0.2.0; file-name helpers in 0.6.0)
 The library shows tags exactly as they are in the files (no automatic merging of
-"ARTURO GIRALDO JR." and "Arturo Giraldo Jr."), so the user can spot inconsistencies
+"THE MIDNIGHT FOXES" and "The Midnight Foxes"), so the user can spot inconsistencies
 and fix them here.
 
 - **Single-track dialog:** a form with title, artist, album artist, album, year, genre,

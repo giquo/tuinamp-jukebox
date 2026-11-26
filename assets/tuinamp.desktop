@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=TUInamp Jukebox
+GenericName=Music Player
+GenericName[es]=Reproductor de música
+GenericName[de]=Musikspieler
+GenericName[fr]=Lecteur de musique
+GenericName[it]=Lettore musicale
+GenericName[pt]=Reprodutor de música
+Comment=A music player for the terminal, in the spirit of Winamp and Musicmatch: your music, internet radio and YouTube
+Comment[es]=Un reproductor de música para la terminal, al estilo de Winamp y Musicmatch: tu música, radio por internet y YouTube
+Comment[de]=Ein Musikspieler für das Terminal im Geist von Winamp und Musicmatch: deine Musik, Internetradio und YouTube
+Comment[fr]=Un lecteur de musique pour le terminal, dans l'esprit de Winamp et Musicmatch : ta musique, la radio en ligne et YouTube
+Comment[it]=Un lettore musicale per il terminale, nello spirito di Winamp e Musicmatch: la tua musica, la radio online e YouTube
+Comment[pt]=Um reprodutor de música para o terminal, no espírito do Winamp e do Musicmatch: sua música, rádio pela internet e YouTube
+Icon=tuinamp
+Exec=tuinamp
+Terminal=true
+Categories=AudioVideo;Audio;Player;ConsoleOnly;
+Keywords=music;player;radio;youtube;winamp;mp3;flac;playlist;

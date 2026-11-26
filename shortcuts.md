@@ -1,6 +1,6 @@
-# TUInamp shortcuts (for review)
+# TUInamp shortcuts
 
-Every key as of the speed / A-B repeat work. **New** marks keys added in this round.
+Every key, in one place. The [manuals](README.md#manuals) explain them section by section.
 `␣` is Space (the leader key). "Anywhere" means in NORMAL mode, whatever has focus,
 unless a row says otherwise.
 
@@ -13,16 +13,16 @@ unless a row says otherwise.
 | `x` | Stop | Radio tab: play the station again |
 | `<` `>` | Previous / next track | Radio tab: previous / next station |
 | `h` `l` (Player focused) | Seek −5 s / +5 s | Elsewhere `h` `l` do other things, see the notes at the end |
-| `[` `]` | Slower / faster: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2× | **New.** Same pitch. Shown under the sample rate, in the accent color when not 1×. Not on live radio |
-| `Backspace` | Back to 1× | **New** |
-| `b` | A-B repeat: set A here → set B here → off | **New.** `A-`/`A-B` shown next to the speed, `A` and `B` marked over the seek bar. Cleared when another track loads |
-| `B` | A-B repeat: type A and B | **New.** Dialog with two fields (`1:23`, `1:23.5`, `83`). Both empty: off |
+| `[` `]` | Slower / faster: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2× | Same pitch. Shown under the sample rate, in the accent color when not 1×. Not on live radio |
+| `Backspace` | Back to 1× | |
+| `b` | A-B repeat: set A here → set B here → off | `A-`/`A-B` shown next to the speed, `A` and `B` marked over the seek bar. Cleared when another track loads |
+| `B` | A-B repeat: type A and B | Dialog with two fields (`1:23`, `1:23.5`, `83`). Both empty: off |
 | `t` | Elapsed / remaining time | |
 | `+` `=` / `-` | Volume up / down | |
 | `m` | Mute | |
 | `s` | Shuffle | |
 | `r` | Repeat: all → one → off | |
-| `E` | Equalizer | **New.** 10 bands (31 Hz to 16 kHz) and a preamp, presets, on / off. Clicking the Player's EQ opens it too |
+| `E` | Equalizer | 10 bands (31 Hz to 16 kHz) and a preamp, presets, on / off. Clicking the Player's EQ opens it too |
 | `␣ v` | Next visualizer look | Bars, mirror, mirror left/right, line, scope, meter, LED, dots, lumi. Clicking the visualizer does it too |
 
 ## Moving around (anywhere)
@@ -77,7 +77,7 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `d` / `J` `K` (Playlist) | Cut them / move them |
 | `Esc` | Cancel |
 
-## Playlist (tab 1)
+## Playlist (tab 7)
 
 | Keys | Does |
 |---|---|
@@ -92,7 +92,7 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `␣ p c` | Clear the playlist |
 | `␣ p x` | Close the playlist (back to Untitled) |
 
-## Manage (tab 2)
+## Manage (tab 8)
 
 | Keys | Does |
 |---|---|
@@ -102,7 +102,7 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `d` / `Del` | Delete (asks first) |
 | `e` | Queue the whole playlist |
 
-## Queue (tab 3)
+## Queue (tab 9)
 
 | Keys | Does |
 |---|---|
@@ -112,7 +112,7 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `J` / `K` | Move it down / up |
 | `␣ q c` | Clear the queue |
 
-## Radio (tab 5)
+## Radio (tab 2)
 
 | Keys | Does |
 |---|---|
@@ -126,7 +126,7 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `r` | Record from now · again: stop |
 | `R` | Record from minutes back |
 
-## Youtube (tab 6) and My YouTube
+## Youtube (tab 3) and My YouTube
 
 | Keys | Does | Notes |
 |---|---|---|
@@ -179,7 +179,7 @@ names each file after its tags as saved, in the same folder, with the track as
 | `h` `l`, `v`, `y` | Theme editor: File | Move, select, copy the selection (or the whole path) |
 | `Enter`, `d`, `-` `+` | General: Recordings | Edit the recordings folder, default folder, minutes back |
 | `-` `+`, `d` | General: Player | Fade ±0.1 s, off |
-| `Enter` | General: Player → Larry moves | **New.** Larry's blinks and smiles on / off |
+| `Enter` | General: Player → Larry moves | Larry's blinks and smiles on / off |
 | `Enter`, `d` | YouTube: Profile | Choose the profile, none |
 | `-` `+` | YouTube: Clean up | Days unplayed |
 | `d` / `D` | YouTube: cache | Delete the song / delete all |
@@ -192,8 +192,8 @@ names each file after its tags as saved, in the same folder, with the track as
 
 | Dialog | Keys |
 |---|---|
-| A-B repeat (`B`) | **New.** `Tab` / `↑` `↓` switch field, `Enter` on A: to B, on B: loop, `Ctrl+u` clear field, `Esc` cancel |
-| Equalizer (`E`) | **New.** `h` `l` band, `j` `k` ±1 dB, `J` `K` ±3 dB, `0` band to 0, `r` flat, `o` on / off, `p` presets (`j` `k` try each, `Enter` keep, `Esc` back, `d` delete yours), `s` save as yours, `Esc` close. Mouse: click or drag a slider, wheel ±1 dB |
+| A-B repeat (`B`) | `Tab` / `↑` `↓` switch field, `Enter` on A: to B, on B: loop, `Ctrl+u` clear field, `Esc` cancel |
+| Equalizer (`E`) | `h` `l` band, `j` `k` ±1 dB, `J` `K` ±3 dB, `0` band to 0, `r` flat, `o` on / off, `p` presets (`j` `k` try each, `Enter` keep, `Esc` back, `d` delete yours), `s` save as yours, `Esc` close. Mouse: click or drag a slider, wheel ±1 dB |
 | Save as / Rename | `Enter` save, `Esc` cancel; name taken: `y` replace, `n` back |
 | Yes / no questions | `y` / `Enter` yes, `n` / `Esc` no |
 | Station (`a` / `e` on Radio) | `Tab` name ↔ URL, `Enter` next · save, `Ctrl+u` clear, `Esc` cancel |

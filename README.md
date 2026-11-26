@@ -1,0 +1,178 @@
+<p align="center">
+  <img src="assets/larry.png" alt="Larry, TUInamp's sheep, drawn in block characters" width="240">
+</p>
+
+<h1 align="center">TUInamp Jukebox</h1>
+
+<p align="center">
+  A music player for the terminal, in the spirit of Winamp and Musicmatch Jukebox.<br>
+  Your music, internet radio and YouTube, with the keyboard (vim keys) or the mouse.
+</p>
+
+---
+
+TUInamp plays your music folders from a library you browse by artist and
+album, with a Winamp-style player on top: the spectrum analyzer, the
+track's waveform as the seek bar, the album art, a 10-band equalizer. It
+plays internet radio in every common format and records it, and, with
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) installed, searches and plays
+YouTube. It runs in any terminal on Linux, on Android through
+[Termux](https://termux.dev), and on Windows.
+
+Larry, up there, is TUInamp's sheep. He stands where the album art goes
+when a track has none, blinking while the music plays and asleep when it
+doesn't.
+
+## Features
+
+- **Player:** play, pause, stop, previous and next, seeking on a two-row
+  waveform, volume and mute, shuffle and repeat. Speed from 0.25× to 2×
+  keeping the pitch, A-B repeat, fade out and crossfade between tracks.
+  A 10-band equalizer with presets and your own. Nine visualizer looks,
+  from the spectrum to an oscilloscope and a VU meter. Album art in real
+  pixels in kitty and Ghostty, in blocks everywhere else.
+  → [Player manual](manuals/player.md)
+- **Library:** your music folders, scanned once and kept in a database,
+  so it opens at once even with thousands of tracks. Artist, album and
+  track panes, sorting by any column, search, and a tag editor for one
+  track or many, with helpers to fill tags from file names and rename
+  files from tags.
+  → [Library manual](manuals/library.md)
+- **Radio:** Icecast and Shoutcast stations, HLS (`.m3u8`), in MP3, AAC
+  and HE-AAC, Opus, Vorbis and FLAC, with the song titles they send.
+  Record what plays to a file, from now or from minutes back. A station
+  list you edit, with an example of each format to start with.
+  → [Radio manual](manuals/radio.md)
+- **YouTube** (optional, needs yt-dlp): search, paste links, play while
+  it downloads, and, signed in through your browser, your likes, Watch
+  later and playlists.
+  → [Youtube manual](manuals/youtube.md)
+- **Playlists:** the playlist, saved playlists (`.m3u8`, so other players
+  open them too) and a play queue that goes first. The session is kept:
+  you're back where you left off.
+  → [Playlists manual](manuals/playlists.md)
+- **Settings:** themes (Catppuccin, Tokyo Night, Nightfox and more, or
+  your own), keys you can remap, Nerd Font icons or plain ones, and six
+  languages: English, Español, Deutsch, Français, Italiano, Português.
+  Everything is in a `config.toml` you can edit by hand too.
+  → [Settings manual](manuals/settings.md)
+- **Your desktop:** media keys and the desktop's media controls (MPRIS)
+  on Linux, a media notification on Termux, and `tuinamp ctl` to control
+  it from scripts.
+
+Every key is in the [shortcuts cheat sheet](shortcuts.md), and `F1` in
+the app lists them too.
+
+## Installing
+
+Ready-made packages (`.deb`, `.rpm`, Termux, Windows, macOS) come with
+1.0.0. Until then, TUInamp is built from source, which takes a few
+minutes once.
+
+### Linux
+
+1. Install [Rust](https://rustup.rs), and what building needs: a C
+   compiler and the ALSA sound library's headers.
+
+   ```sh
+   # Debian, Ubuntu
+   sudo apt install build-essential pkg-config libasound2-dev
+   # Fedora
+   sudo dnf install gcc pkgconf-pkg-config alsa-lib-devel
+   # Arch
+   sudo pacman -S base-devel alsa-lib
+   ```
+
+2. Get TUInamp and install it:
+
+   ```sh
+   git clone https://github.com/giquo/tuinamp-jukebox
+   cd tuinamp-jukebox
+   ./install.sh
+   ```
+
+   `install.sh` builds TUInamp and puts it in `~/.local`: the program in
+   `~/.local/bin`, and **TUInamp Jukebox** among your apps, with Larry as
+   its icon, opening in your terminal. For everyone on the computer:
+   `cargo build --release`, then `sudo ./install.sh /usr/local`.
+   `./install.sh --uninstall` takes it out again.
+
+3. Run `tuinamp`, or open it from your apps. It starts with `~/Music`;
+   Settings (`Space` `,`) takes other folders.
+
+### Termux (Android)
+
+```sh
+pkg install rust git
+git clone https://github.com/giquo/tuinamp-jukebox
+cd tuinamp-jukebox
+cargo build --release
+cp target/release/tuinamp $PREFIX/bin/
+```
+
+For the media notification with its buttons, also install the
+[Termux:API](https://wiki.termux.com/wiki/Termux:API) app and
+`pkg install termux-api`.
+
+### Windows
+
+`./build.sh x86_64-pc-windows-gnu` (on Linux, with that Rust target and
+MinGW) makes `dist/tuinamp-<version>-windows-x86_64.zip`: the program, a
+`TUInamp.bat` that opens it in Windows Terminal, and instructions in
+Spanish (`LEEME.txt`).
+
+### Optional
+
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp), on the `PATH`, for YouTube.
+- A [Nerd Font](https://www.nerdfonts.com) in your terminal for the icons
+  (without one, Settings → Theme `i` switches to plain symbols).
+- [kitty](https://sw.kovidgoyal.net/kitty/) or
+  [Ghostty](https://ghostty.org) to see album art in real pixels.
+
+## Where things are kept
+
+| | Linux, Termux | macOS | Windows |
+|---|---|---|---|
+| Settings, stations, themes | `~/.config/tuinamp/` | `~/Library/Application Support/tuinamp/` | `%APPDATA%\tuinamp\` |
+| Library, playlists, session | `~/.local/share/tuinamp/` | `~/Library/Application Support/tuinamp/` | `%APPDATA%\tuinamp\` |
+| Radio recordings | `~/Music/tuinamp-radio/` | `~/Music/tuinamp-radio/` | `Music\tuinamp-radio\` |
+
+Settings → About shows the exact folders.
+
+## Command line
+
+```text
+tuinamp [FOLDER...]          open TUInamp, scanning these folders
+tuinamp scan [FOLDER...]     scan only, print a report
+tuinamp ctl play-pause|play|pause|stop|next|prev
+                             control the running TUInamp (for media keys)
+tuinamp --theme NAME         start with a theme (remembered)
+tuinamp --glyphs nerd|unicode|ascii
+tuinamp --keys               list every key
+tuinamp --version
+```
+
+## License
+
+TUInamp is free software, under the [MIT](LICENSE-MIT) or
+[Apache 2.0](LICENSE-APACHE) license, at your choice: use it, change it,
+share it. Larry's art is by giquo.
+
+It's built in Rust with [ratatui](https://ratatui.rs),
+[rodio](https://github.com/RustAudio/rodio),
+[symphonia](https://github.com/pdeljanov/Symphonia),
+[rusty_aac](https://crates.io/crates/rusty_aac),
+[opus-pure](https://crates.io/crates/opus-pure),
+[lofty](https://github.com/Serial-ATA/lofty-rs) and many more; each
+keeps its own license.
+
+## Manuals
+
+[Player](manuals/player.md) ·
+[Library](manuals/library.md) ·
+[Radio](manuals/radio.md) ·
+[Youtube](manuals/youtube.md) ·
+[Playlists](manuals/playlists.md) ·
+[Settings](manuals/settings.md)
+
+What changed in each version is in the [changelog](CHANGELOG.md).

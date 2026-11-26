@@ -10,6 +10,27 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- Larry as pictures, in `assets/`: `larry.png` (on a dark card, for the
+  README), `larry-faces.png` (his four faces) and the app icon, square,
+  at every usual size and as an SVG. `assets/larry.py` draws them all
+  from his art, the way a terminal draws block characters.
+- A menu entry, `tuinamp.desktop`, like btop's: TUInamp Jukebox among
+  your apps, with Larry as its icon, opening in a terminal.
+- `install.sh`: installs the program, the entry and the icons in
+  `~/.local` (or another prefix, `sudo ./install.sh /usr/local`), and
+  `--uninstall` takes them out again.
+- The README: what TUInamp is, with Larry on top, its features,
+  installing it on Linux, Termux and Windows, where its files are kept,
+  the command line and the license.
+- Manuals, in `manuals/`: Player, Library, Radio, Youtube, Playlists and
+  Settings, a page each, linked from the README and to each other.
+
+### Fixed
+- The help (`F1`) and a status message still gave the tab numbers from
+  before 0.9.0 (Playlist 1, Queue 3, Radio 5, Youtube 6); now 7, 9, 2
+  and 3. `shortcuts.md` too, which also loses its review notes' marks.
+
 ## [0.12.0] - 2026-11-25
 
 The release candidate: a license, and Larry in two more places.
@@ -685,7 +706,9 @@ Larry on About and `--version` made 0.12.0, the release candidate.
 Built by GitHub Actions on every release tag and attached to the GitHub
 release:
 - Linux x86_64 and arm64: a `.deb` (Debian, Ubuntu), an `.rpm` (Fedora,
-  openSUSE) and a plain `.tar.gz` binary for any other distribution.
+  openSUSE) and a plain `.tar.gz` binary for any other distribution, all
+  with the menu entry and Larry's icon (`assets/`, as `install.sh` puts
+  them).
 - Termux: an Android arm64 binary (`aarch64-linux-android`, built with the
   NDK; a regular Linux arm64 binary doesn't run there). Later maybe a
   package in the Termux repository.
