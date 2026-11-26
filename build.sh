@@ -8,7 +8,8 @@
 # Gives e.g. dist/tuinamp-0.1.0-linux-x86_64 and
 # dist/tuinamp-0.1.0-windows-x86_64.exe, and for Windows also
 # dist/tuinamp-0.1.0-windows-x86_64.zip to hand out: the .exe, a
-# TUInamp.bat that opens it in Windows Terminal, and LEEME.txt (windows/).
+# TUInamp.bat that opens it in Windows Terminal, LEEME.txt (windows/) and
+# the licenses.
 # The version comes from Cargo.toml, so bump it there.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -38,8 +39,8 @@ platform() {
     echo "$os-$arch"
 }
 
-# The ZIP for Windows: one folder, TUInamp-<version>, with tuinamp.exe and
-# the files in windows/, given Windows line endings (cmd misreads a .bat
+# The ZIP for Windows: one folder, TUInamp-<version>, with tuinamp.exe, the
+# licenses and the files in windows/, given Windows line endings (cmd misreads a .bat
 # without them), and the .txt a UTF-8 BOM so every Notepad shows its
 # accents.
 windows_zip() {
@@ -48,9 +49,9 @@ windows_zip() {
     dir="$tmp/TUInamp-$version"
     mkdir "$dir"
     cp "$exe" "$dir/tuinamp.exe"
-    for f in windows/*; do
+    for f in windows/* LICENSE-MIT LICENSE-APACHE; do
         out="$dir/$(basename "$f")"
-        [[ $f == *.txt ]] && printf '\xef\xbb\xbf' > "$out"
+        [[ $f == windows/*.txt ]] && printf '\xef\xbb\xbf' > "$out"
         sed 's/\r*$/\r/' "$f" >> "$out"
     done
     rm -f "$zip"

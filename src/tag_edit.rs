@@ -416,7 +416,7 @@ impl TagEditor {
         match i {
             RENUMBER => self.bulk(),
             FROM_NAME | RENAME => true,
-            i if i < N => (!self.bulk() || FIELDS[i].bulk) && !self.from_name_sets(i),
+            i if i < N => (!self.bulk() || FIELDS[i].bulk) && !self.set_by_file_name(i),
             _ => false,
         }
     }
@@ -460,7 +460,7 @@ impl TagEditor {
 
     /// Field `i` comes from the file names (a valid "From file name"
     /// pattern has it), so it can't be typed in.
-    pub fn from_name_sets(&self, i: usize) -> bool {
+    pub fn set_by_file_name(&self, i: usize) -> bool {
         matches!(self.reading(), Some(Ok(p)) if p.fields().contains(&i))
     }
 
@@ -604,7 +604,7 @@ impl TagEditor {
     /// Labels of the fields that will change, for the confirmation.
     pub fn changed_labels(&self) -> Vec<String> {
         let mut out: Vec<String> = (0..N)
-            .filter(|&i| self.rows[i].changed() && !self.from_name_sets(i))
+            .filter(|&i| self.rows[i].changed() && !self.set_by_file_name(i))
             .map(|i| crate::i18n::tr(FIELDS[i].label).to_lowercase())
             .collect();
         if self.renumber {
@@ -898,7 +898,7 @@ fn row_line(t: &Theme, ed: &TagEditor, i: usize, box_w: usize) -> Line<'static> 
     let changed = row.changed();
 
     // Read from the file names: the value from this one's, or a note.
-    if ed.from_name_sets(i) {
+    if ed.set_by_file_name(i) {
         let read = match (&ed.files[..], ed.reading()) {
             ([f], Some(Ok(p))) => Some(p.read(&f.path)),
             _ => None,

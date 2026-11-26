@@ -970,3 +970,4 @@
 "No audio in this HLS stream" = "Ce flux HLS ne contient pas d'audio"
 "Opus with more than two channels isn't supported" = "L'Opus à plus de deux canaux n'est pas pris en charge"
 "The station changed its sample rate" = "La station a changé de fréquence d'échantillonnage"
+"License" = "Licence"

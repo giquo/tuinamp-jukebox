@@ -748,7 +748,7 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
         let value = shorten(&value, w.saturating_sub(16));
         Line::from(vec![Span::from(format!("  {label:<12}")).fg(t.muted).bold(), Span::from(value).fg(t.fg)])
     };
-    let lines = vec![
+    let mut lines = vec![
         Line::default(),
         Line::from("TUInamp Jukebox".fg(t.accent).bold()).centered(),
         Line::from(view.version.clone().fg(t.fg)).centered(),
@@ -757,6 +757,7 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
         Line::default(),
         row(t!("Author"), "Giquo".into()),
         row(t!("Source"), crate::REPO_URL.into()),
+        row(t!("License"), env!("CARGO_PKG_LICENSE").into()),
         Line::default(),
         row(t!("Config"), tilde(&view.config_file)),
         row(t!("Data"), tilde(&view.data_dir)),
@@ -764,6 +765,11 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
         Line::default(),
         Line::from(t!("  Built with ratatui, rodio, symphonia, lofty and image; YouTube through yt-dlp.").fg(t.dim)),
     ];
+    // Larry on top, happy, where there's room for him and all of it.
+    if area.height as usize >= lines.len() + crate::larry::HEIGHT as usize {
+        let larry = crate::larry::rows(crate::larry::EYES_HAPPY);
+        lines.splice(1..1, larry.into_iter().map(|r| Line::from(r.fg(t.muted)).centered()));
+    }
     frame.render_widget(Paragraph::new(lines), area);
 }
 

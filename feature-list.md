@@ -45,7 +45,7 @@ Displays the track currently playing.
 #### Playback engine (later)
 - Gapless playback.
 - ReplayGain (track/album).
-- Crossfade (done: Settings → General → Fades, 0-5 s).
+- Crossfade (done: Settings → General → Player, 0-5 s).
 - **Equalizer** (10-band, Winamp style) with presets. (done, 0.10.0: bands an octave apart from 31 Hz to 16 kHz and a preamp, ±12 dB; 12 presets and your own in `config.toml`; `E` or the Player's EQ toggle)
 
 ---
@@ -125,9 +125,9 @@ Each sub-pane lists its category, including an **All** entry.
   - Configurable music folders.
   - Initial scan plus rescan (later: file watching for changes).
   - Tag cache in SQLite so startup doesn't re-read every file.
-- Tag editing: see [Tag editor](#tag-editor-later) below.
+- Tag editing: see [Tag editor](#tag-editor-done-020-file-name-helpers-in-060) below.
 
-#### Tag editor (later)
+#### Tag editor (done, 0.2.0; file-name helpers in 0.6.0)
 The library shows tags exactly as they are in the files (no automatic merging of
 "ARTURO GIRALDO JR." and "Arturo Giraldo Jr."), so the user can spot inconsistencies
 and fix them here.
@@ -185,7 +185,7 @@ and fix them here.
 ---
 
 ### UI / UX
-- Album art display (`ratatui-image`: Kitty / Sixel / halfblocks fallback). (later)
+- Album art display (done, 0.9.0: real pixels in kitty through `ratatui-image`, half blocks elsewhere; Larry, the sheep, where a track has none, since 0.10.1).
 - Themes / color schemes, the TUI equivalent of Winamp skins. Built in: Terminal, Catppuccin Mocha, Tokyo Night, Nightfox, OneDark (`T` cycles, `--theme NAME` on start). The choice is kept in `config.toml` (done, 0.7.0).
 - **User themes** (done, 0.7.0): create a theme in Settings → Theme (from scratch or
   starting from a copy of any theme), and edit or delete it later. Only user themes can be

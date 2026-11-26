@@ -110,3 +110,7 @@ demás funciona sin él. Para instalarlo:
 
 Cualquier problema o idea, cuéntaselo a quien te pasó el programa: ¡ayuda
 mucho!
+
+TUInamp es software libre: puedes usarlo, copiarlo y compartirlo. Su
+licencia es MIT o Apache-2.0, la que prefieras (LICENSE-MIT y
+LICENSE-APACHE, en esta carpeta).

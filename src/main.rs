@@ -11,6 +11,7 @@ mod art;
 mod clipboard;
 mod eq;
 mod eq_dialog;
+mod larry;
 mod columns;
 mod glyphs;
 mod keymap;
@@ -805,7 +806,12 @@ struct NowPlaying {
     key: String,
     title: String,
     artist: String,
+    // Only MPRIS (desktop Linux) shows these; Termux's notification has
+    // just the title and artist. Windows and macOS get media controls in
+    // 1.0.0.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     album: String,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     secs: f64,
 }
 
@@ -6303,12 +6309,12 @@ impl App {
         // Larry, when there's no art: asleep without music, else going
         // round his looks (so the screen keeps being drawn).
         let eyes = if !self.playing {
-            EYES_ASLEEP
+            larry::EYES_ASLEEP
         } else if !self.larry_animation {
-            EYES_OPEN
+            larry::EYES_OPEN
         } else {
             self.animating |= radio || self.cover.is_none();
-            larry_eyes(self.started.elapsed().as_millis() as u64)
+            larry::eyes_at(self.started.elapsed().as_millis() as u64)
         };
         let entry = if radio { None } else { self.queue().current_entry() };
 
@@ -8611,53 +8617,11 @@ fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
     frame.render_widget(Paragraph::new(msg.fg(t.dim)).centered().wrap(Wrap { trim: true }), mid);
 }
 
-/// Larry, TUInamp's sheep (art by giquo): where the album art goes when
-/// there's none. The third row holds his eyes (see `larry_eyes`).
-const LARRY: [&str; 5] = [
-    "_╔═══════╗_",
-    "\\║\\▀▀▀▀▀/║/",
-    "",
-    " ▒█  ┬  █▒ ",
-    "   ▀   ▀   ",
-];
-
-/// Larry's eyes: open, closed (a blink), happy, and asleep (no music).
-const EYES_OPEN: &str = "▌ ▐";
-const EYES_BLINK: &str = "- -";
-const EYES_HAPPY: &str = "^ ^";
-const EYES_ASLEEP: &str = "U U";
-
-/// While music plays, Larry goes round this: each look for so many
-/// milliseconds. A pause, a blink, a pause, two blinks, a pause, happy.
-const LARRY_LOOP: [(&str, u64); 8] = [
-    (EYES_OPEN, 3000),
-    (EYES_BLINK, 150),
-    (EYES_OPEN, 3000),
-    (EYES_BLINK, 150),
-    (EYES_OPEN, 150),
-    (EYES_BLINK, 150),
-    (EYES_OPEN, 3000),
-    (EYES_HAPPY, 1500),
-];
-
-/// Larry's eyes `ms` into his loop.
-fn larry_eyes(ms: u64) -> &'static str {
-    let total: u64 = LARRY_LOOP.iter().map(|&(_, d)| d).sum();
-    let mut at = ms % total;
-    for (eyes, d) in LARRY_LOOP {
-        if at < d {
-            return eyes;
-        }
-        at -= d;
-    }
-    EYES_OPEN
-}
-
 /// Where the album art goes when there's none: Larry with `eyes`, in a
 /// frame the size of the art, or without it where it doesn't fit. Too
 /// small for Larry: a dotted box with `icon`.
 fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: &str) {
-    let (w, h) = (LARRY[0].chars().count() as u16, LARRY.len() as u16);
+    let (w, h) = (larry::WIDTH, larry::HEIGHT);
     if area.width >= w && area.height >= h {
         let inside = if area.width >= w + 2 && area.height >= h + 2 {
             let block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(t.dim));
@@ -8669,11 +8633,7 @@ fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: 
         };
         let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(inside);
         let [logo] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(row);
-        let face = format!(" ▒▀ {eyes} ▀▒ ");
-        let lines: Vec<Line> = LARRY
-            .iter()
-            .map(|&l| Line::from(if l.is_empty() { face.clone() } else { l.to_string() }.fg(t.muted)))
-            .collect();
+        let lines: Vec<Line> = larry::rows(eyes).into_iter().map(|l| Line::from(l.fg(t.muted))).collect();
         frame.render_widget(Paragraph::new(lines), logo);
         return;
     }
@@ -9042,6 +9002,14 @@ fn main() -> Result<()> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-V" | "--version" => {
+                // Larry says hello in a terminal; a script reading the
+                // version gets just the line.
+                if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+                    for row in larry::rows(larry::EYES_HAPPY) {
+                        println!("  {row}");
+                    }
+                    println!();
+                }
                 println!("tuinamp {}", version());
                 return Ok(());
             }

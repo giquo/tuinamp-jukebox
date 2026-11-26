@@ -10,6 +10,24 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-25
+
+The release candidate: a license, and Larry in two more places.
+
+### Added
+- A license: TUInamp is MIT OR Apache-2.0, at your choice, as most of
+  Rust is (`LICENSE-MIT`, `LICENSE-APACHE`). Settings → About shows it,
+  and the Windows ZIP carries both files.
+- Larry on Settings → About, happy, over the name (where the dialog has
+  room for him), and over `tuinamp --version` in a terminal; piped,
+  `--version` is still the one line.
+
+### Fixed
+- No more compiler warnings: one in the Windows build (media control
+  fields only Linux reads yet), a clippy one, and a deprecated call in
+  the tests. The feature list is up to date (album art, the tag editor,
+  Settings → General → Player).
+
 ## [0.11.0] - 2026-11-25
 
 More radio formats: HLS, HE-AAC, Opus, and an example station of each.
@@ -648,18 +666,20 @@ of the track and a quieter status line made 0.8.0. The new layout (the
 Player on top, steps for every terminal size, kitty album art, Settings →
 General and About) wasn't planned and made 0.9.0, so the milestones after
 it moved one number up. The equalizer, behind the Player's EQ toggle,
-made 0.10.0, and HLS, HE-AAC and Opus radio 0.11.0.
+made 0.10.0, and HLS, HE-AAC and Opus radio 0.11.0. The license and
+Larry on About and `--version` made 0.12.0, the release candidate.
 
-### 0.12.0 - Release candidate
-- Polish, documentation and fixes from everyday use, then 1.0.0.
+### 0.13.0 - Documentation
+- The README: what TUInamp is (with Larry as a picture), installing it,
+  the features, the license, and links to the manuals.
+- `manuals/`, one page per part: Player, Library, Radio, Youtube,
+  Playlists and Settings, each ending with links to the others.
+- The repository made public, with the README in place (Settings →
+  About links to it).
 - Small screens, a second look: how the steps feel in daily use (the jump
   from one area to the Player alone at 33 rows, Tracks' height on a
   narrow screen).
-- A license, and the repository made public (Settings → About links to
-  it).
-- A TUInamp mascot: a sheep drawn in block characters (art by giquo).
-  Larry is in, in place of missing album art; maybe more places later
-  (the About page, `--version`).
+- Polish and fixes from everyday use, then 1.0.0.
 
 ### 1.0.0 - Distribution
 Built by GitHub Actions on every release tag and attached to the GitHub
@@ -684,7 +704,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.2...v0.10.0

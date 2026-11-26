@@ -191,7 +191,6 @@ fn from_folder(track: &Path) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui_image::FontSize;
 
     fn cover() -> Cover {
         let img = RgbImage::from_fn(SOURCE, SOURCE, |x, y| image::Rgb([x as u8, y as u8, 128]));
@@ -201,7 +200,7 @@ mod tests {
     #[test]
     fn kitty_draws_placeholders_and_blocks_otherwise() {
         let area = Rect::new(0, 0, 14, 7);
-        let mut picker = Picker::from_fontsize(FontSize { width: 10, height: 20 });
+        let mut picker = Picker::halfblocks();
         picker.set_protocol_type(ProtocolType::Kitty);
         let mut buf = Buffer::empty(area);
         cover().render(area, &mut buf, Some(&picker));
