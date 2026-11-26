@@ -32,6 +32,7 @@ use crate::{
         self,
         browse::{AlbumSort, ArtistMode, TrackSort},
     },
+    eq::Curve,
     radio::{self, record::MAX_BACK_MINUTES},
     settings_dialog::{expand, tilde},
     theme,
@@ -75,6 +76,13 @@ pub struct Settings {
     pub glyphs: crate::glyphs::Mode,
     /// The language of the app's texts.
     pub language: crate::i18n::Lang,
+    /// The equalizer: on or off, its curve, and the preset it came from
+    /// (its name; None once a slider moves).
+    pub eq_on: bool,
+    pub eq_curve: Curve,
+    pub eq_preset: Option<String>,
+    /// Your own presets, in config.toml's `[eq.presets]`.
+    pub eq_presets: Vec<(String, Curve)>,
 }
 
 /// How many earlier YouTube profiles are kept.
@@ -124,6 +132,10 @@ impl Default for Settings {
             visualizer: crate::visualizer::Mode::Bars,
             glyphs: crate::glyphs::Mode::Nerd,
             language: crate::i18n::Lang::En,
+            eq_on: false,
+            eq_curve: Curve::FLAT,
+            eq_preset: Some("Flat".into()),
+            eq_presets: Vec::new(),
         }
     }
 }
@@ -348,7 +360,13 @@ fn template() -> String {
          # play_pause = \"c\"\n\
          # next = [\">\", \"Space n\"]\n\
          # [keys.playlist]\n\
-         # paste_after = \"p\"\n",
+         # paste_after = \"p\"\n\
+         \n\
+         # Your equalizer presets (s in the equalizer saves one): a name, then\n\
+         # 11 numbers in dB (-12 to 12): the preamp, then 31 Hz, 62, 125, 250,\n\
+         # 500, 1k, 2k, 4k, 8k and 16k. For example:\n\
+         #   \"My bass\" = [-6, 7, 6, 5, 3, 1, 0, 0, 0, 0, 0]\n\
+         [eq.presets]\n",
         comment_list(&theme::names()),
         tilde(&radio::record::default_dir()),
         crate::youtube::BROWSERS.join(", "),
@@ -395,7 +413,44 @@ fn config_text(doc: Option<DocumentMut>, s: &Settings) -> String {
     let youtube = table(&mut doc, "youtube");
     set(youtube, "clean_days", (s.yt_clean_days as i64).into());
     set(youtube, "profile", s.yt_profile.as_str().into());
+    let eq = table(&mut doc, "eq");
+    if !eq.get("presets").is_some_and(Item::is_table_like) {
+        eq.insert("presets", toml_edit::table());
+    }
+    let presets = eq.get_mut("presets").and_then(Item::as_table_like_mut).expect("just made sure it's a table");
+    let gone: Vec<String> = presets
+        .iter()
+        .map(|(k, _)| k.to_string())
+        .filter(|k| !s.eq_presets.iter().any(|(name, _)| name == k))
+        .collect();
+    for k in gone {
+        presets.remove(&k);
+    }
+    for (name, curve) in &s.eq_presets {
+        set(presets, name, Value::Array(curve_array(curve)));
+    }
     doc.to_string()
+}
+
+/// A curve as the 11 numbers it's written as, whole where they are.
+fn curve_array(c: &Curve) -> Array {
+    c.values()
+        .iter()
+        .map(|&v| {
+            let v = (v as f64 * 10.0).round() / 10.0;
+            if v.fract() == 0.0 { Value::from(v as i64) } else { Value::from(v) }
+        })
+        .collect()
+}
+
+/// A curve from the 11 numbers it's written as.
+fn curve_of(v: Option<&Item>) -> Option<Curve> {
+    let values: Option<Vec<f32>> = v
+        .and_then(Item::as_array)?
+        .iter()
+        .map(|v| v.as_float().or_else(|| v.as_integer().map(|i| i as f64)).map(|f| f as f32))
+        .collect();
+    Curve::from_values(&values?)
 }
 
 /// The table `[name]`, made if the file doesn't have it.
@@ -491,6 +546,16 @@ fn read_config(text: &str, s: &mut Settings) -> Result<(), String> {
             s.yt_profile = p.trim().to_string();
         }
     }
+    let presets = doc.get("eq").and_then(Item::as_table_like).and_then(|eq| eq.get("presets"));
+    for (name, value) in presets.and_then(Item::as_table_like).into_iter().flat_map(|t| t.iter()) {
+        let name = name.trim();
+        if let Some(curve) = curve_of(Some(value))
+            && !name.is_empty()
+            && !s.eq_presets.iter().any(|(n, _)| n == name)
+        {
+            s.eq_presets.push((name.to_string(), curve));
+        }
+    }
     Ok(())
 }
 
@@ -513,6 +578,11 @@ fn state_text(s: &Settings) -> String {
     doc["artist_mode"] = toml_edit::value(artist_mode_name(s.artist_mode));
     let recent: Array = s.yt_recent.iter().map(String::as_str).collect();
     doc["youtube_recent"] = toml_edit::value(recent);
+    let mut eq = toml_edit::Table::new();
+    eq["on"] = toml_edit::value(s.eq_on);
+    eq["preset"] = toml_edit::value(s.eq_preset.as_deref().unwrap_or(""));
+    eq["curve"] = toml_edit::value(curve_array(&s.eq_curve));
+    doc["eq"] = Item::Table(eq);
     doc.to_string()
 }
 
@@ -537,6 +607,16 @@ fn read_state(text: &str, s: &mut Settings) -> Result<(), toml_edit::TomlError> 
             && s.yt_recent.len() < RECENT_PROFILES
         {
             s.yt_recent.push(p.to_string());
+        }
+    }
+    if let Some(eq) = doc.get("eq").and_then(Item::as_table_like) {
+        s.eq_on = eq.get("on").and_then(Item::as_bool).unwrap_or(s.eq_on);
+        if let Some(c) = curve_of(eq.get("curve")) {
+            s.eq_curve = c;
+            s.eq_preset = None;
+        }
+        if let Some(p) = eq.get("preset").and_then(Item::as_str) {
+            s.eq_preset = (!p.is_empty()).then(|| p.to_string());
         }
     }
     Ok(())
@@ -624,6 +704,13 @@ mod tests {
             visualizer: crate::visualizer::Mode::Scope,
             glyphs: crate::glyphs::Mode::Ascii,
             language: crate::i18n::Lang::Pt,
+            eq_on: true,
+            eq_curve: Curve { preamp: -3.5, bands: [6.0, 5.0, 3.0, 0.0, 0.0, -2.0, -2.0, 0.0, 3.0, 12.0] },
+            eq_preset: None,
+            eq_presets: vec![
+                ("My bass".into(), Curve { preamp: -6.0, bands: [7.0, 6.0, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0] }),
+                ("Night \"quiet\"".into(), Curve { preamp: 0.0, bands: [-4.0, -3.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.5, -2.0, -3.0] }),
+            ],
         }
     }
 

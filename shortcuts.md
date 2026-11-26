@@ -22,6 +22,7 @@ unless a row says otherwise.
 | `m` | Mute | |
 | `s` | Shuffle | |
 | `r` | Repeat: all → one → off | |
+| `E` | Equalizer | **New.** 10 bands (31 Hz to 16 kHz) and a preamp, presets, on / off. Clicking the Player's EQ opens it too |
 | `␣ v` | Next visualizer look | Bars, mirror, mirror left/right, line, scope, meter, LED, dots, lumi. Clicking the visualizer does it too |
 
 ## Moving around (anywhere)
@@ -191,6 +192,7 @@ names each file after its tags as saved, in the same folder, with the track as
 | Dialog | Keys |
 |---|---|
 | A-B repeat (`B`) | **New.** `Tab` / `↑` `↓` switch field, `Enter` on A: to B, on B: loop, `Ctrl+u` clear field, `Esc` cancel |
+| Equalizer (`E`) | **New.** `h` `l` band, `j` `k` ±1 dB, `J` `K` ±3 dB, `0` band to 0, `r` flat, `o` on / off, `p` presets (`j` `k` try each, `Enter` keep, `Esc` back, `d` delete yours), `s` save as yours, `Esc` close. Mouse: click or drag a slider, wheel ±1 dB |
 | Save as / Rename | `Enter` save, `Esc` cancel; name taken: `y` replace, `n` back |
 | Yes / no questions | `y` / `Enter` yes, `n` / `Esc` no |
 | Station (`a` / `e` on Radio) | `Tab` name ↔ URL, `Enter` next · save, `Ctrl+u` clear, `Esc` cancel |

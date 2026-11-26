@@ -46,7 +46,7 @@ Displays the track currently playing.
 - Gapless playback.
 - ReplayGain (track/album).
 - Crossfade (done: Settings → General → Fades, 0-5 s).
-- **Equalizer** (10-band, Winamp style) with presets. (planned, 0.10.0; the EQ toggle is in the Player since 0.9.0)
+- **Equalizer** (10-band, Winamp style) with presets. (done, 0.10.0: bands an octave apart from 31 Hz to 16 kHz and a preamp, ±12 dB; 12 presets and your own in `config.toml`; `E` or the Player's EQ toggle)
 
 ---
 
@@ -271,7 +271,7 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 4. Queue + saved playlists. (done, 0.2.0 and 0.3.0)
 5. Vim motions, config file, MPRIS. (done: vim motions, MPRIS; the config file in 0.7.0)
 6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5). (done, 0.2.0; file-name helpers in 0.6.0)
-7. Visualizer, EQ, playback speed, A-B repeat. (done, 0.5.0: visualizer, speed, A-B repeat; the EQ is 0.10.0)
+7. Visualizer, EQ, playback speed, A-B repeat. (done: visualizer, speed, A-B repeat in 0.5.0; the EQ in 0.10.0)
 8. Radio. (done: streams, titles, station list, recording; HLS, HE-AAC and Opus are 0.11.0)
 9. YouTube Music. (done for 0.4.0: search, links, cache, My YouTube; YouTube Music's own search later)
 10. Layout: the Player on top, the Playlist beside or under the library, steps for every terminal size, album art in kitty. (done, 0.9.0)

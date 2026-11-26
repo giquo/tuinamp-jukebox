@@ -9,6 +9,8 @@
 mod i18n;
 mod art;
 mod clipboard;
+mod eq;
+mod eq_dialog;
 mod columns;
 mod glyphs;
 mod keymap;
@@ -255,8 +257,14 @@ enum Hit {
     /// The volume bar (without its label): standing up, or lying down in
     /// the compact Player.
     Volume,
-    /// The EQ toggle (not there yet).
+    /// The EQ toggle: opens the equalizer.
     Eq,
+    /// Equalizer dialog: a slider (0 the preamp, 1-10 the bands), the
+    /// on / off chip, the preset's name, and a row of the preset list.
+    EqSlider(usize),
+    EqOnOff,
+    EqPresets,
+    EqPresetRow(usize),
     /// The Player's title: Settings → About.
     About,
     /// The volume label: mute.
@@ -389,6 +397,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@mute", n!("mute")),
             ("@shuffle", n!("shuffle")),
             ("@repeat", n!("repeat: all / one / off")),
+            ("@equalizer", n!("equalizer: 10 bands, presets, on / off")),
             ("@add_to_playlist", n!("add to playlist")),
             ("@enqueue", n!("add to the queue (plays next)")),
             ("@edit_tags", n!("track info · edit tags")),
@@ -899,6 +908,9 @@ struct App {
     ab: Option<(f64, Option<f64>)>,
     /// `B`: typing A and B.
     ab_dialog: Option<AbDialog>,
+    /// The equalizer's curve and presets, and its dialog (`E`).
+    eq: eq_dialog::Eq,
+    eq_dialog: Option<eq_dialog::EqDialog>,
     /// Arrangement used for the last frame (see `Screen`).
     screen: Screen,
     /// Terminal width at the last frame.
@@ -1097,6 +1109,7 @@ impl App {
         let audio = match Audio::new() {
             Ok(a) => {
                 a.set_volume(volume);
+                a.set_eq(settings.eq_on, &settings.eq_curve);
                 Some(a)
             }
             Err(e) => {
@@ -1120,7 +1133,14 @@ impl App {
         // `youtube::pin_profile`). Saved with the next settings change.
         let browser_profiles = youtube::browser_profiles();
         let yt_profile = youtube::pin_profile(&settings.yt_profile, &browser_profiles);
+        let eq = eq_dialog::Eq {
+            on: settings.eq_on,
+            curve: settings.eq_curve,
+            preset: settings.eq_preset.clone(),
+            presets: settings.eq_presets.clone(),
+        };
         Self {
+            eq,
             record_back_minutes: settings.record_back_minutes,
             record_dir: settings.record_dir.clone(),
             fade_out: settings.fade_out,
@@ -1230,6 +1250,7 @@ impl App {
             speed: 1.0,
             ab: None,
             ab_dialog: None,
+            eq_dialog: None,
             screen: Screen::Wide,
             frame_width: 0,
             tier: Tier::Full,
@@ -1290,6 +1311,10 @@ impl App {
             visualizer: self.vis.mode,
             glyphs: self.glyphs,
             language: i18n::current(),
+            eq_on: self.eq.on,
+            eq_curve: self.eq.curve,
+            eq_preset: self.eq.preset.clone(),
+            eq_presets: self.eq.presets.clone(),
         }
     }
 
@@ -2246,6 +2271,32 @@ impl App {
                 None
             }
         };
+    }
+
+    /// `E`: the equalizer.
+    fn open_eq(&mut self) {
+        self.eq_dialog = Some(eq_dialog::EqDialog::new());
+    }
+
+    /// Hand the equalizer's curve to the player.
+    fn apply_eq(&mut self) {
+        if let Some(a) = &self.audio {
+            a.set_eq(self.eq.on, &self.eq.curve);
+        }
+    }
+
+    fn eq_outcome(&mut self, outcome: eq_dialog::Outcome) {
+        match outcome {
+            eq_dialog::Outcome::Nothing => {}
+            eq_dialog::Outcome::Changed => self.apply_eq(),
+            eq_dialog::Outcome::Close => self.eq_dialog = None,
+        }
+    }
+
+    fn on_eq_key(&mut self, key: KeyEvent) {
+        let Some(d) = &mut self.eq_dialog else { return };
+        let outcome = d.on_key(&mut self.eq, key);
+        self.eq_outcome(outcome);
     }
 
     /// `B`: type A and B, starting from the ones set (or A here).
@@ -3411,6 +3462,9 @@ impl App {
                 YtFilter::Songs => self.yt_filter.push_str(text.trim()),
             }
             self.refilter_yt(pane);
+        }
+        if let Some(d) = &mut self.eq_dialog {
+            d.on_paste(text.trim());
         }
         if let Some(SettingsDialog { adding: Some(field), .. }) = &mut self.settings_dialog {
             field.insert(text.trim());
@@ -5362,6 +5416,22 @@ impl App {
             return;
         }
         let pos = Position::new(m.column, m.row);
+        if self.eq_dialog.is_some() {
+            let found = self.hits.iter().rev().find(|(r, _)| r.contains(pos)).copied();
+            let Some(d) = &mut self.eq_dialog else { return };
+            let outcome = match (m.kind, found) {
+                (MouseEventKind::ScrollDown, f) => d.on_wheel(&mut self.eq, f.map(|f| f.1), false),
+                (MouseEventKind::ScrollUp, f) => d.on_wheel(&mut self.eq, f.map(|f| f.1), true),
+                (MouseEventKind::Down(MouseButton::Left), Some((rect, hit))) => d.on_tap(&mut self.eq, hit, rect, pos.y),
+                (MouseEventKind::Drag(MouseButton::Left), Some((rect, hit @ Hit::EqSlider(_)))) => {
+                    d.on_tap(&mut self.eq, hit, rect, pos.y)
+                }
+                // A tap outside closes it (not while typing a name).
+                (MouseEventKind::Down(_), None) if !d.typing() => eq_dialog::Outcome::Close,
+                _ => eq_dialog::Outcome::Nothing,
+            };
+            return self.eq_outcome(outcome);
+        }
         if self.settings_dialog.is_some() {
             let hit = self.hits.iter().rev().find(|(r, _)| r.contains(pos)).map(|&(_, h)| h);
             match (m.kind, hit) {
@@ -5463,7 +5533,7 @@ impl App {
                 self.muted = false;
                 self.apply_volume();
             }
-            Hit::Eq => self.status = t!("Equalizer: coming soon").into(),
+            Hit::Eq => self.open_eq(),
             Hit::About => {
                 self.open_settings();
                 if let Some(d) = &mut self.settings_dialog {
@@ -5475,7 +5545,15 @@ impl App {
                 self.apply_volume();
             }
             // Only while a dialog is open; see `on_settings_tap`.
-            Hit::Dialog | Hit::SettingsTab(_) | Hit::SettingsRow(_) | Hit::SettingsGlyphs(_) | Hit::TagRow(_) => {}
+            Hit::Dialog
+            | Hit::SettingsTab(_)
+            | Hit::SettingsRow(_)
+            | Hit::SettingsGlyphs(_)
+            | Hit::TagRow(_)
+            | Hit::EqSlider(_)
+            | Hit::EqOnOff
+            | Hit::EqPresets
+            | Hit::EqPresetRow(_) => {}
         }
     }
 
@@ -5641,6 +5719,7 @@ impl App {
             || self.tag_edit.is_some()
             || self.name_dialog.is_some()
             || self.ab_dialog.is_some()
+            || self.eq_dialog.is_some()
             || self.confirm.is_some()
             || self.station_edit.is_some()
             || self.confirm_delete.is_some()
@@ -5668,6 +5747,9 @@ impl App {
         }
         if self.ab_dialog.is_some() {
             return self.on_ab_key(key);
+        }
+        if self.eq_dialog.is_some() {
+            return self.on_eq_key(key);
         }
         if self.confirm.is_some() {
             return self.on_confirm_key(key.code);
@@ -5795,6 +5877,7 @@ impl App {
             A::NormalSpeed => self.set_speed(1.0),
             A::AbMark => self.mark_ab(),
             A::AbType => self.open_ab_dialog(),
+            A::Equalizer => self.open_eq(),
             A::ToggleTime => self.show_remaining = !self.show_remaining,
             A::VolumeUp => {
                 self.volume = (self.volume + 5).min(100);
@@ -5926,6 +6009,7 @@ impl App {
             || self.tag_edit.is_some()
             || self.name_dialog.is_some()
             || self.ab_dialog.is_some()
+            || self.eq_dialog.is_some()
             || self.confirm.is_some()
             || self.station_edit.is_some()
             || self.confirm_delete.is_some()
@@ -6064,6 +6148,8 @@ impl App {
             draw_name_dialog(t, frame, area, d, self.playlist.len());
         } else if let Some(d) = &self.ab_dialog {
             draw_ab_dialog(t, frame, area, d);
+        } else if let Some(d) = &self.eq_dialog {
+            eq_dialog::draw(t, frame, area, d, &self.eq, &mut self.hits);
         } else if let Some(c) = &self.confirm {
             draw_confirm(t, frame, area, c, self.playlist_name.as_deref());
         } else if let Some(ed) = &self.station_edit {
@@ -6276,7 +6362,7 @@ impl App {
         for (text, on, hit) in [
             (g.shuffle.to_string(), self.shuffle, Hit::Shuffle),
             (self.repeat_label(), self.repeat != Repeat::Off, Hit::Repeat),
-            (self.eq_label(), false, Hit::Eq),
+            (self.eq_label(), self.eq.on, Hit::Eq),
         ] {
             spans.push(toggle(t, text, on));
             hits.push(Some(hit));
@@ -6516,8 +6602,7 @@ impl App {
         let toggles = [
             (shuffle, self.g().shuffle.to_string(), self.shuffle, Hit::Shuffle),
             (repeat, self.repeat_label(), self.repeat != Repeat::Off, Hit::Repeat),
-            // Not there yet: always off.
-            (eq, self.eq_label(), false, Hit::Eq),
+            (eq, self.eq_label(), self.eq.on, Hit::Eq),
         ];
         for (row, text, on, hit) in toggles {
             frame.render_widget(Line::from(toggle(t, text, on)), row);

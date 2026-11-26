@@ -165,6 +165,7 @@ actions! {
     Mute: Global "mute" ["m"] "mute";
     Shuffle: Global "shuffle" ["s"] "shuffle";
     Repeat: Global "repeat" ["r"] "repeat";
+    Equalizer: Global "equalizer" ["E"] "equalizer";
     SeekBack: Player "seek_back" ["h", "Left"] "seek back";
     SeekForward: Player "seek_forward" ["l", "Right"] "seek forward";
 

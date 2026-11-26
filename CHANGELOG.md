@@ -10,6 +10,27 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-25
+
+The equalizer: 10 bands and a preamp, presets, and your own.
+
+### Added
+- The equalizer: 10 bands an octave apart (31 Hz to 16 kHz) and a
+  preamp, each ±12 dB. `E` (or a click on the Player's EQ, now lit while
+  it's on) opens it: `h` `l` pick a band, `j` `k` move it 1 dB (`J` `K`
+  3 dB), `0` puts it back to 0, `r` makes it all flat and `o` turns it on
+  or off. Sliders can be clicked, dragged and scrolled too. Every change
+  is heard at once, and on or off blends over 20 ms, so it doesn't click.
+  It works on everything: files, YouTube and the radio, and the spectrum
+  shows the sound as equalized.
+- 12 presets (`p`): Flat, Rock, Pop, Jazz, Classical, Dance, Electronic,
+  Bass boost, Treble boost, Vocals, Loudness and Soft. Moving through the
+  list plays each one; `Enter` keeps it, `Esc` goes back to the curve you
+  had. `s` saves the curve as a preset of your own, in config.toml's
+  `[eq.presets]` (11 numbers: the preamp, then the bands), and `d` in the
+  list deletes one of yours.
+- The curve, the preset and whether it's on are kept in state.toml.
+
 ## [0.9.2] - 2026-11-25
 
 A Windows ZIP to hand out.
@@ -567,12 +588,8 @@ languages made 0.7.0. Sorting the tracks by any column, jumping to a tenth
 of the track and a quieter status line made 0.8.0. The new layout (the
 Player on top, steps for every terminal size, kitty album art, Settings →
 General and About) wasn't planned and made 0.9.0, so the milestones after
-it moved one number up.
-
-### 0.10.0 - Equalizer
-- 10 bands, Winamp style, with presets, behind the Player's EQ toggle
-  (there since 0.9.0, not doing anything yet).
-- Speed and A-B repeat, once part of this milestone, are in (in 0.5.0).
+it moved one number up. The equalizer, behind the Player's EQ toggle,
+made 0.10.0.
 
 ### 0.11.0 - More radio formats
 - HLS (`.m3u8`) streams, HE-AAC and Opus. Likely needs decoders outside
@@ -610,7 +627,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.8.1...v0.9.0

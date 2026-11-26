@@ -20,6 +20,9 @@
 //! Files (and YouTube songs) go through `Stretch` first, which plays them
 //! faster or slower without changing the pitch; live radio doesn't.
 //!
+//! Everything (radio too) then goes through the equalizer (`eq`), which
+//! passes samples straight through while it's off.
+//!
 //! It also *taps* the audio for the spectrum analyzer: each file's samples
 //! pass through `Tap` on their way to the speakers, which keeps a copy of
 //! the newest ones for the UI thread to read.
@@ -44,6 +47,7 @@ use rodio::{
 };
 
 use crate::{
+    eq::{self, Equalize},
     spectrum::FFT_SIZE,
     stretch::{Position, Speed, Stretch},
 };
@@ -58,6 +62,8 @@ pub struct Audio {
     tapped: Arc<Tapped>,
     /// Playback speed, for every file loaded.
     speed: Arc<Speed>,
+    /// The equalizer's curve, for everything loaded.
+    eq: Arc<eq::Params>,
 }
 
 struct State {
@@ -97,7 +103,13 @@ impl State {
     }
 
     /// Wrap `source` in a tap and make it the only thing queued, paused.
-    fn replace<S: Source + Send + 'static>(&mut self, source: S, tapped: &Arc<Tapped>, fade_in: Option<f32>) {
+    fn replace<S: Source + Send + 'static>(
+        &mut self,
+        source: S,
+        tapped: &Arc<Tapped>,
+        eq: &Arc<eq::Params>,
+        fade_in: Option<f32>,
+    ) {
         // Empty the queue (this also pauses and resets the position to 0).
         self.player.clear();
         tapped.clear();
@@ -111,6 +123,7 @@ impl State {
             }
             None => 1.0,
         };
+        let source = Equalize::new(source, eq.clone());
         self.player.append(Tap::new(source, tapped.clone(), self.gain.clone(), start));
     }
 }
@@ -160,6 +173,7 @@ impl Audio {
             _device: device,
             tapped: Arc::default(),
             speed: Arc::new(Speed::new()),
+            eq: Arc::new(eq::Params::new()),
         })
     }
 
@@ -226,7 +240,7 @@ impl Audio {
     fn load_stretched<S: Source + Send + 'static>(&self, source: S, fade_in: Option<f32>) {
         let position = Arc::new(Position::default());
         let mut st = self.state.borrow_mut();
-        st.replace(Stretch::new(source, self.speed.clone(), position.clone()), &self.tapped, fade_in);
+        st.replace(Stretch::new(source, self.speed.clone(), position.clone()), &self.tapped, &self.eq, fade_in);
         st.position = Some(position);
     }
 
@@ -235,7 +249,7 @@ impl Audio {
     pub fn load_live<S: Source + Send + 'static>(&self, source: S) {
         let mut st = self.state.borrow_mut();
         st.fade_in = None;
-        st.replace(source, &self.tapped, None);
+        st.replace(source, &self.tapped, &self.eq, None);
         st.position = None;
     }
 
@@ -243,6 +257,12 @@ impl Audio {
     /// Takes effect at once, also on what's playing.
     pub fn set_speed(&self, speed: f32) {
         self.speed.set(speed);
+    }
+
+    /// The equalizer: on or off, and its curve. Takes effect within a few
+    /// milliseconds, also on what's playing.
+    pub fn set_eq(&self, on: bool, curve: &eq::Curve) {
+        self.eq.set(on, curve);
     }
 
     /// Play (or resume) right away at full volume: no fade in, and a
