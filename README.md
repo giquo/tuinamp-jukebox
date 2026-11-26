@@ -166,6 +166,15 @@ It's built in Rust with [ratatui](https://ratatui.rs),
 [lofty](https://github.com/Serial-ATA/lofty-rs) and many more; each
 keeps its own license.
 
+
+## Disclaimer (Author's note)
+
+Hi! I'm Giquo, and this is the first time I do a project like this, I hope you enjoy and you like it, and have a little bit of a blast from the past with this music player.\
+I worked on this from 3 different machines: Debian, Fedora and Termux, tried my best to cover everything I could, doing the QA as well, mentioning this for any Windows/Mac users that want to give it a try and you find issues, I'm trying to make it dummy easy to use the most I can and know ATM.\
+The translation is 100% done by the agent, I hope it's fine, so any of you that speaks any of the optional configurable languages will be my testers on this, sorry in advance if anything doesn't sound ... coherent.\
+Feel free to report, I cannot promise I'll cover everything, but I'll try my best, I already made Tuinamp my own and only music player daily and think it will be that way from now on, maybe.\
+
+
 ## Manuals
 
 [Player](manuals/player.md) ·
