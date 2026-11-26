@@ -10,6 +10,29 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-25
+
+Larry, in the album art's place.
+
+### Added
+- Larry, TUInamp's sheep (art by giquo), stands where the album art goes
+  when there's none (and on the radio), in a frame the size the art
+  would be. Asleep (`U U`) while nothing plays; with music he looks
+  around: a pause, a blink, a pause, two blinks, a pause, and happy
+  (`^ ^`). Where the frame doesn't fit he's shown without it, and where
+  he doesn't fit either (11×5 cells), the dotted box with a note as
+  before.
+- Settings → General → Player → Larry moves (`larry_animation` in
+  config.toml): turns his blinks and smiles off; he keeps still, eyes
+  open while music plays and asleep when it doesn't. The Fades section
+  is called Player now.
+
+### Changed
+- Debug builds (`cargo build` / `cargo run`) are optimized: the
+  dependencies fully and TUInamp's own code lightly. Playing took ~230 ms
+  of CPU a second in one, 11 times a release build; now it's ~26.
+  Rebuilding after a change takes as long as before.
+
 ## [0.10.0] - 2026-11-25
 
 The equalizer: 10 bands and a preamp, presets, and your own.
@@ -603,6 +626,8 @@ made 0.10.0.
 - A license, and the repository made public (Settings → About links to
   it).
 - A TUInamp mascot: a sheep drawn in block characters (art by giquo).
+  Larry is in, in place of missing album art; maybe more places later
+  (the About page, `--version`).
 
 ### 1.0.0 - Distribution
 Built by GitHub Actions on every release tag and attached to the GitHub
@@ -627,7 +652,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.0...v0.9.1

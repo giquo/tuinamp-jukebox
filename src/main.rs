@@ -856,6 +856,10 @@ struct App {
     /// While the queue plays: where playback was before it, to go back to.
     resume_from: Option<PlayFrom>,
     playing: bool,
+    /// When the app started: Larry's loop counts from it.
+    started: Instant,
+    /// Larry blinks and smiles while music plays (Settings → General).
+    larry_animation: bool,
     show_remaining: bool,
     position: f64, // seconds into current track
     playlist: Playlist,
@@ -1139,7 +1143,9 @@ impl App {
             preset: settings.eq_preset.clone(),
             presets: settings.eq_presets.clone(),
         };
+        let larry_animation = settings.larry_animation;
         Self {
+            larry_animation,
             eq,
             record_back_minutes: settings.record_back_minutes,
             record_dir: settings.record_dir.clone(),
@@ -1247,6 +1253,7 @@ impl App {
             cover_for: None,
             cover_rx: None,
             marquee_start: Instant::now(),
+            started: Instant::now(),
             speed: 1.0,
             ab: None,
             ab_dialog: None,
@@ -1315,6 +1322,7 @@ impl App {
             eq_curve: self.eq.curve,
             eq_preset: self.eq.preset.clone(),
             eq_presets: self.eq.presets.clone(),
+            larry_animation: self.larry_animation,
         }
     }
 
@@ -3963,6 +3971,10 @@ impl App {
                 KeyCode::Char('S') => d.flip_yt_sort(),
                 _ => {}
             },
+            _ if d.page() == PLAYBACK && d.playback_row == settings_dialog::LARRY_ANIMATION => match key.code {
+                KeyCode::Enter | KeyCode::Char(' ' | '+' | '=' | '-' | 'd') | KeyCode::Delete => self.toggle_larry(),
+                _ => {}
+            },
             _ if d.page() == PLAYBACK => match key.code {
                 KeyCode::Char('+' | '=') => self.change_fade(1),
                 KeyCode::Char('-') => self.change_fade(-1),
@@ -4062,6 +4074,16 @@ impl App {
         self.record_back_minutes = (self.record_back_minutes as i32 + delta).clamp(1, max) as u32;
         let note = if self.live.is_some() { t!(" · from the next station you tune in") } else { "" };
         self.status = t!("R records from {minutes} min back{note}", minutes = self.record_back_minutes, note = note);
+    }
+
+    /// Enter on "Larry moves": his blinks and smiles on or off.
+    fn toggle_larry(&mut self) {
+        self.larry_animation = !self.larry_animation;
+        self.status = if self.larry_animation {
+            t!("Larry blinks and smiles while music plays").into()
+        } else {
+            t!("Larry keeps still").into()
+        };
     }
 
     /// `-` / `+` on a Playback row: `delta` tenths of a second, 0 to 5 s.
@@ -4296,6 +4318,8 @@ impl App {
                 } else if d.section == RADIO && d.radio_row == RECORD_DIR {
                     let dir = self.record_dir.clone().unwrap_or_else(radio::record::default_dir);
                     d.adding = Some(Field::new(&settings_dialog::tilde(&dir)));
+                } else if d.section == PLAYBACK && d.playback_row == settings_dialog::LARRY_ANIMATION {
+                    self.toggle_larry();
                 }
             }
             _ => {}
@@ -6114,6 +6138,7 @@ impl App {
                 back_minutes: self.record_back_minutes,
                 fade_out: self.fade_out,
                 crossfade: self.crossfade,
+                larry_animation: self.larry_animation,
                 yt_clean_days: self.yt_clean_days,
                 yt_profile: self.yt_profile.clone(),
                 yt_profile_label: self.yt_profile_label.clone(),
@@ -6261,13 +6286,26 @@ impl App {
         self.hits.push((viz, Hit::Visualizer));
         // On the radio, the player shows the station instead of a track.
         let radio = self.radio_resume.is_some();
+        // Larry, when there's no art: asleep without music, else going
+        // round his looks (so the screen keeps being drawn).
+        let eyes = if !self.playing {
+            EYES_ASLEEP
+        } else if !self.larry_animation {
+            EYES_OPEN
+        } else {
+            self.animating |= radio || self.cover.is_none();
+            larry_eyes(self.started.elapsed().as_millis() as u64)
+        };
         let entry = if radio { None } else { self.queue().current_entry() };
 
         match &self.cover {
-            _ if radio => draw_placeholder(t, frame, cover, self.g().radio),
+            _ if radio => draw_placeholder(t, frame, cover, self.g().radio, eyes),
             // Half blocks under a dialog, so the backdrop dims them too.
             Some(c) => c.render(cover, frame.buffer_mut(), self.kitty.as_ref().filter(|_| !self.dialog_open())),
-            None => draw_placeholder(t, frame, cover, entry.map_or(self.g().music, |e| track_icon(self.g(), &e.path))),
+            None => {
+                let icon = entry.map_or(self.g().music, |e| track_icon(self.g(), &e.path));
+                draw_placeholder(t, frame, cover, icon, eyes)
+            }
         }
 
 
@@ -7855,6 +7893,12 @@ impl App {
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
+            Some(d) if d.page() == settings_dialog::PLAYBACK && d.playback_row == settings_dialog::LARRY_ANIMATION => &[
+                ("jk", n!("move")),
+                ("⏎", n!("on / off")),
+                ("Tab", n!("next tab")),
+                ("Esc", n!("close")),
+            ],
             Some(d) if d.page() == settings_dialog::PLAYBACK => &[
                 ("jk", n!("move")),
                 ("-+", n!("0.1 s")),
@@ -8551,9 +8595,72 @@ fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
     frame.render_widget(Paragraph::new(msg.fg(t.dim)).centered().wrap(Wrap { trim: true }), mid);
 }
 
-/// Stand-in for album art: a dim box with a note in the middle.
-/// Where the album art goes when there's none: a dotted box with `icon`.
-fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str) {
+/// Larry, TUInamp's sheep (art by giquo): where the album art goes when
+/// there's none. The third row holds his eyes (see `larry_eyes`).
+const LARRY: [&str; 5] = [
+    "_╔═══════╗_",
+    "\\║\\▀▀▀▀▀/║/",
+    "",
+    " ▒█  ┬  █▒ ",
+    "   ▀   ▀   ",
+];
+
+/// Larry's eyes: open, closed (a blink), happy, and asleep (no music).
+const EYES_OPEN: &str = "▌ ▐";
+const EYES_BLINK: &str = "- -";
+const EYES_HAPPY: &str = "^ ^";
+const EYES_ASLEEP: &str = "U U";
+
+/// While music plays, Larry goes round this: each look for so many
+/// milliseconds. A pause, a blink, a pause, two blinks, a pause, happy.
+const LARRY_LOOP: [(&str, u64); 8] = [
+    (EYES_OPEN, 3000),
+    (EYES_BLINK, 150),
+    (EYES_OPEN, 3000),
+    (EYES_BLINK, 150),
+    (EYES_OPEN, 150),
+    (EYES_BLINK, 150),
+    (EYES_OPEN, 3000),
+    (EYES_HAPPY, 1500),
+];
+
+/// Larry's eyes `ms` into his loop.
+fn larry_eyes(ms: u64) -> &'static str {
+    let total: u64 = LARRY_LOOP.iter().map(|&(_, d)| d).sum();
+    let mut at = ms % total;
+    for (eyes, d) in LARRY_LOOP {
+        if at < d {
+            return eyes;
+        }
+        at -= d;
+    }
+    EYES_OPEN
+}
+
+/// Where the album art goes when there's none: Larry with `eyes`, in a
+/// frame the size of the art, or without it where it doesn't fit. Too
+/// small for Larry: a dotted box with `icon`.
+fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: &str) {
+    let (w, h) = (LARRY[0].chars().count() as u16, LARRY.len() as u16);
+    if area.width >= w && area.height >= h {
+        let inside = if area.width >= w + 2 && area.height >= h + 2 {
+            let block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(t.dim));
+            let inner = block.inner(area);
+            frame.render_widget(block, area);
+            inner
+        } else {
+            area
+        };
+        let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(inside);
+        let [logo] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(row);
+        let face = format!(" ▒▀ {eyes} ▀▒ ");
+        let lines: Vec<Line> = LARRY
+            .iter()
+            .map(|&l| Line::from(if l.is_empty() { face.clone() } else { l.to_string() }.fg(t.muted)))
+            .collect();
+        frame.render_widget(Paragraph::new(lines), logo);
+        return;
+    }
     let rows: Vec<Line> = (0..area.height)
         .map(|r| {
             if r == area.height / 2 {

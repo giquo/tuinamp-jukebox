@@ -170,7 +170,7 @@ names each file after its tags as saved, in the same folder, with the track as
 | `Tab` / `Shift+Tab`, `1`–`5` | Everywhere | Next / previous tab, or straight to one |
 | `l` `→` / `h` `←` | Everywhere but a YouTube cache row | Next / previous tab |
 | `Esc` / `q` | Everywhere | Close |
-| `j` `k`, `g` `G` | General | Move, across Music folders, Recordings and Fades |
+| `j` `k`, `g` `G` | General | Move, across Music folders, Recordings and Player |
 | `a` / `d` | General: Music folders | Add / remove a music folder |
 | `j` `k`, `Enter` | Theme | Move, apply |
 | `n` / `c` / `e` / `d` | Theme | New theme · copy the selected one · edit / delete one of yours |
@@ -178,7 +178,8 @@ names each file after its tags as saved, in the same folder, with the track as
 | `↑` `↓` `Tab`, `Enter`, `Esc` | Theme editor | Field, save, cancel |
 | `h` `l`, `v`, `y` | Theme editor: File | Move, select, copy the selection (or the whole path) |
 | `Enter`, `d`, `-` `+` | General: Recordings | Edit the recordings folder, default folder, minutes back |
-| `-` `+`, `d` | General: Fades | Fade ±0.1 s, off |
+| `-` `+`, `d` | General: Player | Fade ±0.1 s, off |
+| `Enter` | General: Player → Larry moves | **New.** Larry's blinks and smiles on / off |
 | `Enter`, `d` | YouTube: Profile | Choose the profile, none |
 | `-` `+` | YouTube: Clean up | Days unplayed |
 | `d` / `D` | YouTube: cache | Delete the song / delete all |

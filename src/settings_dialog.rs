@@ -44,6 +44,7 @@ const GENERAL: usize = 0;
 /// Playback tab rows.
 pub const FADE_OUT: usize = 0;
 pub const CROSSFADE: usize = 1;
+pub const LARRY_ANIMATION: usize = 2;
 /// Radio tab rows.
 pub const RECORD_DIR: usize = 0;
 pub const BACK_MINUTES: usize = 1;
@@ -217,7 +218,7 @@ impl SettingsDialog {
     }
 
     /// General's rows, top to bottom: the folders and "+ Add folder", the
-    /// two of Recordings, the two of Fades. Which one is selected.
+    /// two of Recordings, the three of Player. Which one is selected.
     pub fn general_row(&self, folders: usize) -> usize {
         match self.section {
             LIBRARY => self.folder,
@@ -228,7 +229,7 @@ impl SettingsDialog {
 
     /// Select General's row `row` (see `general_row`), and its section.
     pub fn select_general(&mut self, row: usize, folders: usize) {
-        let row = row.min(folders + 4);
+        let row = row.min(folders + 5);
         if row <= folders {
             self.section = LIBRARY;
             self.folder = row;
@@ -243,7 +244,7 @@ impl SettingsDialog {
 
     /// j / k on the General tab: from section to section.
     pub fn move_general(&mut self, delta: isize, folders: usize) {
-        let row = (self.general_row(folders) as isize).saturating_add(delta).clamp(0, folders as isize + 4);
+        let row = (self.general_row(folders) as isize).saturating_add(delta).clamp(0, folders as isize + 5);
         self.select_general(row as usize, folders);
     }
 
@@ -434,6 +435,7 @@ pub struct View {
     /// Tenths of a second.
     pub fade_out: u16,
     pub crossfade: u16,
+    pub larry_animation: bool,
     /// Days unplayed before a cached YouTube song is deleted (0: never).
     pub yt_clean_days: u32,
     /// The YouTube profile (empty: none), and how it's shown.
@@ -471,6 +473,8 @@ pub fn draw(
         t!(" a add · d remove · Tab next · Esc close ")
     } else if page == RADIO {
         t!(" Enter edit · d default · - + minutes · Esc close ")
+    } else if page == PLAYBACK && d.playback_row == LARRY_ANIMATION {
+        t!(" j k move · Enter on / off · Esc close ")
     } else if page == PLAYBACK {
         t!(" j k move · - + 0.1 s · d off · Esc close ")
     } else if page == THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == crate::theme_edit::FILE) {
@@ -700,12 +704,25 @@ fn playback_section<'a>(t: &Theme, d: &SettingsDialog, view: &View, w: usize) ->
         if tenths == 0 { t!("off").to_string() } else { format!("{} s", crate::settings::tenths(tenths)) }
     };
     let lines = vec![
-        Line::from(t!(" Fades").fg(t.accent).bold()),
+        Line::from(t!(" Player").fg(t.accent).bold()),
         setting_line(t, active && d.playback_row == FADE_OUT, t!("Fade out"), secs(view.fade_out), "- +", w),
         setting_line(t, active && d.playback_row == CROSSFADE, t!("Crossfade"), secs(view.crossfade), "- +", w),
+        setting_line(
+            t,
+            active && d.playback_row == LARRY_ANIMATION,
+            t!("Larry moves"),
+            if view.larry_animation { t!("on") } else { t!("off") }.to_string(),
+            "⏎",
+            w,
+        ),
     ];
     let help: &[&str] = if !active {
         &[]
+    } else if d.playback_row == LARRY_ANIMATION {
+        &[
+            t!("  Larry, the sheep in place of missing album art, blinks"),
+            t!("  and smiles while music plays. Off, he keeps still."),
+        ]
     } else if d.playback_row == FADE_OUT {
         &[
             t!("  How long pause and stop take to fade to silence,"),
@@ -719,7 +736,7 @@ fn playback_section<'a>(t: &Theme, d: &SettingsDialog, view: &View, w: usize) ->
         ]
     };
     let notes = help.iter().map(|&l| Line::from(l.fg(t.dim))).collect();
-    Section { lines, rows: vec![1, 2], notes }
+    Section { lines, rows: vec![1, 2, 3], notes }
 }
 
 /// The About tab: the name and version, who made it and where it lives,
@@ -1234,8 +1251,8 @@ mod tests {
     #[test]
     fn general_rows_run_across_its_sections() {
         let mut d = SettingsDialog::new(0);
-        // Two folders: rows 0 1, "+ Add folder" 2, Recordings 3 4, Fades 5 6.
-        for row in 0..7 {
+        // Two folders: rows 0 1, "+ Add folder" 2, Recordings 3 4, Player 5 6 7.
+        for row in 0..8 {
             d.select_general(row, 2);
             assert_eq!(d.general_row(2), row);
         }
@@ -1246,7 +1263,7 @@ mod tests {
         d.move_general(2, 2);
         assert_eq!((d.page(), d.playback_row), (PLAYBACK, FADE_OUT));
         d.move_general(isize::MAX / 2, 2);
-        assert_eq!((d.page(), d.playback_row), (PLAYBACK, CROSSFADE));
+        assert_eq!((d.page(), d.playback_row), (PLAYBACK, LARRY_ANIMATION));
         d.show(ABOUT);
         assert_eq!(d.page(), ABOUT);
         d.show(RADIO);

@@ -1,6 +1,6 @@
 [package]
 name = "tuinamp"
-version = "0.10.0"
+version = "0.10.1"
 edition = "2024"
 
 [dependencies]
@@ -56,3 +56,15 @@ souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"
 lto = true
 codegen-units = 1
 strip = true
+
+# Debug builds (cargo build / cargo run): the dependencies fully
+# optimized and our own code lightly (opt-level 1), still with debug info.
+# Unoptimized, decoding, the per-sample audio chain (Stretch, Equalize,
+# Tap) and ratatui's drawing took ~230 ms of CPU a second while playing,
+# 11 times a release build's ~21; like this it's ~26. Rebuilding after a
+# change takes as long as before.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

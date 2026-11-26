@@ -83,6 +83,9 @@ pub struct Settings {
     pub eq_preset: Option<String>,
     /// Your own presets, in config.toml's `[eq.presets]`.
     pub eq_presets: Vec<(String, Curve)>,
+    /// Larry (in place of missing album art) blinks and smiles while
+    /// music plays; off, he just looks.
+    pub larry_animation: bool,
 }
 
 /// How many earlier YouTube profiles are kept.
@@ -136,6 +139,7 @@ impl Default for Settings {
             eq_curve: Curve::FLAT,
             eq_preset: Some("Flat".into()),
             eq_presets: Vec::new(),
+            larry_animation: true,
         }
     }
 }
@@ -336,6 +340,9 @@ fn template() -> String {
          # and crossfade between tracks (0 = off).\n\
          fade_out = 0.5\n\
          crossfade = 0.0\n\
+         # Larry, in place of missing album art, blinks and smiles while music\n\
+         # plays (false: he keeps still).\n\
+         larry_animation = true\n\
          \n\
          [radio]\n\
          # R records from this many minutes back (1-{MAX_BACK_MINUTES}), kept in\n\
@@ -406,6 +413,7 @@ fn config_text(doc: Option<DocumentMut>, s: &Settings) -> String {
     set(root, "language", s.language.code().into());
     set(root, "fade_out", (s.fade_out as f64 / 10.0).into());
     set(root, "crossfade", (s.crossfade as f64 / 10.0).into());
+    set(root, "larry_animation", s.larry_animation.into());
     let record_dir = s.record_dir.as_deref().map(tilde).unwrap_or_default();
     let radio = table(&mut doc, "radio");
     set(radio, "record_back_minutes", (s.record_back_minutes as i64).into());
@@ -529,6 +537,9 @@ fn read_config(text: &str, s: &mut Settings) -> Result<(), String> {
     }
     if let Some(t) = number(doc.get("crossfade")).and_then(secs_to_tenths) {
         s.crossfade = t;
+    }
+    if let Some(b) = doc.get("larry_animation").and_then(Item::as_bool) {
+        s.larry_animation = b;
     }
     if let Some(radio) = doc.get("radio").and_then(Item::as_table_like) {
         if let Some(m) = whole(radio.get("record_back_minutes")) {
@@ -711,6 +722,7 @@ mod tests {
                 ("My bass".into(), Curve { preamp: -6.0, bands: [7.0, 6.0, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0] }),
                 ("Night \"quiet\"".into(), Curve { preamp: 0.0, bands: [-4.0, -3.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.5, -2.0, -3.0] }),
             ],
+            larry_animation: false,
         }
     }
 
