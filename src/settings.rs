@@ -86,6 +86,9 @@ pub struct Settings {
     /// Larry (in place of missing album art) blinks and smiles while
     /// music plays; off, he just looks.
     pub larry_animation: bool,
+    /// The example stations' URLs the station list has had (see
+    /// `radio::Stations::load`). `None` from before 0.11.0.
+    pub radio_examples: Option<Vec<String>>,
 }
 
 /// How many earlier YouTube profiles are kept.
@@ -140,6 +143,7 @@ impl Default for Settings {
             eq_preset: Some("Flat".into()),
             eq_presets: Vec::new(),
             larry_animation: true,
+            radio_examples: None,
         }
     }
 }
@@ -594,6 +598,13 @@ fn state_text(s: &Settings) -> String {
     eq["preset"] = toml_edit::value(s.eq_preset.as_deref().unwrap_or(""));
     eq["curve"] = toml_edit::value(curve_array(&s.eq_curve));
     doc["eq"] = Item::Table(eq);
+    if let Some(urls) = &s.radio_examples {
+        let urls: Array = urls.iter().map(String::as_str).collect();
+        doc["radio_examples"] = toml_edit::value(urls);
+        doc["radio_examples"].as_value_mut().unwrap().decor_mut().set_suffix(
+            "  # example stations already added to the list, so deleted ones stay deleted",
+        );
+    }
     doc.to_string()
 }
 
@@ -619,6 +630,9 @@ fn read_state(text: &str, s: &mut Settings) -> Result<(), toml_edit::TomlError> 
         {
             s.yt_recent.push(p.to_string());
         }
+    }
+    if let Some(urls) = doc.get("radio_examples").and_then(Item::as_array) {
+        s.radio_examples = Some(urls.iter().filter_map(|u| u.as_str()).map(String::from).collect());
     }
     if let Some(eq) = doc.get("eq").and_then(Item::as_table_like) {
         s.eq_on = eq.get("on").and_then(Item::as_bool).unwrap_or(s.eq_on);
@@ -723,6 +737,7 @@ mod tests {
                 ("Night \"quiet\"".into(), Curve { preamp: 0.0, bands: [-4.0, -3.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.5, -2.0, -3.0] }),
             ],
             larry_animation: false,
+            radio_examples: Some(vec!["https://a.example/live".into(), "http://b.example/x.m3u8".into()]),
         }
     }
 

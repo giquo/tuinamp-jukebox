@@ -10,6 +10,42 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-25
+
+More radio formats: HLS, HE-AAC, Opus, and an example station of each.
+
+### Added
+- HLS stations (`.m3u8` links, as Radio France, RTL or NHK World use):
+  TUInamp fetches the station's playlist every few seconds and plays
+  its pieces as they come, starting a few pieces back from the live
+  end. Of a playlist with several qualities it takes the best one
+  without video. Pieces in MPEG-TS (`.ts`) and plain AAC (`.aac`) play;
+  song titles come from the ID3 tags some stations put in them.
+  Recording saves the AAC inside, as a `.aac` file. Not yet: encrypted
+  streams and pieces in fragmented MP4 (2 of 120 popular HLS stations
+  checked); those stop with a message saying so.
+- HE-AAC (AAC+, most AAC stations under 64 kbps) and HE-AAC v2 play in
+  full: before, only the core was decoded, at half the sample rate, so
+  the highs were missing and v2 was mono. All AAC stations now go
+  through rusty_aac, a pure Rust decoder whose output matches FFmpeg's.
+- Ogg Opus stations, with opus-pure (pure Rust too). The song title
+  comes from the tags of each song.
+- The station's line under the radio says the codec found:
+  `128 kbps · HE-AAC`, `HLS · AAC`, `Opus`, `Vorbis`, `FLAC`, `MP3`,
+  instead of the MIME type.
+- Example stations for every format, after the four MP3 ones: Radio
+  Paradise (AAC and FLAC), SomaFM Drone Zone (HE-AAC), ČRo Plus (Opus),
+  Dance Wave! (Ogg Vorbis) and FIP (HLS). A first start has them all.
+  Updating adds the new ones to the end of your list, once: state.toml
+  keeps which ones the list has had (`radio_examples`), so one you
+  delete stays deleted, also across later updates.
+
+### Fixed
+- Recordings of Ogg stations (Opus, Vorbis) begin with the song's
+  header pages, so they open: before, a file started mid-song had none
+  and no player could read it. Players may show a wrong length for
+  them, as the station's own sample count is kept as it was sent.
+
 ## [0.10.1] - 2026-11-25
 
 Larry, in the album art's place.
@@ -612,11 +648,7 @@ of the track and a quieter status line made 0.8.0. The new layout (the
 Player on top, steps for every terminal size, kitty album art, Settings →
 General and About) wasn't planned and made 0.9.0, so the milestones after
 it moved one number up. The equalizer, behind the Player's EQ toggle,
-made 0.10.0.
-
-### 0.11.0 - More radio formats
-- HLS (`.m3u8`) streams, HE-AAC and Opus. Likely needs decoders outside
-  Symphonia, so it may slip without holding up the rest.
+made 0.10.0, and HLS, HE-AAC and Opus radio 0.11.0.
 
 ### 0.12.0 - Release candidate
 - Polish, documentation and fixes from everyday use, then 1.0.0.
@@ -652,7 +684,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/giquo/tuinamp-jukebox/compare/v0.9.1...v0.9.2

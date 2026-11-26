@@ -4,6 +4,9 @@
 //! song titles mixed into it, see `stream`), with no re-encoding, like
 //! saving it from a browser's network tab. MP3 and AAC streams are just
 //! frames one after another, so the bytes are already a playable file.
+//! An Ogg stream (Opus, Vorbis) isn't: it needs its header pages at the
+//! start, which the station sent when we tuned in (and again with every
+//! new song), so `OggHeads` keeps them for the file to begin with.
 //!
 //! radio-tui asked mpv to dump its cache. Here the stream comes through
 //! our own code, so `Recorder` keeps the last few minutes of it in memory
@@ -32,6 +35,8 @@ pub struct Recorder {
     received: u64,
     keep: Duration,
     file: Option<Active>,
+    /// Set when the stream starts with an Ogg page.
+    ogg: Option<OggHeads>,
 }
 
 /// Where in the stream a recording starts.
@@ -50,6 +55,8 @@ struct Active {
     back_secs: u64,
     /// The stream byte the file starts at.
     first_byte: u64,
+    /// Bytes written before it: an Ogg stream's header pages.
+    prefix: u64,
 }
 
 /// A recording, as the UI sees it.
@@ -65,6 +72,7 @@ impl Recorder {
             received: 0,
             keep: Duration::from_secs(60 * back_minutes.clamp(1, MAX_BACK_MINUTES) as u64),
             file: None,
+            ogg: None,
         }
     }
 
@@ -78,6 +86,12 @@ impl Recorder {
     /// An error stops the recording and is returned once.
     pub fn feed(&mut self, bytes: &[u8]) -> Result<(), String> {
         let now = Instant::now();
+        if self.received == 0 && bytes.starts_with(b"OggS") {
+            self.ogg = Some(OggHeads::default());
+        }
+        if let Some(ogg) = &mut self.ogg {
+            ogg.feed(bytes);
+        }
         self.back.push_back((now, self.received, bytes.to_vec()));
         self.received += bytes.len() as u64;
         while self
@@ -86,6 +100,9 @@ impl Recorder {
             .is_some_and(|(at, _, _)| now.duration_since(*at) > self.keep)
         {
             self.back.pop_front();
+        }
+        if let (Some(ogg), Some((_, oldest, _))) = (&mut self.ogg, self.back.front()) {
+            ogg.forget_before(*oldest);
         }
         if let Some(a) = &mut self.file
             && let Err(e) = a.out.write_all(bytes)
@@ -128,8 +145,16 @@ impl Recorder {
         // plays, but players then guess its length wrong.
         let skip = frame_start(&head, ext);
         first_byte += skip as u64;
-        out.write_all(&head[skip..])
-            .map_err(|e| t!("Can't write {path}: {e}", path = path.display(), e = e))?;
+        let write_err = |e: std::io::Error| t!("Can't write {path}: {e}", path = path.display(), e = e);
+        // Starting past the song's own header pages: those go first.
+        let prefix = match self.ogg.as_ref().and_then(|o| o.headers_at(first_byte)) {
+            Some(headers) => {
+                out.write_all(headers).map_err(write_err)?;
+                headers.len() as u64
+            }
+            None => 0,
+        };
+        out.write_all(&head[skip..]).map_err(write_err)?;
         let back_secs = match from {
             From::Back => first.map_or(0, |at: Instant| at.elapsed().as_secs()),
             From::Byte(_) => 0,
@@ -140,6 +165,7 @@ impl Recorder {
             started: Instant::now(),
             back_secs,
             first_byte,
+            prefix,
         });
         Ok(())
     }
@@ -151,7 +177,7 @@ impl Recorder {
         let mut a = self.file.take()?;
         let _ = a.out.flush();
         if let Some(end) = end {
-            let len = end.saturating_sub(a.first_byte);
+            let len = end.saturating_sub(a.first_byte) + a.prefix;
             let file = a.out.get_ref();
             if file.metadata().is_ok_and(|m| m.len() > len) {
                 let _ = file.set_len(len);
@@ -165,6 +191,75 @@ impl Recorder {
             path: a.path.clone(),
             secs: a.back_secs + a.started.elapsed().as_secs(),
         })
+    }
+}
+
+/// An Ogg stream's header pages, for every song (chain) still in the
+/// back buffer. A chain starts with a page marked "beginning of stream"
+/// and its headers are the pages up to the first with audio, the first
+/// whose granule position isn't 0.
+#[derive(Default)]
+struct OggHeads {
+    /// Bytes not split into pages yet, and where they start in the stream.
+    pending: Vec<u8>,
+    at: u64,
+    /// Where each chain starts, its header pages, and whether those are
+    /// all in.
+    chains: VecDeque<(u64, Vec<u8>, bool)>,
+}
+
+impl OggHeads {
+    fn feed(&mut self, bytes: &[u8]) {
+        self.pending.extend_from_slice(bytes);
+        loop {
+            let Some(i) = self.pending.windows(4).position(|w| w == b"OggS") else {
+                // Keep a tail that may be the start of "OggS".
+                let drop = self.pending.len().saturating_sub(3);
+                self.pending.drain(..drop);
+                self.at += drop as u64;
+                return;
+            };
+            self.pending.drain(..i);
+            self.at += i as u64;
+            let p = &self.pending;
+            if p.len() < 27 || p.len() < 27 + p[26] as usize {
+                return;
+            }
+            let segs = p[26] as usize;
+            let len = 27 + segs + p[27..27 + segs].iter().map(|&l| l as usize).sum::<usize>();
+            if p.len() < len {
+                return;
+            }
+            let bos = p[5] & 2 != 0;
+            let granule = u64::from_le_bytes(p[6..14].try_into().unwrap());
+            if bos {
+                self.chains.push_back((self.at, p[..len].to_vec(), false));
+            } else if let Some((_, headers, done)) = self.chains.back_mut()
+                && !*done
+            {
+                if granule == 0 {
+                    headers.extend_from_slice(&p[..len]);
+                } else {
+                    *done = true;
+                }
+            }
+            self.pending.drain(..len);
+            self.at += len as u64;
+        }
+    }
+
+    /// Chains that ended before `byte` aren't needed any more.
+    fn forget_before(&mut self, byte: u64) {
+        while self.chains.get(1).is_some_and(|c| c.0 <= byte) {
+            self.chains.pop_front();
+        }
+    }
+
+    /// The header pages a file starting at stream byte `byte` needs: its
+    /// chain's, unless it starts right at them.
+    fn headers_at(&self, byte: u64) -> Option<&[u8]> {
+        let (start, headers, _) = self.chains.iter().rev().find(|c| c.0 <= byte)?;
+        (*start != byte).then_some(headers.as_slice())
     }
 }
 
@@ -244,6 +339,10 @@ fn adts_frame_len(d: &[u8]) -> Option<usize> {
 /// File extension for a stream: from its Content-Type, or else by looking
 /// at its first bytes.
 pub fn extension(mime: &str, head: &[u8]) -> &'static str {
+    // Ogg Opus is sent as "audio/ogg" too; `.opus` says which.
+    if head.starts_with(b"OggS") && head[..head.len().min(128)].windows(8).any(|w| w == b"OpusHead") {
+        return "opus";
+    }
     let mime = mime.to_ascii_lowercase();
     match mime.as_str() {
         "audio/mpeg" | "audio/mp3" | "audio/mpeg3" | "audio/x-mpeg" => return "mp3",
@@ -349,12 +448,58 @@ mod tests {
         assert_eq!(extension("audio/mpeg", &[]), "mp3");
         assert_eq!(extension("AUDIO/AACP", &[]), "aac");
         assert_eq!(extension("", b"OggS...."), "ogg");
+        assert_eq!(extension("audio/ogg", b"OggS\0\x02...OpusHead"), "opus");
         assert_eq!(
             extension("application/octet-stream", &[0xFF, 0xFB, 0x90]),
             "mp3"
         );
         assert_eq!(extension("", &[0xFF, 0xF1, 0x50]), "aac");
         assert_eq!(extension("", b"junk"), "audio");
+    }
+
+    /// An Ogg page: `bos` marks a chain's first, granule 0 a header page.
+    fn ogg_page(bos: bool, granule: u64, body: &[u8]) -> Vec<u8> {
+        let mut p = b"OggS\0".to_vec();
+        p.push(if bos { 2 } else { 0 });
+        p.extend(granule.to_le_bytes());
+        p.extend([0; 12]);
+        p.push(1);
+        p.push(body.len() as u8);
+        p.extend_from_slice(body);
+        p
+    }
+
+    #[test]
+    fn ogg_recording_starts_with_its_songs_headers() {
+        let song1 = [
+            ogg_page(true, 0, b"OpusHead1"),
+            ogg_page(false, 0, b"OpusTags1"),
+            ogg_page(false, 960, b"audio1a"),
+            ogg_page(false, 1920, b"audio1b"),
+        ];
+        let song2 = [ogg_page(true, 0, b"OpusHead2"), ogg_page(false, 0, b"OpusTags2"), ogg_page(false, 960, b"audio2")];
+        let stream: Vec<u8> = song1.iter().chain(&song2).flatten().copied().collect();
+        let mut rec = Recorder::new(5);
+        // In odd-sized chunks, as the network gives them.
+        for chunk in stream.chunks(7) {
+            rec.feed(chunk).unwrap();
+        }
+        let heads = rec.ogg.as_ref().unwrap();
+        let at = |i: usize| song1.iter().chain(&song2).take(i).map(Vec::len).sum::<usize>() as u64;
+        let song1_heads = [song1[0].clone(), song1[1].clone()].concat();
+        assert_eq!(heads.headers_at(at(3)), Some(&song1_heads[..]));
+        assert_eq!(heads.headers_at(at(0)), None); // starts at them
+        let song2_heads = [song2[0].clone(), song2[1].clone()].concat();
+        assert_eq!(heads.headers_at(at(6)), Some(&song2_heads[..]));
+
+        // A recording from the middle of song 1 plays: headers, then audio.
+        let dir = std::env::temp_dir().join(format!("tuinamp-rec-ogg-{}", std::process::id()));
+        let path = dir.join("x.opus");
+        rec.start(path.clone(), From::Byte(at(3) - 3), "opus").unwrap();
+        rec.stop(Some(at(4)));
+        let file = fs::read(&path).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(file, [song1_heads, song1[3].clone()].concat());
     }
 
     #[test]

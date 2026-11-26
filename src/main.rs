@@ -860,6 +860,8 @@ struct App {
     started: Instant,
     /// Larry blinks and smiles while music plays (Settings → General).
     larry_animation: bool,
+    /// See `Settings::radio_examples`.
+    radio_examples: Option<Vec<String>>,
     show_remaining: bool,
     position: f64, // seconds into current track
     playlist: Playlist,
@@ -1096,7 +1098,7 @@ impl App {
         db_path: PathBuf,
         roots: Vec<PathBuf>,
         roots_from_cli: bool,
-        settings: Settings,
+        mut settings: Settings,
         settings_files: settings::Files,
         keys: keymap::Keymap,
     ) -> Self {
@@ -1130,7 +1132,17 @@ impl App {
         browser.rebuild(&lib);
         let scan_rx = Some(scan::spawn(db_path.clone(), roots.clone(), lib.len()));
         let music_dirs = settings.music_dirs.clone();
-        let stations = radio::Stations::load(settings_files.config_dir().join("stations.conf"));
+        let (stations, offered) = radio::Stations::load(
+            settings_files.config_dir().join("stations.conf"),
+            settings.radio_examples.as_deref(),
+        );
+        if settings.radio_examples.as_ref() != Some(&offered) {
+            // Kept right away: a station added now and deleted before any
+            // other setting changes mustn't come back next time.
+            settings.radio_examples = Some(offered);
+            let _ = settings.save(&settings_files);
+        }
+        let radio_examples = settings.radio_examples.clone();
         let station_state =
             TableState::default().with_selected((!stations.list.is_empty()).then_some(0));
         // A bare `firefox` from before the picker: pin it to a profile (see
@@ -1146,6 +1158,7 @@ impl App {
         let larry_animation = settings.larry_animation;
         Self {
             larry_animation,
+            radio_examples,
             eq,
             record_back_minutes: settings.record_back_minutes,
             record_dir: settings.record_dir.clone(),
@@ -1323,6 +1336,7 @@ impl App {
             eq_preset: self.eq.preset.clone(),
             eq_presets: self.eq.presets.clone(),
             larry_animation: self.larry_animation,
+            radio_examples: self.radio_examples.clone(),
         }
     }
 
@@ -7164,7 +7178,9 @@ impl App {
             if let Some(b) = info_.bitrate {
                 parts.push(t!("{b} kbps", b = b));
             }
-            if !info_.mime.is_empty() {
+            if let Some(codec) = info_.codec {
+                parts.push(codec);
+            } else if !info_.mime.is_empty() {
                 parts.push(info_.mime.clone());
             }
             info.push(Line::from(parts.join(" · ").fg(t.muted)));

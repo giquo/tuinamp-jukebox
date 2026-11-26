@@ -155,11 +155,13 @@ and fix them here.
 
 #### Radio Station
 - Play Icecast/Shoutcast HTTP streams (MP3, AAC-LC, Ogg Vorbis), also through `.m3u` / `.pls` links. (done)
+- HE-AAC v1 and v2 (AAC+) in full, Ogg Opus with its song titles, and HLS (`.m3u8`) stations in MPEG-TS or AAC pieces, with ID3 song titles. (done, 0.11.0)
 - Show "now playing" from the stream's ICY metadata. (done)
 - Station list with add / edit / delete / reorder, saved to `~/.config/tuinamp/stations.conf`. (done)
+- Example stations, one of each format; an update adds new ones once, and deleted ones stay deleted. (done, 0.11.0)
 - Record what plays to a file, as sent (no re-encoding), from now (`r`) or from minutes back (`R`), like radio-tui. (done)
 - An animated ASCII tabletop radio under the list. (done)
-- Not yet: HLS (`.m3u8`) streams, HE-AAC and Opus (the decoder doesn't do them).
+- Not yet: encrypted HLS streams and HLS in fragmented MP4 pieces (2 of 120 popular HLS stations).
 - Later: station discovery via the radio-browser.info API; favorites.
 
 #### YouTube Music (optional, since 0.4.0)
@@ -272,7 +274,7 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 5. Vim motions, config file, MPRIS. (done: vim motions, MPRIS; the config file in 0.7.0)
 6. Tag editor: single-track dialog, then bulk editing (needs visual selection from step 5). (done, 0.2.0; file-name helpers in 0.6.0)
 7. Visualizer, EQ, playback speed, A-B repeat. (done: visualizer, speed, A-B repeat in 0.5.0; the EQ in 0.10.0)
-8. Radio. (done: streams, titles, station list, recording; HLS, HE-AAC and Opus are 0.11.0)
+8. Radio. (done: streams, titles, station list, recording; HLS, HE-AAC and Opus in 0.11.0)
 9. YouTube Music. (done for 0.4.0: search, links, cache, My YouTube; YouTube Music's own search later)
 10. Layout: the Player on top, the Playlist beside or under the library, steps for every terminal size, album art in kitty. (done, 0.9.0)
 11. Release candidate: polish, a license, the repository made public. (0.12.0)
