@@ -31,6 +31,14 @@ use library::browse::LibView;
 
 /// Width of the sidebar, borders included.
 pub const SIDEBAR_WIDTH: u16 = 24;
+/// Below this width the sidebar is a drawer, over the view while it has
+/// focus (Ctrl+h, or ☰ left of the view's name).
+pub const DRAWER_BELOW: u16 = 90;
+
+/// Where ☰ is: the first cells of the view's title row.
+pub fn menu_hit(area: Rect, bordered: bool) -> Rect {
+    Rect { x: area.x + 1, y: area.y + u16::from(bordered), width: 2.min(area.width), height: 1 }
+}
 
 /// The library's entries.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -120,6 +128,8 @@ pub struct Sidebar {
     pub playlists: bool,
     /// Now Playing is the one shown.
     pub now_playing: bool,
+    /// The last frame was narrow: the sidebar is a drawer.
+    pub narrow: bool,
     pub pl_open: bool,
     /// In the Playlists view: the saved playlist whose tracks show.
     pub preview: Option<String>,
@@ -129,7 +139,7 @@ pub struct Sidebar {
 
 impl Sidebar {
     pub fn new() -> Self {
-        Self { sel: 2, lib_open: true, yt_open: true, playlists: false, now_playing: false, pl_open: true, preview: None, offset: 0 }
+        Self { sel: 2, lib_open: true, yt_open: true, playlists: false, now_playing: false, narrow: false, pl_open: true, preview: None, offset: 0 }
     }
 }
 
@@ -393,6 +403,8 @@ impl App {
         match key.code {
             KeyCode::Char('h') | KeyCode::Left => self.side_collapse(),
             KeyCode::Char('l') | KeyCode::Right => self.side_expand(),
+            // Back to the view (and the drawer closes).
+            KeyCode::Esc => self.focus = self.content_focus(),
             _ => return false,
         }
         true
@@ -476,6 +488,11 @@ impl App {
 
     /// The content area's heading: what's shown, as a path.
     pub fn content_title(&self) -> String {
+        let title = self.view_title();
+        if self.side.narrow { format!("☰ {title}") } else { title }
+    }
+
+    fn view_title(&self) -> String {
         let g = self.g();
         match self.side_active() {
             Node::Lib(e) => {

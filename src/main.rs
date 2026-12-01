@@ -6281,9 +6281,33 @@ impl App {
     fn draw_bottom(&mut self, frame: &mut Frame, area: Rect) {
         // revamp-ui: the sidebar on the left, the view it picks on the
         // right. The current playlist and the queue are hidden for now.
+        // Narrow: the view takes the width, and the sidebar is a drawer
+        // over it while it has focus.
+        self.side.narrow = area.width < sidebar::DRAWER_BELOW;
+        if self.side.narrow {
+            self.draw_view(frame, area);
+            if self.side.now_playing {
+                // Now Playing has no title row to put ☰ in: over the
+                // Player's free top row.
+                let menu = sidebar::menu_hit(area, self.t().base.is_none());
+                frame.render_widget(Span::from("☰").fg(self.t().accent).bold(), menu);
+            }
+            self.hits.push((sidebar::menu_hit(area, self.t().base.is_none()), Hit::Panel(Focus::Sidebar)));
+            if self.focus == Focus::Sidebar {
+                let drawer = Rect { width: sidebar::SIDEBAR_WIDTH.min(area.width), ..area };
+                frame.render_widget(Clear, drawer);
+                self.draw_sidebar(frame, drawer);
+            }
+            return;
+        }
         let [side, content] =
             Layout::horizontal([Constraint::Length(sidebar::SIDEBAR_WIDTH), Constraint::Fill(1)]).areas(area);
         self.draw_sidebar(frame, side);
+        self.draw_view(frame, content);
+    }
+
+    /// The view the sidebar picks.
+    fn draw_view(&mut self, frame: &mut Frame, content: Rect) {
         if self.side.now_playing {
             return self.draw_now_playing(frame, content);
         }
