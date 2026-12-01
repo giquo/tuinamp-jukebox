@@ -457,7 +457,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         n!("Go to   g …"),
         &[
-            ("@go_now_playing", n!("Now Playing")),
+            ("@go_now_playing", n!("Now Playing · again, or Esc: back")),
             ("@go_current", n!("current track")),
             ("@go_playlist", n!("playlist")),
             ("@go_manage", n!("manage")),
@@ -3713,6 +3713,7 @@ impl App {
         // A tall screen: the Player over both.
         if self.player_top {
             self.focus = match (self.focus, dir) {
+                (Player, 'h') => Sidebar,
                 (Player, 'j') => self.content_focus(),
                 (Sidebar | Library(_) | Playlist, 'k') => Player,
                 (Sidebar, 'l') => self.content_focus(),
@@ -5836,6 +5837,14 @@ impl App {
                 if self.focus == Focus::Sidebar && self.on_side_key(key) {
                     return;
                 }
+                // Esc in Now Playing: back to the view before it.
+                if self.side.now_playing
+                    && self.focus == Focus::Player
+                    && key.code == KeyCode::Esc
+                    && key.modifiers.is_empty()
+                {
+                    return self.leave_now_playing();
+                }
                 if self.visual.is_none() && self.on_library_key(key) {
                     return;
                 }
@@ -6252,7 +6261,7 @@ impl App {
         self.side.narrow = area.width < sidebar::DRAWER_BELOW;
         if self.side.narrow {
             self.draw_view(frame, area);
-            if self.side.now_playing {
+            if self.side.now_playing && !self.player_top {
                 // Now Playing has no title row to put ☰ in: over the
                 // Player's free top row.
                 let menu = sidebar::menu_hit(area, self.t().base.is_none());

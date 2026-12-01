@@ -85,7 +85,7 @@ impl LibEntry {
     }
 
     /// The entry showing the browser's current view.
-    fn of(b: &Browser) -> Self {
+    pub fn of(b: &Browser) -> Self {
         match (b.view, b.mode) {
             (LibView::Browse, ArtistMode::Artist) => LibEntry::Artist,
             (LibView::Browse, ArtistMode::AlbumArtist) => LibEntry::AlbumArtist,
@@ -130,6 +130,8 @@ pub struct Sidebar {
     pub now_playing: bool,
     /// The last frame was narrow: the sidebar is a drawer.
     pub narrow: bool,
+    /// The view shown before Now Playing, for Esc (or `g n` again).
+    pub before_np: Option<Node>,
     pub pl_open: bool,
     /// In the Playlists view: the saved playlist whose tracks show.
     pub preview: Option<String>,
@@ -139,7 +141,7 @@ pub struct Sidebar {
 
 impl Sidebar {
     pub fn new() -> Self {
-        Self { sel: 2, lib_open: true, yt_open: true, playlists: false, now_playing: false, narrow: false, pl_open: true, preview: None, offset: 0 }
+        Self { sel: 2, lib_open: true, yt_open: true, playlists: false, now_playing: false, narrow: false, before_np: None, pl_open: true, preview: None, offset: 0 }
     }
 }
 
@@ -259,6 +261,14 @@ impl App {
     /// the entry shown (Enter, a tap), not only when it changes.
     pub fn side_show(&mut self, node: &Node, back: bool) -> bool {
         if *node == Node::NowPlaying {
+            if !self.side.now_playing {
+                // A YouTube list is shown again from YouTube (its songs
+                // stay).
+                self.side.before_np = Some(match self.side_active() {
+                    Node::YtList(_) => Node::Youtube,
+                    n => n,
+                });
+            }
             self.side.now_playing = true;
             self.side.playlists = false;
             return true;

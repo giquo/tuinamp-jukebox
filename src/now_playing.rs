@@ -32,10 +32,25 @@ impl App {
         if self.t().base.is_none() { 6 } else { 4 }
     }
 
-    /// `g n`, or a tap on the transport bar's track: Now Playing.
+    /// `g n`, or a tap on the transport bar's track: Now Playing; from
+    /// there, back.
     pub fn go_now_playing(&mut self) {
+        if self.side.now_playing {
+            return self.leave_now_playing();
+        }
         self.side_show(&sidebar::Node::NowPlaying, true);
         self.side.sel = 0;
+        self.focus = self.content_focus();
+    }
+
+    /// Esc in Now Playing (or `g n` again): back to the view before it.
+    pub fn leave_now_playing(&mut self) {
+        let back = self
+            .side
+            .before_np
+            .take()
+            .unwrap_or(sidebar::Node::Lib(sidebar::LibEntry::of(&self.browser)));
+        self.side_show(&back, false);
         self.focus = self.content_focus();
     }
 
@@ -118,7 +133,11 @@ impl App {
             (items.len(), at)
         };
         let right = current.map_or(String::new(), |c| position(c + 1, len));
-        let title = format!("{} · {}", t!("Up next"), self.playing_from());
+        let mut title = format!("{} · {}", t!("Up next"), self.playing_from());
+        // Narrow, with the Player on top: this is the view's title row.
+        if self.side.narrow && self.player_top {
+            title = format!("☰ {title}");
+        }
         let body = titled_pane(t, frame, area, self.body, false, panel(t, "", false), &title, &right);
         if self.radio_resume.is_some() || len == 0 {
             let msg = if self.radio_resume.is_some() {
