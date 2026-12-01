@@ -92,6 +92,8 @@ impl LibEntry {
 /// A row of the sidebar.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Node {
+    /// The big Player and Up next.
+    NowPlaying,
     Library,
     Lib(LibEntry),
     Radio,
@@ -112,13 +114,15 @@ pub struct Sidebar {
     pub yt_open: bool,
     /// The Playlists view is the one shown (it has no `main_tab`).
     pub playlists: bool,
+    /// Now Playing is the one shown.
+    pub now_playing: bool,
     /// Scroll position.
     pub offset: usize,
 }
 
 impl Sidebar {
     pub fn new() -> Self {
-        Self { sel: 1, lib_open: true, yt_open: true, playlists: false, offset: 0 }
+        Self { sel: 2, lib_open: true, yt_open: true, playlists: false, now_playing: false, offset: 0 }
     }
 }
 
@@ -133,7 +137,10 @@ impl App {
     fn side_rows(&self) -> Vec<Row> {
         let row = |node, depth, label: &str| Row { node, depth, label: label.to_string() };
         let g = self.g();
-        let mut rows = vec![row(Node::Library, 0, &Glyphs::title(g.t_library, t!("Library")))];
+        let mut rows = vec![
+            row(Node::NowPlaying, 0, &Glyphs::title(g.play, t!("Now Playing"))),
+            row(Node::Library, 0, &Glyphs::title(g.t_library, t!("Library"))),
+        ];
         if self.side.lib_open {
             rows.extend(LibEntry::ALL.iter().map(|&e| row(Node::Lib(e), 1, e.label())));
         }
@@ -177,6 +184,9 @@ impl App {
 
     /// The row of the view shown on the right.
     fn side_active(&self) -> Node {
+        if self.side.now_playing {
+            return Node::NowPlaying;
+        }
         if self.side.playlists {
             return Node::Playlists;
         }
@@ -192,6 +202,9 @@ impl App {
 
     /// Focus for the content area, given the view shown.
     pub fn content_focus(&self) -> Focus {
+        if self.side.now_playing {
+            return Focus::Player;
+        }
         if self.side.playlists {
             return Focus::Playlist;
         }
@@ -211,6 +224,14 @@ impl App {
     /// `back`: an artist's albums go back to the artist list even if it's
     /// the entry shown (Enter, a tap), not only when it changes.
     fn side_show(&mut self, node: &Node, back: bool) -> bool {
+        if *node == Node::NowPlaying {
+            self.side.now_playing = true;
+            self.side.playlists = false;
+            return true;
+        }
+        if matches!(node, Node::Lib(_) | Node::Radio | Node::Playlists | Node::Youtube) {
+            self.side.now_playing = false;
+        }
         match node {
             Node::Lib(e) => {
                 let (view, mode) = e.view(self.browser.mode);
@@ -380,7 +401,8 @@ impl App {
             let is_active = r.node == active
                 || (r.node == Node::Library && !self.side.lib_open && matches!(active, Node::Lib(_)))
                 || (r.node == Node::Youtube && !self.side.yt_open && matches!(active, Node::YtList(_)));
-            let heading = matches!(r.node, Node::Library | Node::Radio | Node::Playlists | Node::Youtube);
+            let heading =
+                matches!(r.node, Node::NowPlaying | Node::Library | Node::Radio | Node::Playlists | Node::Youtube);
             let mut style = Style::new().fg(t.fg);
             if heading {
                 style = style.bold();
@@ -419,6 +441,7 @@ impl App {
                 }
                 title
             }
+            Node::NowPlaying => Glyphs::title(g.play, t!("Now Playing")),
             Node::Radio => Glyphs::title(g.t_radio, t!("Radio")),
             Node::Playlists => Glyphs::title(g.t_manage, t!("Playlists")),
             Node::YtList(_) => format!(

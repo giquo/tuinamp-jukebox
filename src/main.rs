@@ -18,6 +18,7 @@ mod glyphs;
 mod keymap;
 mod library;
 mod memory;
+mod now_playing;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod player;
@@ -119,6 +120,7 @@ enum Screen {
 
 /// What the screen's height leaves room for, under the Player.
 #[derive(Clone, Copy, PartialEq, Debug)]
+#[allow(dead_code)] // revamp-ui: Single and PlayerOnly no longer come up
 enum Tier {
     /// Everything: Artist and Album over Tracks (wide), or over the
     /// Playlist (narrow).
@@ -141,16 +143,12 @@ impl Tier {
         if width < MIN_WIDTH || height < min_height(bordered) {
             return Tier::TooSmall;
         }
-        // Under the status line and the Player.
-        let Some(below) = height.checked_sub(1 + PLAYER_HEIGHT) else {
-            return Tier::Compact;
-        };
-        if below >= 1 + LIBRARY_TOP_ROWS + REST_MIN_ROWS {
-            Tier::Full
-        } else if below >= ZONE_MIN_ROWS {
-            Tier::Single
-        } else {
-            Tier::PlayerOnly
+        // revamp-ui: under the status line and the transport bar, room
+        // for the sidebar and a view; else the Player alone, compact.
+        let bar = if bordered { 5 } else { 3 };
+        match height.checked_sub(1 + bar) {
+            Some(below) if below >= CONTENT_MIN_ROWS => Tier::Full,
+            _ => Tier::Compact,
         }
     }
 
@@ -160,6 +158,9 @@ impl Tier {
     }
 }
 
+/// Rows the sidebar and the view need over the transport bar; with fewer,
+/// only the Player shows (compact).
+const CONTENT_MIN_ROWS: u16 = 8;
 /// Player panel height: borders, a free row, the title, 12 rows of
 /// content and a free row. Without borders the bottom one is the gap under
 /// the panel, and the top one a 13th row of content.
@@ -207,9 +208,11 @@ const fn min_height(bordered: bool) -> u16 {
 }
 /// Rows Tracks (wide) or the Playlist (narrow) need under Artist and Album
 /// for both to show; with fewer, Tracks takes Artist and Album's place.
+#[allow(dead_code)]
 const REST_MIN_ROWS: u16 = 10;
 /// Rows the one area under the Player needs; with fewer, only the Player
 /// shows.
+#[allow(dead_code)]
 const ZONE_MIN_ROWS: u16 = 15;
 /// Library width needed for two of Artist / Album / Tracks; below it, one.
 #[allow(dead_code)]
@@ -851,6 +854,8 @@ struct App {
     side: Sidebar,
     /// How far the album view is scrolled, in rows.
     album_offset: usize,
+    /// How far Now Playing's Up next is scrolled.
+    np_offset: usize,
     /// `{` / `}` jumped to an album: the next frame puts it at the top.
     album_snap: bool,
     /// `f` / `F` was typed (forward / backward): the next key is the
@@ -1273,6 +1278,7 @@ impl App {
             pl_searching: None,
             side: Sidebar::new(),
             album_offset: 0,
+            np_offset: 0,
             album_snap: false,
             find_letter: None,
             album_art: art::AlbumArt::new(),
@@ -3714,12 +3720,15 @@ impl App {
         use Focus::*;
         // revamp-ui: the sidebar left of the view, the Player above both.
         // The view is a single pane.
+        // The transport bar is under both (in Now Playing, the Player
+        // is the view itself).
         self.focus = match (self.focus, dir) {
-            (Player, 'j') => self.content_focus(),
+            (Player, 'k') if !self.side.now_playing => self.content_focus(),
+            (Player, 'h') => Sidebar,
             (Sidebar, 'l') => self.content_focus(),
-            (Sidebar, 'k') => Player,
+            (Sidebar, 'j') if !self.side.now_playing => Player,
             (Library(_) | Playlist, 'h') => Sidebar,
-            (Library(_) | Playlist, 'k') => Player,
+            (Library(_) | Playlist, 'j') => Player,
             (f, _) => f,
         };
     }
@@ -6157,8 +6166,14 @@ impl App {
         // focus going there (7-9, g c) shows it, and going to the library
         // leaves it.
         match self.focus {
-            Focus::Playlist => self.side.playlists = true,
-            Focus::Library(_) => self.side.playlists = false,
+            Focus::Playlist => {
+                self.side.playlists = true;
+                self.side.now_playing = false;
+            }
+            Focus::Library(_) => {
+                self.side.playlists = false;
+                self.side.now_playing = false;
+            }
             _ => {}
         }
         // VISUAL only lives in the Tracks pane, with the list as it was.
@@ -6212,11 +6227,14 @@ impl App {
             Tier::Compact => self.draw_player_compact(frame, body),
             // The Player gets the height: a taller visualizer.
             Tier::PlayerOnly => self.draw_player(frame, body),
+            // revamp-ui: the sidebar and a view, the transport bar under
+            // them (Now Playing has the whole Player instead).
+            Tier::Full | Tier::Single if self.side.now_playing => self.draw_bottom(frame, body),
             Tier::Full | Tier::Single => {
-                let [player, bottom] =
-                    Layout::vertical([Constraint::Length(PLAYER_HEIGHT), Constraint::Fill(1)]).areas(body);
-                self.draw_player(frame, player);
-                self.draw_bottom(frame, bottom);
+                let [main, bar] =
+                    Layout::vertical([Constraint::Fill(1), Constraint::Length(self.bar_height())]).areas(body);
+                self.draw_bottom(frame, main);
+                self.draw_player_compact(frame, bar);
             }
         }
         self.draw_status(frame, status);
@@ -6296,6 +6314,9 @@ impl App {
         let [side, content] =
             Layout::horizontal([Constraint::Length(sidebar::SIDEBAR_WIDTH), Constraint::Fill(1)]).areas(area);
         self.draw_sidebar(frame, side);
+        if self.side.now_playing {
+            return self.draw_now_playing(frame, content);
+        }
         if self.side.playlists {
             self.playlist_tab = 1;
             return self.draw_playlist(frame, content);
@@ -9211,16 +9232,13 @@ mod tests {
     fn height_tiers() {
         // Status line 1 + Player 17, then the tab bar 1 + Artist / Album 12
         // + 10 for everything, 15 for one area.
-        assert_eq!(Tier::of(120, 41, true), Tier::Full);
-        assert_eq!(Tier::of(120, 40, true), Tier::Single);
-        assert_eq!(Tier::of(120, 33, true), Tier::Single);
-        assert_eq!(Tier::of(120, 32, true), Tier::PlayerOnly);
-        assert_eq!(Tier::of(120, 18, true), Tier::PlayerOnly);
-        assert_eq!(Tier::of(120, 17, true), Tier::Compact);
-        // At least 3 tracks in Tracks, in the Player's place.
+        // revamp-ui: status line + transport bar (5 rows bordered, 3 not)
+        // + CONTENT_MIN_ROWS.
+        assert_eq!(Tier::of(120, 14, true), Tier::Full);
         assert_eq!(Tier::of(120, 13, true), Tier::Compact);
+        assert_eq!(Tier::of(120, 12, false), Tier::Full);
+        assert_eq!(Tier::of(120, 11, false), Tier::Compact);
         assert_eq!(Tier::of(120, 12, true), Tier::TooSmall);
-        assert_eq!(Tier::of(120, 9, false), Tier::Compact);
         assert_eq!(Tier::of(120, 8, false), Tier::TooSmall);
         assert_eq!(Tier::of(59, 50, true), Tier::TooSmall);
     }

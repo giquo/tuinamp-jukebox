@@ -997,3 +997,9 @@
 
 "added {when}" = "aggiunto {when}"
 "modified {when}" = "modificato {when}"
+"Live radio: nothing comes next" = "Radio in diretta: non segue nulla"
+"Nothing playing: Enter on an album or a track starts it" = "Niente in riproduzione: Invio su un album o un brano lo avvia"
+"Now Playing" = "In riproduzione"
+"Playlist · {name}" = "Playlist · {name}"
+"Radio · {name}" = "Radio · {name}"
+"Up next" = "A seguire"
