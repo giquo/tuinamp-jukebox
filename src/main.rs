@@ -166,10 +166,10 @@ const CONTENT_MIN_ROWS: u16 = 8;
 /// Rows the sidebar and the view need under the whole Player for it to
 /// go on top; with fewer, it's the transport bar at the bottom.
 const TOP_CONTENT_MIN_ROWS: u16 = 20;
-/// Player panel height: borders, a free row, the title, 12 rows of
-/// content and a free row. Without borders the bottom one is the gap under
+/// Player panel height: borders, a free row, the title, 13 rows of
+/// content (the head unit at least 7, so Larry's box fits) and a free row. Without borders the bottom one is the gap under
 /// the panel, and the top one a 13th row of content.
-const PLAYER_HEIGHT: u16 = 17;
+const PLAYER_HEIGHT: u16 = 18;
 /// Rows of the seek bar: a waveform SEEK_ROWS × 4 braille dots tall.
 const SEEK_ROWS: u16 = 3;
 
@@ -6350,7 +6350,10 @@ impl App {
         // Head unit: album art, square (cells are about twice as tall as
         // wide) and as tall as the visualizer, then the visualizer, then
         // the quality.
-        let side = (head.height * 2).min(head.width.saturating_sub(11 + modes_width));
+        // Larry (no art) gets a column more: his box's inside odd, see
+        // `draw_placeholder`.
+        let larry = self.radio_resume.is_some() || self.cover.is_none();
+        let side = (head.height * 2 + u16::from(larry)).min(head.width.saturating_sub(11 + modes_width));
         let [cover, viz, quality] =
             Layout::horizontal([Constraint::Length(side), Constraint::Min(10), Constraint::Length(modes_width)])
                 .spacing(1)
@@ -8577,16 +8580,33 @@ fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
 /// small for Larry: a dotted box with `icon`.
 fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: &str) {
     let (w, h) = (larry::WIDTH, larry::HEIGHT);
-    if area.width >= w && area.height >= h {
-        let inside = if area.width >= w + 2 && area.height >= h + 2 {
-            let block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(t.dim));
-            let inner = block.inner(area);
-            frame.render_widget(block, area);
-            inner
-        } else {
-            area
-        };
+    // Larry in a square box, centered: the biggest that fits (twice as
+    // wide as tall, since cells are about twice as tall as wide), its
+    // inside an odd number of columns and rows so his 11 × 5 sit right in
+    // the middle.
+    // (A column short of twice as wide still looks square.)
+    let mut rows = area.height.min(area.width.div_ceil(2));
+    if rows % 2 == 0 {
+        rows = rows.saturating_sub(1);
+    }
+    let mut cols = rows * 2;
+    if cols % 2 == 0 {
+        cols = if cols < area.width { cols + 1 } else { cols - 1 };
+    }
+    if cols >= w + 2 && rows >= h + 2 {
+        let [row] = Layout::vertical([Constraint::Length(rows)]).flex(Flex::Center).areas(area);
+        let [square] = Layout::horizontal([Constraint::Length(cols)]).flex(Flex::Center).areas(row);
+        let block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(t.dim));
+        let inside = block.inner(square);
+        frame.render_widget(block, square);
         let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(inside);
+        let [logo] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(row);
+        let lines: Vec<Line> = larry::rows(eyes).into_iter().map(|l| Line::from(l.fg(t.muted))).collect();
+        frame.render_widget(Paragraph::new(lines), logo);
+        return;
+    }
+    if area.width >= w && area.height >= h {
+        let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(area);
         let [logo] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(row);
         let lines: Vec<Line> = larry::rows(eyes).into_iter().map(|l| Line::from(l.fg(t.muted))).collect();
         frame.render_widget(Paragraph::new(lines), logo);
@@ -9061,6 +9081,33 @@ mod tests {
         assert!(matches_words(&words, "Late night jazz at the Café"));
         assert!(!matches_words(&words, "Jazz classics"));
         assert!(matches_words(&filter_words(""), "anything"));
+    }
+
+    #[test]
+    fn larry_sits_centered_in_a_square() {
+        let t = theme::get(0);
+        for (w, h) in [(15, 7), (14, 7), (13, 7), (30, 15), (40, 12), (26, 13), (19, 9)] {
+            let area = Rect::new(0, 0, w, h);
+            let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+            terminal.draw(|f| draw_placeholder(t, f, area, "♪", larry::EYES_OPEN)).unwrap();
+            let buf = terminal.backend().buffer();
+            let find = |sym: &str| {
+                (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).find(|&(x, y)| buf[(x, y)].symbol() == sym)
+            };
+            let (bx, by) = find("╭").unwrap_or_else(|| panic!("no box at {w}×{h}"));
+            let (ex, ey) = find("╯").unwrap();
+            let (cols, rows) = (ex - bx + 1, ey - by + 1);
+            // Square: twice as wide as tall, give or take a column.
+            assert!(cols.abs_diff(rows * 2) <= 1, "{cols}×{rows} at {w}×{h}");
+            // Larry's top-left `_` and bottom row: as far from each side.
+            let (lx, ly) = find("_").unwrap();
+            let (left, right) = (lx - bx - 1, ex - (lx + larry::WIDTH));
+            let (top, bottom) = (ly - by - 1, ey - (ly + larry::HEIGHT));
+            assert_eq!(left, right, "sideways at {w}×{h}");
+            assert_eq!(top, bottom, "up and down at {w}×{h}");
+            // And the box in the middle of the area.
+            assert!((bx).abs_diff(w - ex - 1) <= 1 && (by).abs_diff(h - ey - 1) <= 1, "box off center at {w}×{h}");
+        }
     }
 
     #[test]
