@@ -13,6 +13,8 @@ use std::{
 };
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Sender, TryRecvError};
 
 use image::{DynamicImage, RgbImage, imageops::FilterType};
 use lofty::{picture::PictureType, prelude::*};
@@ -143,10 +145,15 @@ pub fn spawn_load(track: PathBuf) -> Receiver<(PathBuf, Option<Cover>)> {
 }
 
 fn load(track: &Path) -> Option<Cover> {
+    load_at(track, SOURCE)
+}
+
+/// The art shrunk to `size` pixels a side.
+fn load_at(track: &Path, size: u32) -> Option<Cover> {
     let bytes = embedded(track).or_else(|| from_folder(track))?;
     let img = image::load_from_memory(&bytes).ok()?;
     Some(Cover {
-        source: img.thumbnail_exact(SOURCE, SOURCE).into_rgb8(),
+        source: img.thumbnail_exact(size, size).into_rgb8(),
         fitted: RefCell::new(None),
         kitty: RefCell::new(None),
     })
@@ -187,6 +194,82 @@ fn from_folder(track: &Path) -> Option<Vec<u8>> {
     fs::read(best?.1).ok()
 }
 
+/// Pixels a side of an album view cover: small, as many show at once.
+const ALBUM_SOURCE: u32 = 128;
+
+/// Album view covers kept; past it, the ones off screen go.
+const ALBUM_KEEP: usize = 120;
+
+/// An album, as the album view tells them apart: album artist and title.
+pub type AlbumKey = (String, String);
+
+/// The album view's covers: read one at a time on a thread of their own,
+/// only for the albums on screen, and only so many kept.
+pub struct AlbumArt {
+    covers: HashMap<AlbumKey, Option<Cover>>,
+    /// Asked for and not in yet.
+    pending: HashSet<AlbumKey>,
+    tx: Sender<(AlbumKey, PathBuf)>,
+    rx: Receiver<(AlbumKey, Option<Cover>)>,
+}
+
+impl AlbumArt {
+    pub fn new() -> Self {
+        let (tx, jobs) = mpsc::channel::<(AlbumKey, PathBuf)>();
+        let (done, rx) = mpsc::channel();
+        thread::spawn(move || {
+            for (key, track) in jobs {
+                if done.send((key, load_at(&track, ALBUM_SOURCE))).is_err() {
+                    break;
+                }
+            }
+        });
+        Self { covers: HashMap::new(), pending: HashSet::new(), tx, rx }
+    }
+
+    /// The album's cover: `None` while it's being read, `Some(None)` if it
+    /// has none. The first time, it's asked for, from `track`.
+    pub fn get(&mut self, key: &AlbumKey, track: &Path) -> Option<Option<&Cover>> {
+        if !self.covers.contains_key(key) {
+            if self.pending.insert(key.clone()) {
+                let _ = self.tx.send((key.clone(), track.to_path_buf()));
+            }
+            return None;
+        }
+        self.covers.get(key).map(Option::as_ref)
+    }
+
+    /// Take in covers that are ready. Returns whether any were.
+    pub fn poll(&mut self) -> bool {
+        let mut any = false;
+        loop {
+            match self.rx.try_recv() {
+                Ok((key, cover)) => {
+                    self.pending.remove(&key);
+                    self.covers.insert(key, cover);
+                    any = true;
+                }
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => return any,
+            }
+        }
+    }
+
+    pub fn busy(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
+    /// Past `ALBUM_KEEP`, let go of the covers not on screen.
+    pub fn keep_only(&mut self, shown: &HashSet<AlbumKey>) {
+        if self.covers.len() > ALBUM_KEEP {
+            self.covers.retain(|k, _| shown.contains(k));
+        }
+    }
+
+    /// Forget them all (tags were edited, a rescan).
+    pub fn clear(&mut self) {
+        self.covers.clear();
+    }
+}
 
 #[cfg(test)]
 mod tests {

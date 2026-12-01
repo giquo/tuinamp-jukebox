@@ -851,6 +851,8 @@ struct App {
     side: Sidebar,
     /// How far the album view is scrolled, in rows.
     album_offset: usize,
+    /// The album view's covers.
+    album_art: art::AlbumArt,
 
     // ── saved playlists ──
     playlists_dir: PathBuf,
@@ -1266,6 +1268,7 @@ impl App {
             pl_searching: None,
             side: Sidebar::new(),
             album_offset: 0,
+            album_art: art::AlbumArt::new(),
             playlists_dir: saved::default_dir(&db_path),
             saved: saved::list(&saved::default_dir(&db_path)),
             playlist_name: None,
@@ -1519,6 +1522,7 @@ impl App {
             self.tick_radio();
             dirty |= self.poll_youtube();
             self.sync_cover();
+            dirty |= self.album_art.poll();
             self.sync_waveform();
             self.poll_tag_save();
             self.sync_notification();
@@ -1547,6 +1551,7 @@ impl App {
         self.playing
             || self.scan_rx.is_some()
             || self.cover_rx.is_some()
+            || self.album_art.busy()
             || self.wave_job.is_some()
             || self.live.is_some()
             || self.yt_stream.is_some()
@@ -3644,6 +3649,8 @@ impl App {
 
     fn finish_scan(&mut self) {
         self.scan_rx = None;
+        // Covers may have changed with the files.
+        self.album_art.clear();
         self.scan_progress = None;
         if std::mem::take(&mut self.rescan_queued) {
             self.rescan();
@@ -5339,6 +5346,7 @@ impl App {
     /// (`moves`: old, new): update the database, the library, the lists
     /// and the player with what they are now.
     fn apply_saved_tags(&mut self, written: &[PathBuf], moves: &[(PathBuf, PathBuf)]) {
+        self.album_art.clear();
         if written.is_empty() && moves.is_empty() {
             return;
         }

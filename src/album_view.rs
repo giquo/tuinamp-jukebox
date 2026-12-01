@@ -19,24 +19,31 @@ use super::*;
 
 /// Rows an album's details take; a shorter album still takes them.
 const INFO_ROWS: usize = 4;
+/// The cover: 12 × 6 cells look square (cells are twice as tall as
+/// wide). An album is at least this tall when covers show.
+const ART_COLS: u16 = 12;
+const ART_ROWS: usize = 6;
+/// The view's width from which covers show.
+const ART_MIN_WIDTH: u16 = 70;
 
 /// One album's block: its first track (index into `browser.tracks`), how
-/// many, and its first row in the whole view.
+/// many, its first row in the whole view, and the fewest rows it takes.
 struct Group {
     start: usize,
     len: usize,
     top: usize,
+    min: usize,
 }
 
 impl Group {
     fn height(&self) -> usize {
-        self.len.max(INFO_ROWS)
+        self.len.max(self.min)
     }
 }
 
 impl App {
     /// The albums' blocks, in order. A separator row goes under each.
-    fn album_groups(&self) -> (Vec<Group>, usize) {
+    fn album_groups(&self, min: usize) -> (Vec<Group>, usize) {
         let b = &self.browser;
         let mut groups: Vec<Group> = Vec::new();
         let mut top = 0;
@@ -52,7 +59,7 @@ impl App {
                     if let Some(g) = groups.last() {
                         top += g.height() + 1;
                     }
-                    groups.push(Group { start: n, len: 1, top });
+                    groups.push(Group { start: n, len: 1, top, min });
                 }
             }
         }
@@ -108,7 +115,9 @@ impl App {
         } else {
             Glyphs::title(self.g().t_album, t!("Albums"))
         };
-        let (groups, total) = self.album_groups();
+        // `area` less the borders and title, near enough to decide.
+        let art = area.width >= ART_MIN_WIDTH;
+        let (groups, total) = self.album_groups(if art { ART_ROWS } else { INFO_ROWS });
         let n_tracks = self.browser.tracks.len();
         let body = titled_pane(
             t,
@@ -160,13 +169,22 @@ impl App {
         self.album_offset = self.album_offset.min(total.saturating_sub(height));
         let offset = self.album_offset;
 
-        let info_w = (body.width / 3).clamp(16, 32);
+        let info_w = if art { (body.width / 3).clamp(ART_COLS + 18, ART_COLS + 34) } else { (body.width / 3).clamp(16, 32) };
         let [info_col, _, track_col] =
             Layout::horizontal([Constraint::Length(info_w), Constraint::Length(1), Constraint::Fill(1)]).areas(body);
         let loaded = self.loaded.clone();
         let b = &self.browser;
         let line_at = |col: Rect, y: usize| Rect { y: col.y + (y - offset) as u16, height: 1, ..col };
         let visible = |y: usize| y >= offset && y < offset + height;
+        // The text of the details, right of the cover.
+        let text_col = if art {
+            Rect { x: info_col.x + ART_COLS + 1, width: info_col.width.saturating_sub(ART_COLS + 1), ..info_col }
+        } else {
+            info_col
+        };
+        let kitty = self.kitty.as_ref().filter(|_| !self.dialog_open());
+        let album_icon = self.g().t_album;
+        let mut shown_albums = std::collections::HashSet::new();
         for grp in &groups {
             if grp.top + grp.height() < offset || grp.top >= offset + height {
                 continue;
@@ -191,7 +209,23 @@ impl App {
             for (r, span) in info.into_iter().enumerate() {
                 let y = grp.top + r;
                 if visible(y) {
-                    frame.render_widget(Paragraph::new(Line::from(span)), line_at(info_col, y).inner(Margin::new(1, 0)));
+                    frame.render_widget(Paragraph::new(Line::from(span)), line_at(text_col, y).inner(Margin::new(1, 0)));
+                }
+            }
+            if art {
+                let key = (first.album_artist.clone(), first.album.clone());
+                // The cover's rows on screen: all, or the bottom or top part.
+                let rows = (grp.top..grp.top + ART_ROWS).filter(|&y| visible(y));
+                if let (Some(y0), Some(y1)) = (rows.clone().next(), rows.last()) {
+                    let place = Rect {
+                        x: info_col.x + 1,
+                        y: info_col.y + (y0 - offset) as u16,
+                        width: ART_COLS.min(info_col.width.saturating_sub(1)),
+                        height: (y1 - y0 + 1) as u16,
+                    };
+                    let cover = self.album_art.get(&key, &first.track.path);
+                    draw_album_cover(t, frame, place, y0 - grp.top, cover, kitty, album_icon);
+                    shown_albums.insert(key);
                 }
             }
             // Show each track's artist only where it isn't the album's.
@@ -237,6 +271,51 @@ impl App {
             if visible(y) {
                 let rule = "─".repeat(body.width as usize);
                 frame.render_widget(Paragraph::new(rule).fg(t.border), line_at(body, y));
+            }
+        }
+        self.album_art.keep_only(&shown_albums);
+    }
+}
+
+/// An album's cover in `place`: whole, or cut, `skip` of its rows being
+/// above the screen's top (then in half blocks: kitty images can't be
+/// cut). While it's read, an empty square; without one, the album icon.
+#[allow(clippy::too_many_arguments)]
+fn draw_album_cover(
+    t: &Theme,
+    frame: &mut Frame,
+    place: Rect,
+    skip: usize,
+    cover: Option<Option<&Cover>>,
+    kitty: Option<&ratatui_image::picker::Picker>,
+    icon: &str,
+) {
+    let full = Rect { height: ART_ROWS as u16, ..place };
+    match cover {
+        Some(Some(c)) if skip == 0 && place.height == full.height => c.render(place, frame.buffer_mut(), kitty),
+        Some(Some(c)) => {
+            // Drawn whole off screen, then the rows that show copied over.
+            let mut scratch = ratatui::buffer::Buffer::empty(Rect { x: 0, y: 0, ..full });
+            c.render(scratch.area, &mut scratch, None);
+            let buf = frame.buffer_mut();
+            for row in 0..place.height {
+                for col in 0..place.width {
+                    if let (Some(src), Some(dst)) =
+                        (scratch.cell((col, row + skip as u16)).cloned(), buf.cell_mut((place.x + col, place.y + row)))
+                    {
+                        *dst = src;
+                    }
+                }
+            }
+        }
+        _ => {
+            frame.buffer_mut().set_style(place, Style::new().bg(t.surface));
+            // The icon in the middle of the whole square, if that row shows.
+            let mid = ART_ROWS / 2;
+            if cover.is_some() && (skip..skip + place.height as usize).contains(&mid) {
+                let row = Rect { y: place.y + (mid - skip) as u16, height: 1, ..place };
+                let icon = if icon.is_empty() { "♪" } else { icon };
+                frame.render_widget(Paragraph::new(icon).centered().fg(t.dim).bg(t.surface), row);
             }
         }
     }
