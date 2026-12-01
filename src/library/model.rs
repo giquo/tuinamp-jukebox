@@ -39,7 +39,6 @@ pub struct Track {
     /// These belong to *us*, not the file: the scanner never writes them,
     /// so re-tagging a file in Picard keeps its play count.
     pub play_count: u32,
-    #[allow(dead_code)] // not shown anywhere yet
     pub last_played: Option<i64>,
 }
 

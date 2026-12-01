@@ -1,0 +1,421 @@
+//! The left sidebar (revamp-ui): what the content area on its right shows,
+//! like Winamp's Media Library or Windows Media Player.
+//!
+//! ```text
+//!   ▾ Library
+//!       Artist
+//!       Album Artist
+//!       Album
+//!       Recently Added
+//!       Recently Played
+//!       Never Played
+//!     Radio
+//!     Playlists
+//!   ▾ YouTube
+//!       Firefox · default
+//!       Liked videos
+//!       Liked music
+//!       Watch later
+//!       Playlists
+//!         …
+//! ```
+//!
+//! Moving the cursor over a local view (the library's, Radio, Playlists)
+//! shows it right away; YouTube's lists load from the network, so they
+//! open with Enter. The view shown isn't stored here: it comes from the
+//! rest of the app's state (`App::main_tab`, the library's view, …), so
+//! going somewhere by other means (`g c`, `1`-`9`) moves the marker too.
+
+use super::*;
+use library::browse::LibView;
+
+/// Width of the sidebar, borders included.
+pub const SIDEBAR_WIDTH: u16 = 24;
+
+/// The library's entries.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum LibEntry {
+    Artist,
+    AlbumArtist,
+    Album,
+    RecentlyAdded,
+    RecentlyPlayed,
+    NeverPlayed,
+}
+
+impl LibEntry {
+    const ALL: [LibEntry; 6] = [
+        LibEntry::Artist,
+        LibEntry::AlbumArtist,
+        LibEntry::Album,
+        LibEntry::RecentlyAdded,
+        LibEntry::RecentlyPlayed,
+        LibEntry::NeverPlayed,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            LibEntry::Artist => t!("Artist"),
+            LibEntry::AlbumArtist => t!("Album Artist"),
+            LibEntry::Album => t!("Album"),
+            LibEntry::RecentlyAdded => t!("Recently Added"),
+            LibEntry::RecentlyPlayed => t!("Recently Played"),
+            LibEntry::NeverPlayed => t!("Never Played"),
+        }
+    }
+
+    /// The browser's view (and artist mode) it shows.
+    fn view(self, mode: ArtistMode) -> (LibView, ArtistMode) {
+        match self {
+            LibEntry::Artist => (LibView::Browse, ArtistMode::Artist),
+            LibEntry::AlbumArtist => (LibView::Browse, ArtistMode::AlbumArtist),
+            LibEntry::Album => (LibView::Album, mode),
+            LibEntry::RecentlyAdded => (LibView::RecentlyAdded, mode),
+            LibEntry::RecentlyPlayed => (LibView::RecentlyPlayed, mode),
+            LibEntry::NeverPlayed => (LibView::NeverPlayed, mode),
+        }
+    }
+
+    /// The entry showing the browser's current view.
+    fn of(b: &Browser) -> Self {
+        match (b.view, b.mode) {
+            (LibView::Browse, ArtistMode::Artist) => LibEntry::Artist,
+            (LibView::Browse, ArtistMode::AlbumArtist) => LibEntry::AlbumArtist,
+            (LibView::Album, _) => LibEntry::Album,
+            (LibView::RecentlyAdded, _) => LibEntry::RecentlyAdded,
+            (LibView::RecentlyPlayed, _) => LibEntry::RecentlyPlayed,
+            (LibView::NeverPlayed, _) => LibEntry::NeverPlayed,
+        }
+    }
+}
+
+/// A row of the sidebar.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Node {
+    Library,
+    Lib(LibEntry),
+    Radio,
+    Playlists,
+    Youtube,
+    /// The profile My YouTube signs in with: Enter picks another.
+    YtProfile,
+    /// One of your lists, by id.
+    YtList(String),
+    /// The heading over your YouTube playlists.
+    YtPlaylists,
+}
+
+/// The sidebar's state: the cursor and which branches are open.
+pub struct Sidebar {
+    pub sel: usize,
+    pub lib_open: bool,
+    pub yt_open: bool,
+    /// The Playlists view is the one shown (it has no `main_tab`).
+    pub playlists: bool,
+    /// Scroll position.
+    pub offset: usize,
+}
+
+impl Sidebar {
+    pub fn new() -> Self {
+        Self { sel: 1, lib_open: true, yt_open: true, playlists: false, offset: 0 }
+    }
+}
+
+struct Row {
+    node: Node,
+    depth: u16,
+    label: String,
+}
+
+impl App {
+    /// The rows, top to bottom.
+    fn side_rows(&self) -> Vec<Row> {
+        let row = |node, depth, label: &str| Row { node, depth, label: label.to_string() };
+        let g = self.g();
+        let mut rows = vec![row(Node::Library, 0, &Glyphs::title(g.t_library, t!("Library")))];
+        if self.side.lib_open {
+            rows.extend(LibEntry::ALL.iter().map(|&e| row(Node::Lib(e), 1, e.label())));
+        }
+        rows.push(row(Node::Radio, 0, &Glyphs::title(g.t_radio, t!("Radio"))));
+        rows.push(row(Node::Playlists, 0, &Glyphs::title(g.t_manage, t!("Playlists"))));
+        rows.push(row(Node::Youtube, 0, &Glyphs::title(g.t_youtube, t!("YouTube"))));
+        if self.side.yt_open {
+            let profile = if self.yt_profile.is_empty() {
+                t!("No profile").to_string()
+            } else {
+                self.yt_profile_label.clone()
+            };
+            rows.push(Row { node: Node::YtProfile, depth: 1, label: profile });
+            let (fixed, mine): (Vec<_>, Vec<_>) =
+                self.yt_lists_all.iter().partition(|l| l.kind != youtube::ListKind::Playlist);
+            let icon = |kind| match kind {
+                youtube::ListKind::Liked => g.liked,
+                youtube::ListKind::MusicLiked => g.liked_music,
+                youtube::ListKind::WatchLater => g.watch_later,
+                youtube::ListKind::Playlist => g.yt_playlist,
+            };
+            for l in fixed {
+                rows.push(Row { node: Node::YtList(l.id.clone()), depth: 1, label: Glyphs::title(icon(l.kind), &l.title) });
+            }
+            if !self.yt_profile.is_empty() {
+                let heading = if self.yt_lists_loading {
+                    t!("Playlists (loading…)").to_string()
+                } else if self.yt_lists_error.is_some() {
+                    t!("Playlists (failed · Enter)").to_string()
+                } else {
+                    t!("Playlists").to_string()
+                };
+                rows.push(Row { node: Node::YtPlaylists, depth: 1, label: heading });
+                for l in mine {
+                    rows.push(Row { node: Node::YtList(l.id.clone()), depth: 2, label: Glyphs::title(icon(l.kind), &l.title) });
+                }
+            }
+        }
+        rows
+    }
+
+    /// The row of the view shown on the right.
+    fn side_active(&self) -> Node {
+        if self.side.playlists {
+            return Node::Playlists;
+        }
+        match self.main_tab {
+            1 => Node::Radio,
+            2 => match &self.yt_open {
+                Some(id) => Node::YtList(id.clone()),
+                None => Node::Youtube,
+            },
+            _ => Node::Lib(LibEntry::of(&self.browser)),
+        }
+    }
+
+    /// Focus for the content area, given the view shown.
+    pub fn content_focus(&self) -> Focus {
+        if self.side.playlists {
+            return Focus::Playlist;
+        }
+        if self.main_tab != 0 {
+            return Focus::Library(self.last_lib_pane);
+        }
+        match self.browser.view {
+            LibView::Browse => Focus::Library(self.last_lib_pane),
+            LibView::Album => Focus::Library(self.last_lib_pane.max(1)),
+            _ => Focus::Library(2),
+        }
+    }
+
+    /// Show a node's view on the right, if it has one that's local (no
+    /// network): the library's, Radio, Playlists, YouTube's results.
+    /// Returns whether it did.
+    fn side_show(&mut self, node: &Node) -> bool {
+        match node {
+            Node::Lib(e) => {
+                let (view, mode) = e.view(self.browser.mode);
+                self.browser.set_view(&self.lib, view, mode);
+                self.side.playlists = false;
+                self.main_tab = 0;
+                // The panes it has.
+                self.last_lib_pane = match view {
+                    LibView::Browse => self.last_lib_pane,
+                    LibView::Album => self.last_lib_pane.max(1),
+                    _ => 2,
+                };
+            }
+            Node::Radio => {
+                self.side.playlists = false;
+                self.main_tab = 1;
+            }
+            Node::Playlists => {
+                self.side.playlists = true;
+                self.playlist_tab = 1;
+            }
+            Node::Youtube => {
+                self.side.playlists = false;
+                self.main_tab = 2;
+                self.yt_side = false;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// j/k in the sidebar: move, showing local views as the cursor passes.
+    pub fn side_scroll(&mut self, delta: isize) {
+        let rows = self.side_rows();
+        if rows.is_empty() {
+            return;
+        }
+        self.side.sel = (self.side.sel as isize + delta).clamp(0, rows.len() as isize - 1) as usize;
+        let node = rows[self.side.sel].node.clone();
+        self.side_show(&node);
+    }
+
+    /// Enter (or `l`) in the sidebar.
+    pub fn side_enter(&mut self) {
+        let rows = self.side_rows();
+        let Some(row) = rows.get(self.side.sel) else { return };
+        let node = row.node.clone();
+        match &node {
+            Node::Library => self.side.lib_open = !self.side.lib_open,
+            Node::Youtube if !self.side.yt_open => self.side_expand(),
+            Node::Youtube => {
+                self.side_show(&node);
+                self.focus = self.content_focus();
+            }
+            Node::YtProfile => self.quick_yt_profile(),
+            Node::YtPlaylists => self.load_yt_lists(),
+            Node::YtList(id) => {
+                if let Some(list) = self.yt_lists_all.iter().find(|l| &l.id == id).cloned() {
+                    self.side_show(&Node::Youtube);
+                    self.open_list(list);
+                    self.focus = self.content_focus();
+                }
+            }
+            _ => {
+                self.side_show(&node);
+                self.focus = self.content_focus();
+            }
+        }
+    }
+
+    /// `l` on a closed branch: open it (YouTube asks for your playlists
+    /// the first time).
+    fn side_expand(&mut self) {
+        let rows = self.side_rows();
+        match rows.get(self.side.sel).map(|r| &r.node) {
+            Some(Node::Library) => self.side.lib_open = true,
+            Some(Node::Youtube) => {
+                self.side.yt_open = true;
+                if !self.yt_lists_asked {
+                    self.load_yt_lists();
+                }
+            }
+            _ => self.side_enter(),
+        }
+    }
+
+    /// `h`: close the branch the cursor is in, the cursor going to its
+    /// heading.
+    fn side_collapse(&mut self) {
+        let rows = self.side_rows();
+        let Some(row) = rows.get(self.side.sel) else { return };
+        let heading = match row.node {
+            Node::Library => Some(Node::Library),
+            Node::Youtube => Some(Node::Youtube),
+            Node::Lib(_) => Some(Node::Library),
+            Node::YtProfile | Node::YtList(_) | Node::YtPlaylists => Some(Node::Youtube),
+            _ => None,
+        };
+        match heading {
+            Some(Node::Library) => self.side.lib_open = false,
+            Some(Node::Youtube) => self.side.yt_open = false,
+            _ => return,
+        }
+        let heading = heading.unwrap();
+        if let Some(i) = self.side_rows().iter().position(|r| r.node == heading) {
+            self.side.sel = i;
+        }
+    }
+
+    /// Keys of the sidebar's own, before the keymap: h/l and the arrows
+    /// close and open branches. Returns whether it took the key.
+    pub fn on_side_key(&mut self, key: KeyEvent) -> bool {
+        if !key.modifiers.is_empty() {
+            return false;
+        }
+        match key.code {
+            KeyCode::Char('h') | KeyCode::Left => self.side_collapse(),
+            KeyCode::Char('l') | KeyCode::Right => self.side_expand(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// A tap on row `i`: it's selected and does what Enter does, but focus
+    /// stays in the sidebar.
+    pub fn tap_side(&mut self, i: usize) {
+        self.focus = Focus::Sidebar;
+        if i >= self.side_rows().len() {
+            return;
+        }
+        self.side.sel = i;
+        let focus = self.focus;
+        self.side_enter();
+        self.focus = focus;
+    }
+
+    /// Keep the cursor on a row that exists (lists come and go).
+    fn side_clamp(&mut self, len: usize) {
+        self.side.sel = self.side.sel.min(len.saturating_sub(1));
+    }
+
+    pub fn draw_sidebar(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let focused = self.focus == Focus::Sidebar;
+        let rows = self.side_rows();
+        self.side_clamp(rows.len());
+        let active = self.side_active();
+        let inner = draw_panel(t, frame, area, self.body, focused, panel(t, "", focused));
+        self.hits.push((area, Hit::Panel(Focus::Sidebar)));
+        let shown = visible_rows(&mut self.side.offset, Some(self.side.sel), rows.len(), inner.height as usize);
+        for (y, i) in shown.clone().enumerate() {
+            let r = &rows[i];
+            let line_area = Rect { y: inner.y + y as u16, height: 1, ..inner };
+            let branch = match r.node {
+                Node::Library => Some(self.side.lib_open),
+                Node::Youtube => Some(self.side.yt_open),
+                _ => None,
+            };
+            let arrow = match branch {
+                Some(true) => "▾ ",
+                Some(false) => "▸ ",
+                None => "  ",
+            };
+            // A closed branch shows the marker of the view inside it.
+            let is_active = r.node == active
+                || (r.node == Node::Library && !self.side.lib_open && matches!(active, Node::Lib(_)))
+                || (r.node == Node::Youtube && !self.side.yt_open && matches!(active, Node::YtList(_)));
+            let heading = matches!(r.node, Node::Library | Node::Radio | Node::Playlists | Node::Youtube);
+            let mut style = Style::new().fg(t.fg);
+            if heading {
+                style = style.bold();
+            }
+            if matches!(r.node, Node::YtProfile | Node::YtPlaylists) {
+                style = style.fg(t.dim);
+            }
+            if is_active {
+                style = style.fg(t.accent).bold();
+            }
+            if i == self.side.sel {
+                style = style.patch(selection(t, focused));
+            }
+            let indent = " ".repeat(r.depth as usize * 2);
+            let mark = if is_active { "●" } else { " " };
+            let text = format!("{indent}{arrow}{}", r.label);
+            let width = inner.width as usize;
+            let mut line: String = text.chars().take(width.saturating_sub(2)).collect();
+            let pad = width.saturating_sub(line.chars().count() + 1);
+            line.push_str(&" ".repeat(pad));
+            line.push_str(mark);
+            frame.render_widget(Paragraph::new(Line::from(Span::styled(line, style))), line_area);
+        }
+        self.hits.push((inner, Hit::SideRow { first: shown.start }));
+    }
+
+    /// The content area's heading: what's shown, as a path.
+    pub fn content_title(&self) -> String {
+        let g = self.g();
+        match self.side_active() {
+            Node::Lib(e) => format!("{} › {}", Glyphs::title(g.t_library, t!("Library")), e.label()),
+            Node::Radio => Glyphs::title(g.t_radio, t!("Radio")),
+            Node::Playlists => Glyphs::title(g.t_manage, t!("Playlists")),
+            Node::YtList(_) => format!(
+                "{} › {}",
+                Glyphs::title(g.t_youtube, t!("YouTube")),
+                self.open_list_title().unwrap_or_default()
+            ),
+            _ => Glyphs::title(g.t_youtube, t!("YouTube")),
+        }
+    }
+}

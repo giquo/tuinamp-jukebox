@@ -28,6 +28,7 @@ mod remote;
 mod settings;
 mod settings_dialog;
 mod shuffle;
+mod sidebar;
 mod spectrum;
 mod stretch;
 mod tag_edit;
@@ -79,6 +80,7 @@ use settings::Settings;
 use settings_dialog::{FolderInfo, SettingsDialog};
 use theme::Theme;
 use glyphs::Glyphs;
+use sidebar::Sidebar;
 
 
 #[derive(Clone, Copy, PartialEq)]
@@ -209,6 +211,7 @@ const REST_MIN_ROWS: u16 = 10;
 /// shows.
 const ZONE_MIN_ROWS: u16 = 15;
 /// Library width needed for two of Artist / Album / Tracks; below it, one.
+#[allow(dead_code)]
 const TWO_PANES_MIN_WIDTH: u16 = 70;
 /// Below this width a wide Youtube tab splits My YouTube, the results and
 /// the Playlist 30/40/30, so the side panes stay readable; above it,
@@ -231,6 +234,8 @@ const STATION_ROWS: u16 = 4;
 #[derive(Clone, Copy, PartialEq)]
 enum Focus {
     Player,
+    /// The left sidebar (see `sidebar`).
+    Sidebar,
     Playlist,
     /// 0 artist, 1 album, 2 tracks
     Library(usize),
@@ -284,6 +289,8 @@ enum Hit {
     Button(PlButton),
     /// The visualizer: its next look.
     Visualizer,
+    /// The sidebar's rows; `first` is the row at the top.
+    SideRow { first: usize },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -838,6 +845,9 @@ struct App {
     /// While typing it: the row the cursor was on, to go back to on Esc.
     pl_searching: Option<Option<usize>>,
 
+    /// The left sidebar.
+    side: Sidebar,
+
     // ── saved playlists ──
     playlists_dir: PathBuf,
     /// What the Manage tab lists.
@@ -1250,6 +1260,7 @@ impl App {
             cut: Vec::new(),
             pl_query: String::new(),
             pl_searching: None,
+            side: Sidebar::new(),
             playlists_dir: saved::default_dir(&db_path),
             saved: saved::list(&saved::default_dir(&db_path)),
             playlist_name: None,
@@ -2932,6 +2943,11 @@ impl App {
     /// Enter in My YouTube: show the selected list's songs in the results.
     fn open_yt_list(&mut self) {
         let Some(list) = self.selected_yt_list().cloned() else { return };
+        self.open_list(list);
+    }
+
+    /// Show one of your lists' songs in the results.
+    fn open_list(&mut self, list: youtube::List) {
         self.yt_typing = false;
         self.yt_play_found = None;
         self.yt_open = Some(list.id.clone());
@@ -3677,6 +3693,28 @@ impl App {
     /// counts as under Artist and Album, even where it takes their place.
     fn move_focus(&mut self, dir: char) {
         use Focus::*;
+        use library::browse::LibView;
+        // revamp-ui: the sidebar left of the view, the Player above both.
+        let browse = self.main_tab == 0 && !self.side.playlists;
+        let view = self.browser.view;
+        self.focus = match (self.focus, dir) {
+            (Player, 'j') => self.content_focus(),
+            (Sidebar, 'l') => self.content_focus(),
+            (Sidebar, 'k') => Player,
+            (Library(0), 'l') if browse && view == LibView::Browse => Library(1),
+            (Library(1), 'h') if browse && view == LibView::Browse => Library(0),
+            (Library(0 | 1), 'j') if browse && self.tracks_under() => Library(2),
+            (Library(2), 'k') if browse && self.tracks_under() && !view.is_list() => Library(1),
+            (Library(_) | Playlist, 'h') => Sidebar,
+            (Library(_) | Playlist, 'k') => Player,
+            (f, _) => f,
+        };
+    }
+
+    /// The layout before revamp-ui, kept to compare.
+    #[allow(dead_code)]
+    fn move_focus_tabs(&mut self, dir: char) {
+        use Focus::*;
         // With the Player alone, the panels take turns in its place, laid
         // out as on a narrow screen.
         let wide = self.screen == Screen::Wide && self.tier.has_panels();
@@ -3716,6 +3754,7 @@ impl App {
     /// j/k/PgUp/PgDn/g/G: move the selection in the focused panel.
     fn scroll(&mut self, delta: isize) {
         match self.focus {
+            Focus::Sidebar => self.side_scroll(delta),
             Focus::Library(_) if self.main_tab == 1 => {
                 move_table(&mut self.station_state, self.stations.list.len(), delta)
             }
@@ -5555,6 +5594,7 @@ impl App {
                 self.press(b);
             }
             Hit::Visualizer => self.next_visualizer(),
+            Hit::SideRow { first } => self.tap_side(first + (pos.y - rect.y) as usize),
             Hit::Prev => self.step(false),
             Hit::PlayPause => self.toggle_play(),
             Hit::Stop => self.stop(),
@@ -5749,6 +5789,7 @@ impl App {
             self.focus = Focus::Playlist;
         } else {
             self.main_tab = n - 3;
+            self.side.playlists = false;
             if !matches!(self.focus, Focus::Library(_)) {
                 self.focus = Focus::Library(self.last_lib_pane);
             }
@@ -5830,6 +5871,9 @@ impl App {
                 if !k.ctrl && self.pl_visual.is_some() && self.on_pl_visual_key(key.code) {
                     return;
                 }
+                if self.focus == Focus::Sidebar && self.on_side_key(key) {
+                    return;
+                }
                 vec![k]
             }
         };
@@ -5907,6 +5951,7 @@ impl App {
             }
 
             A::Enter => match self.focus {
+                Focus::Sidebar => self.side_enter(),
                 Focus::Library(1) => self.play_album(),
                 Focus::Library(2) => self.enter_in_tracks(),
                 Focus::Playlist if self.playlist_tab == 0 => self.play_selected(),
@@ -6079,7 +6124,15 @@ impl App {
                 self.last_was_playlist = false;
             }
             Focus::Playlist => self.last_was_playlist = true,
-            Focus::Player => {}
+            Focus::Player | Focus::Sidebar => {}
+        }
+        // The Playlists view is the one where the playlist panel lives:
+        // focus going there (7-9, g c) shows it, and going to the library
+        // leaves it.
+        match self.focus {
+            Focus::Playlist => self.side.playlists = true,
+            Focus::Library(_) => self.side.playlists = false,
+            _ => {}
         }
         // VISUAL only lives in the Tracks pane, with the list as it was.
         if self.focus != Focus::Library(2) || self.main_tab != 0 || self.searching {
@@ -6211,6 +6264,21 @@ impl App {
     /// room for only one, whichever had focus last. Radio has no
     /// Playlist, unless it's the panel with focus.
     fn draw_bottom(&mut self, frame: &mut Frame, area: Rect) {
+        // revamp-ui: the sidebar on the left, the view it picks on the
+        // right. The current playlist and the queue are hidden for now.
+        let [side, content] =
+            Layout::horizontal([Constraint::Length(sidebar::SIDEBAR_WIDTH), Constraint::Fill(1)]).areas(area);
+        self.draw_sidebar(frame, side);
+        if self.side.playlists {
+            self.playlist_tab = 1;
+            return self.draw_playlist(frame, content);
+        }
+        self.draw_main(frame, content);
+    }
+
+    /// The layout before revamp-ui, kept to compare.
+    #[allow(dead_code)]
+    fn draw_bottom_tabs(&mut self, frame: &mut Frame, area: Rect) {
         if !self.wide_shows_playlist() {
             return self.draw_main(frame, area);
         }
@@ -6759,6 +6827,7 @@ impl App {
     /// The Youtube tab: My YouTube (your likes and playlists) on the
     /// left, a quarter of the width, and the results beside it. On a
     /// narrow screen, just the one with focus.
+    #[allow(dead_code)] // revamp-ui: the sidebar has My YouTube
     fn draw_youtube(&mut self, frame: &mut Frame, area: Rect) {
         use Constraint::Percentage as P;
         let (lists, results) = if self.screen == Screen::Wide {
@@ -6788,6 +6857,7 @@ impl App {
 
     /// My YouTube: Liked videos, Liked music, Watch later, then your
     /// playlists. Without a profile, how to get one.
+    #[allow(dead_code)] // revamp-ui: the sidebar has My YouTube
     fn draw_yt_lists(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let focused = matches!(self.focus, Focus::Library(_)) && self.yt_side;
@@ -7560,13 +7630,8 @@ impl App {
         let [tab_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
         let tab_bar = if t.base.is_some() { tab_bar.inner(Margin::new(1, 0)) } else { tab_bar };
-        let tab_line = tabs(t, &[&Glyphs::title(self.g().t_library, t!("Library")), &Glyphs::title(self.g().t_radio, t!("Radio")), &Glyphs::title(self.g().t_youtube, t!("Youtube"))], self.main_tab, true);
-        line_hits(
-            &mut self.hits,
-            tab_bar,
-            &tab_line,
-            (3..6).map(|n| Some(Hit::Tab(n))),
-        );
+        // The view's name, where the tabs were.
+        let tab_line = Line::from(Span::from(format!(" {} ", self.content_title())).fg(t.accent).bold());
         // The search box hugs the right edge.
         let search_width = (search.width() as u16).min(tab_bar.width);
         self.hits.push((
@@ -7581,8 +7646,25 @@ impl App {
 
         match self.main_tab {
             1 => return self.draw_radio(frame, inner),
-            2 => return self.draw_youtube(frame, inner),
+            // The sidebar has My YouTube's lists: just the results.
+            2 => return self.draw_yt_results(frame, inner),
             _ => {}
+        }
+        match self.browser.view {
+            library::browse::LibView::Browse => {}
+            library::browse::LibView::Album => {
+                if self.last_lib_pane == 2 && !self.tracks_under() {
+                    return self.draw_tracks(frame, inner);
+                }
+                if !self.tracks_under() {
+                    return self.draw_albums(frame, inner);
+                }
+                let [albums, tracks] =
+                    Layout::vertical([Constraint::Length(LIBRARY_TOP_ROWS), Constraint::Fill(1)]).areas(inner);
+                self.draw_albums(frame, albums);
+                return self.draw_tracks(frame, tracks);
+            }
+            _ => return self.draw_tracks(frame, inner),
         }
 
         // Artist and Album side by side, with Tracks under them when
@@ -7606,7 +7688,7 @@ impl App {
     /// Whether Tracks shows under Artist and Album, rather than in their
     /// place.
     fn tracks_under(&self) -> bool {
-        self.screen == Screen::Wide && self.tier == Tier::Full
+        self.tier == Tier::Full
     }
 
     /// Wide screens show the Playlist right of the main panel, except on
@@ -8598,6 +8680,7 @@ fn track_icon(g: &Glyphs, path: &std::path::Path) -> &'static str {
 
 /// About how many rows `lines` take wrapped to `width` (word wrapping
 /// can take a row more than this now and then).
+#[allow(dead_code)]
 fn wrapped_height(lines: &[Line], width: u16) -> u16 {
     let width = width.max(1) as usize;
     lines.iter().map(|l| l.width().div_ceil(width).max(1) as u16).sum()

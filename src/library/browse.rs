@@ -17,6 +17,25 @@ pub enum ArtistMode {
     Artist,
 }
 
+/// What the library shows (the sidebar's entries under Library): the
+/// Artist → Album → Tracks browser (Artist or Album Artist, see
+/// `ArtistMode`), Album → Tracks, or a single list of tracks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LibView {
+    Browse,
+    Album,
+    RecentlyAdded,
+    RecentlyPlayed,
+    NeverPlayed,
+}
+
+impl LibView {
+    /// Just a list of tracks: no artist or album pane.
+    pub fn is_list(self) -> bool {
+        matches!(self, LibView::RecentlyAdded | LibView::RecentlyPlayed | LibView::NeverPlayed)
+    }
+}
+
 /// One entry in the album pane.
 pub struct AlbumEntry {
     pub name: String,
@@ -154,6 +173,7 @@ impl Key<'_> {
 }
 
 pub struct Browser {
+    pub view: LibView,
     pub mode: ArtistMode,
     pub album_sort: AlbumSort,
     pub track_sort: TrackSort,
@@ -174,6 +194,7 @@ pub struct Browser {
 impl Browser {
     pub fn new() -> Self {
         Self {
+            view: LibView::Browse,
             mode: ArtistMode::AlbumArtist,
             album_sort: AlbumSort::Title,
             track_sort: TrackSort::Order,
@@ -240,6 +261,18 @@ impl Browser {
             ArtistMode::AlbumArtist => ArtistMode::Artist,
             ArtistMode::Artist => ArtistMode::AlbumArtist,
         };
+        self.sel = [0; 3];
+        self.rebuild(lib);
+    }
+
+    /// Show another view (and, for `Browse`, by artist or album artist),
+    /// from the top.
+    pub fn set_view(&mut self, lib: &Library, view: LibView, mode: ArtistMode) {
+        if self.view == view && self.mode == mode {
+            return;
+        }
+        self.view = view;
+        self.mode = mode;
         self.sel = [0; 3];
         self.rebuild(lib);
     }
@@ -347,6 +380,10 @@ impl Browser {
             self.sel[2] = i;
             return Some(false);
         }
+        // Not in this list: look for it in the browser instead.
+        if self.view != LibView::Browse {
+            self.view = LibView::Browse;
+        }
         let it = &lib.items[item];
         let artist = match self.mode {
             ArtistMode::AlbumArtist => &it.album_artist,
@@ -391,6 +428,11 @@ impl Browser {
         let matching: Vec<usize> = (0..lib.items.len())
             .filter(|&i| terms.iter().all(|t| t.matches(&lib.items[i])))
             .collect();
+
+        // A list of tracks: no artists, no albums.
+        if self.view.is_list() {
+            return self.rebuild_list(lib, matching);
+        }
 
         // 2. Artist pane: unique artist names, sorted ignoring case/accents.
         let artist_of = |i: usize| match self.mode {
@@ -475,9 +517,35 @@ impl Browser {
         self.sel[2] = self.sel[2].min(self.tracks.len().saturating_sub(1));
     }
 
+    /// The Track pane of a list view: the tracks that belong in it, newest
+    /// first (Recently Added / Played) or in play order (Never Played),
+    /// unless sorted by a column.
+    fn rebuild_list(&mut self, lib: &Library, mut matching: Vec<usize>) {
+        self.artists.clear();
+        self.albums.clear();
+        self.sel[0] = 0;
+        self.sel[1] = 0;
+        let track = |i: usize| &lib.items[i].track;
+        match self.view {
+            LibView::RecentlyAdded => matching.sort_by_key(|&i| std::cmp::Reverse(track(i).date_added)),
+            LibView::RecentlyPlayed => {
+                matching.retain(|&i| track(i).last_played.is_some());
+                matching.sort_by_key(|&i| std::cmp::Reverse(track(i).last_played));
+            }
+            LibView::NeverPlayed => matching.retain(|&i| track(i).play_count == 0),
+            LibView::Browse | LibView::Album => {}
+        }
+        self.tracks = matching;
+        self.sort_tracks(lib);
+        self.sel[2] = self.sel[2].min(self.tracks.len().saturating_sub(1));
+    }
+
     /// Just the Track pane, for a new album: the artist and album panes
     /// stay as they are. The same tracks `rebuild` would pick.
     fn rebuild_tracks(&mut self, lib: &Library) {
+        if self.view.is_list() {
+            return self.rebuild(lib);
+        }
         let terms = query::parse(&self.query);
         let artist = self.selected_artist();
         let album = self.selected_album();
