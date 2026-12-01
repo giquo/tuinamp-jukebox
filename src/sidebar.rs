@@ -257,7 +257,7 @@ impl App {
     ///
     /// `back`: an artist's albums go back to the artist list even if it's
     /// the entry shown (Enter, a tap), not only when it changes.
-    fn side_show(&mut self, node: &Node, back: bool) -> bool {
+    pub fn side_show(&mut self, node: &Node, back: bool) -> bool {
         if *node == Node::NowPlaying {
             self.side.now_playing = true;
             self.side.playlists = false;

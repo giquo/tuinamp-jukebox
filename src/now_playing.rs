@@ -27,11 +27,23 @@ const PLAYER_MAX_ROWS: u16 = 26;
 impl App {
     /// The transport bar's height: the track, the seek bar and the
     /// controls, plus the borders if the theme has them.
+    /// Two rows of seek bar, so the waveform shows.
     pub fn bar_height(&self) -> u16 {
-        if self.t().base.is_none() { 5 } else { 3 }
+        if self.t().base.is_none() { 6 } else { 4 }
+    }
+
+    /// `g n`, or a tap on the transport bar's track: Now Playing.
+    pub fn go_now_playing(&mut self) {
+        self.side_show(&sidebar::Node::NowPlaying, true);
+        self.side.sel = 0;
+        self.focus = self.content_focus();
     }
 
     pub fn draw_now_playing(&mut self, frame: &mut Frame, area: Rect) {
+        // The Player is on top already: Up next the whole view.
+        if self.player_top {
+            return self.draw_up_next(frame, area);
+        }
         // Up next under the Player, which takes up to about half the
         // height (a taller one only blows the cover up).
         if area.height >= PLAYER_HEIGHT + 2 * UP_NEXT_MIN_ROWS {

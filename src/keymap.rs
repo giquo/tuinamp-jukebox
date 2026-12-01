@@ -125,6 +125,7 @@ actions! {
     TabPlaylist: Global "tab_playlist" ["7"] "Playlist";
     TabManage: Global "tab_manage" ["8"] "Manage";
     GoCurrent: Global "go_current" ["g c"] "current track";
+    GoNowPlaying: Global "go_now_playing" ["g n"] "now playing";
     GoPlaylist: Global "go_playlist" ["g p"] "playlist";
     GoManage: Global "go_manage" ["g m"] "manage";
     GoArtist: Global "go_artist" ["g r"] "artist";

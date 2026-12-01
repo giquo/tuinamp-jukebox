@@ -145,7 +145,7 @@ impl Tier {
         }
         // revamp-ui: under the status line and the transport bar, room
         // for the sidebar and a view; else the Player alone, compact.
-        let bar = if bordered { 5 } else { 3 };
+        let bar = if bordered { 6 } else { 4 };
         match height.checked_sub(1 + bar) {
             Some(below) if below >= CONTENT_MIN_ROWS => Tier::Full,
             _ => Tier::Compact,
@@ -161,6 +161,9 @@ impl Tier {
 /// Rows the sidebar and the view need over the transport bar; with fewer,
 /// only the Player shows (compact).
 const CONTENT_MIN_ROWS: u16 = 8;
+/// Rows the sidebar and the view need under the whole Player for it to
+/// go on top; with fewer, it's the transport bar at the bottom.
+const TOP_CONTENT_MIN_ROWS: u16 = 20;
 /// Player panel height: borders, a free row, the title, 12 rows of
 /// content and a free row. Without borders the bottom one is the gap under
 /// the panel, and the top one a 13th row of content.
@@ -294,6 +297,8 @@ enum Hit {
     Button(PlButton),
     /// The visualizer: its next look.
     Visualizer,
+    /// The transport bar's track: Now Playing.
+    NowPlaying,
     /// The sidebar's rows; `first` is the row at the top.
     SideRow { first: usize },
 }
@@ -430,6 +435,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     (
         n!("Go to   g …"),
         &[
+            ("@go_now_playing", n!("Now Playing")),
             ("@go_current", n!("current track")),
             ("@go_playlist", n!("playlist")),
             ("@go_manage", n!("manage")),
@@ -851,6 +857,9 @@ struct App {
     album_offset: usize,
     /// How far Now Playing's Up next is scrolled.
     np_offset: usize,
+    /// The last frame had the whole Player on top (a tall screen), not
+    /// the transport bar at the bottom.
+    player_top: bool,
     /// A saved playlist's tracks, read for the sidebar's preview, and the
     /// cursor on them.
     saved_preview: Option<(String, Vec<Entry>)>,
@@ -1278,6 +1287,7 @@ impl App {
             side: Sidebar::new(),
             album_offset: 0,
             np_offset: 0,
+            player_top: false,
             saved_preview: None,
             preview_state: TableState::default(),
             album_snap: false,
@@ -3721,6 +3731,17 @@ impl App {
         use Focus::*;
         // revamp-ui: the sidebar left of the view, the Player above both.
         // The view is a single pane.
+        // A tall screen: the Player over both.
+        if self.player_top {
+            self.focus = match (self.focus, dir) {
+                (Player, 'j') => self.content_focus(),
+                (Sidebar | Library(_) | Playlist, 'k') => Player,
+                (Sidebar, 'l') => self.content_focus(),
+                (Library(_) | Playlist, 'h') => Sidebar,
+                (f, _) => f,
+            };
+            return;
+        }
         // The transport bar is under both (in Now Playing, the Player
         // is the view itself).
         self.focus = match (self.focus, dir) {
@@ -5598,6 +5619,7 @@ impl App {
                 self.press(b);
             }
             Hit::Visualizer => self.next_visualizer(),
+            Hit::NowPlaying => self.go_now_playing(),
             Hit::SideRow { first } => self.tap_side(first + (pos.y - rect.y) as usize),
             Hit::Prev => self.step(false),
             Hit::PlayPause => self.toggle_play(),
@@ -5944,6 +5966,7 @@ impl App {
             A::TabRadio => self.go_to_tab(4),
             A::TabYoutube => self.go_to_tab(5),
             A::GoCurrent => self.go_to_current(),
+            A::GoNowPlaying => self.go_now_playing(),
             A::GoPlaylist | A::GoManage => {
                 self.focus = Focus::Playlist;
                 self.playlist_tab = if action == A::GoPlaylist { 0 } else { 1 };
@@ -6199,8 +6222,20 @@ impl App {
             Tier::PlayerOnly => self.draw_player(frame, body),
             // revamp-ui: the sidebar and a view, the transport bar under
             // them (Now Playing has the whole Player instead).
-            Tier::Full | Tier::Single if self.side.now_playing => self.draw_bottom(frame, body),
+            // Tall enough: the whole Player on top, the width of the screen.
+            Tier::Full | Tier::Single if body.height >= PLAYER_HEIGHT + TOP_CONTENT_MIN_ROWS => {
+                self.player_top = true;
+                let [player, rest] =
+                    Layout::vertical([Constraint::Length(PLAYER_HEIGHT), Constraint::Fill(1)]).areas(body);
+                self.draw_player(frame, player);
+                self.draw_bottom(frame, rest);
+            }
+            Tier::Full | Tier::Single if self.side.now_playing => {
+                self.player_top = false;
+                self.draw_bottom(frame, body)
+            }
             Tier::Full | Tier::Single => {
+                self.player_top = false;
                 let [main, bar] =
                     Layout::vertical([Constraint::Fill(1), Constraint::Length(self.bar_height())]).areas(body);
                 self.draw_bottom(frame, main);
@@ -6368,39 +6403,27 @@ impl App {
         frame.render_widget(Line::from(t!("TUInamp Jukebox").fg(t.accent).bold()).centered(), title_bar);
         self.hits.push((title_hit(title_bar), Hit::About));
 
-        // Transport buttons in a column on the left; on the right the
-        // track's quality with shuffle / repeat / EQ under it, then the
-        // volume, standing up the whole height; the rest in the middle.
-        let (transport_width, modes_width, volume_width) = self.control_widths();
-        let [transport, _, middle, _, modes, _, volume] = Layout::horizontal([
-            Constraint::Length(transport_width),
-            Constraint::Length(2),
-            Constraint::Fill(1),
-            Constraint::Length(2),
-            Constraint::Length(modes_width),
-            Constraint::Length(1),
-            Constraint::Length(volume_width),
-        ])
-        .areas(inner);
-        // The visualizer gets what the track line and the seek bar leave;
-        // the seek bar keeps a row free above it (and the panel's last
-        // row below it).
-        let [head, track, _, seek] = Layout::vertical([
+        // revamp-ui: the head unit on top (art, visualizer, the track's
+        // quality), then the track, the seek bar the whole width, and the
+        // controls on one row, like the transport bar's.
+        let (_, modes_width, _) = self.control_widths();
+        let [head, track, _, seek, controls] = Layout::vertical([
             Constraint::Min(art::ROWS),
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(SEEK_ROWS),
+            Constraint::Length(1),
         ])
-        .areas(middle);
-        let [quality, _, modes] =
-            Layout::vertical([Constraint::Length(3), Constraint::Length(1), Constraint::Fill(1)]).areas(modes);
+        .areas(inner);
 
         // Head unit: album art, square (cells are about twice as tall as
-        // wide) and as tall as the visualizer, then the visualizer.
-        let side = (head.height * 2).min(head.width.saturating_sub(11));
-        let [cover, viz] = Layout::horizontal([Constraint::Length(side), Constraint::Min(10)])
-            .spacing(1)
-            .areas(head);
+        // wide) and as tall as the visualizer, then the visualizer, then
+        // the quality.
+        let side = (head.height * 2).min(head.width.saturating_sub(11 + modes_width));
+        let [cover, viz, quality] =
+            Layout::horizontal([Constraint::Length(side), Constraint::Min(10), Constraint::Length(modes_width)])
+                .spacing(1)
+                .areas(head);
         let cover = Rect { height: cover.height.min(cover.width.div_ceil(2)), ..cover };
 
         // Before `entry` below borrows `self`, since this needs `&mut self`.
@@ -6480,9 +6503,7 @@ impl App {
         );
 
         self.draw_track_seek(frame, track, seek);
-        self.draw_transport(frame, transport);
-        self.draw_modes(frame, modes);
-        self.draw_volume(frame, volume);
+        self.draw_controls_row(frame, controls);
     }
 
     /// The Player on a short screen: the title if there's room, the
@@ -6508,6 +6529,11 @@ impl App {
         }
         self.draw_track_seek(frame, areas[1], areas[2]);
         self.draw_controls_row(frame, areas[3]);
+        // As the transport bar (under the panels), its track opens Now
+        // Playing.
+        if self.tier.has_panels() {
+            self.hits.push((areas[1], Hit::NowPlaying));
+        }
     }
 
     /// The compact Player's controls on one row: the transport buttons,
@@ -6744,6 +6770,7 @@ impl App {
 
     /// Previous, play / pause, stop and next, one under the other, a row
     /// apart while there's room.
+    #[allow(dead_code)] // revamp-ui: the controls are one row
     fn draw_transport(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let g = self.g();
@@ -6766,6 +6793,7 @@ impl App {
     }
 
     /// Shuffle, repeat and EQ, one under the other.
+    #[allow(dead_code)] // revamp-ui: the controls are one row
     fn draw_modes(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let [shuffle, repeat, eq] = Layout::vertical([Constraint::Length(1); 3]).areas(area);
@@ -6782,6 +6810,7 @@ impl App {
 
     /// The volume: its label, and under it a bar that fills up from the
     /// bottom.
+    #[allow(dead_code)] // revamp-ui: the controls are one row
     fn draw_volume(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let [label, _, bar] =
@@ -9207,12 +9236,12 @@ mod tests {
     fn height_tiers() {
         // Status line 1 + Player 17, then the tab bar 1 + Artist / Album 12
         // + 10 for everything, 15 for one area.
-        // revamp-ui: status line + transport bar (5 rows bordered, 3 not)
+        // revamp-ui: status line + transport bar (6 rows bordered, 4 not)
         // + CONTENT_MIN_ROWS.
-        assert_eq!(Tier::of(120, 14, true), Tier::Full);
-        assert_eq!(Tier::of(120, 13, true), Tier::Compact);
-        assert_eq!(Tier::of(120, 12, false), Tier::Full);
-        assert_eq!(Tier::of(120, 11, false), Tier::Compact);
+        assert_eq!(Tier::of(120, 15, true), Tier::Full);
+        assert_eq!(Tier::of(120, 14, true), Tier::Compact);
+        assert_eq!(Tier::of(120, 13, false), Tier::Full);
+        assert_eq!(Tier::of(120, 12, false), Tier::Compact);
         assert_eq!(Tier::of(120, 12, true), Tier::TooSmall);
         assert_eq!(Tier::of(120, 8, false), Tier::TooSmall);
         assert_eq!(Tier::of(59, 50, true), Tier::TooSmall);
