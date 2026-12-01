@@ -994,3 +994,6 @@
 "{n} discs" = "{n} disques"
 "Disc {n}" = "Disque {n}"
 "never played" = "jamais écouté"
+
+"added {when}" = "ajouté {when}"
+"modified {when}" = "modifié {when}"

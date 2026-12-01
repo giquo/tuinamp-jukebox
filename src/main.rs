@@ -7680,8 +7680,20 @@ impl App {
         // Like Windows Media Player: the artists, then an artist's albums
         // (Enter); Album straight to every album.
         use library::browse::LibView;
+        if self.browser.view == LibView::Browse && !self.browser.artist_open {
+            return self.draw_artists(frame, inner);
+        }
+        // The selected track's details under the tracks, if there's room.
+        let detail_h = if t.base.is_none() { 5 } else { 3 };
+        let inner = if inner.height >= 18 && !self.browser.tracks.is_empty() {
+            let [list, detail] =
+                Layout::vertical([Constraint::Fill(1), Constraint::Length(detail_h)]).areas(inner);
+            self.draw_track_detail(frame, detail);
+            list
+        } else {
+            inner
+        };
         match self.browser.view {
-            LibView::Browse if !self.browser.artist_open => self.draw_artists(frame, inner),
             LibView::Browse | LibView::Album => self.draw_album_view(frame, inner),
             _ => self.draw_tracks(frame, inner),
         }

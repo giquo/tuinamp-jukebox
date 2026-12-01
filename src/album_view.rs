@@ -212,6 +212,48 @@ impl App {
         true
     }
 
+    /// The panel under the tracks: the selected one's title, its file's
+    /// format, size and plays, and where it is.
+    pub fn draw_track_detail(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let inner = draw_panel(t, frame, area, self.body, false, panel(t, "", false));
+        let b = &self.browser;
+        let Some(&i) = b.tracks.get(b.sel[2]) else { return };
+        let it = &self.lib.items[i];
+        let tr = &it.track;
+        let title = Line::from(vec![
+            Span::from(tr.display_title()).fg(t.fg).bold(),
+            Span::from(format!("  ·  {}  ·  {}", it.artist, it.album)).fg(t.dim),
+        ]);
+        let mut facts = vec![quality(std::iter::once(tr)), mmss(tr.duration_ms as f64 / 1000.0)];
+        if tr.size > 0 {
+            facts.push(format!("{:.1} MB", tr.size as f64 / 1_048_576.0));
+        }
+        facts.push(match tr.last_played {
+            Some(when) if tr.play_count > 0 => {
+                format!("▶ {}", t!("{n} · last {when}", n = tr.play_count, when = tag_edit::ago(when)))
+            }
+            _ => t!("never played").to_string(),
+        });
+        facts.push(t!("added {when}", when = tag_edit::ago(tr.date_added)));
+        facts.push(t!("modified {when}", when = tag_edit::ago(tr.mtime)));
+        // The path from home, cut on the left if it doesn't fit.
+        let mut path = tr.path.display().to_string();
+        if let Some(home) = std::env::var_os("HOME").map(|h| h.to_string_lossy().into_owned())
+            && !home.is_empty()
+            && let Some(rest) = path.strip_prefix(&home)
+        {
+            path = format!("~{rest}");
+        }
+        let room = inner.width as usize;
+        let n = path.chars().count();
+        if n > room && room > 1 {
+            path = format!("…{}", path.chars().skip(n + 1 - room).collect::<String>());
+        }
+        let lines = vec![title, Line::from(facts.join("  ·  ").fg(t.dim)), Line::from(path.fg(t.dim))];
+        frame.render_widget(Paragraph::new(lines), inner);
+    }
+
     pub fn draw_album_view(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let focused = self.focus == Focus::Library(2);
