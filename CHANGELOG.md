@@ -10,6 +10,21 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-01
+
+Nothing new to see: the source code is reorganized.
+
+### Changed
+- `main.rs`, which had grown to 9,000 lines, is split up: the app's
+  state and what it does live in `src/app/`, one file per area, and the
+  other modules are grouped into folders (`audio/`, `config/`,
+  `playlist/`, `system/`, `ui/`).
+
+### Fixed
+- A theme test that failed now and then when run alongside another one.
+- A test that checks the keys named in the cheatsheet looks for them
+  where they are now.
+
 ## [0.14.1] - 2026-12-01
 
 The documentation catches up with 0.14.0, and every track list shows its
@@ -855,7 +870,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.2...HEAD
+[0.14.2]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.0...v0.13.1
