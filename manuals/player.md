@@ -65,11 +65,12 @@ what follows.
 | `E` | Equalizer |
 | `␣ v` | Next visualizer look |
 
-The buttons, in one row under the seek bar, do the same with a click:
-previous, play/pause, stop and next, then shuffle, repeat and EQ, and the
-volume on the right. Click or drag on the seek bar to go there, on the
-volume to set it; the mouse wheel over them seeks and changes the volume
-too.
+The buttons do the same with a click. Previous, play/pause, stop and
+next are in a row under the seek bar, with the volume on its right.
+Shuffle, repeat and EQ are in the column right of the visualizer, under
+the quality (in the bar at the bottom, they're in its row, after the
+buttons). Click or drag on the seek bar to go there, on the volume to
+set it; the mouse wheel over them seeks and changes the volume too.
 
 **Previous** always goes to the previous track, however far into this one
 you are. With shuffle on it follows what actually played, like a
