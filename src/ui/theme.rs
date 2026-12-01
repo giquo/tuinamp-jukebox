@@ -253,11 +253,25 @@ pub const NEW_COLORS: [u32; 10] =
 /// Your own themes, sorted by name. Leaked, so `get` can hand out
 /// `'static` borrows like it does for the built-ins: themes are small,
 /// and only saving one in the editor makes new ones.
+#[cfg(not(test))]
 static USER: RwLock<Vec<&'static Theme>> = RwLock::new(Vec::new());
+
+/// `USER`. In tests, one list per test thread instead: tests run in
+/// parallel, and one loading themes mustn't change what another sees
+/// (`next_alike` wrapping into them, say).
+fn user() -> &'static RwLock<Vec<&'static Theme>> {
+    #[cfg(not(test))]
+    return &USER;
+    #[cfg(test)]
+    {
+        thread_local!(static USER: &'static RwLock<Vec<&'static Theme>> = Box::leak(Box::default()));
+        USER.with(|u| *u)
+    }
+}
 
 /// How many themes there are, built-in and yours.
 pub fn count() -> usize {
-    THEMES.len() + USER.read().map_or(0, |u| u.len())
+    THEMES.len() + user().read().map_or(0, |u| u.len())
 }
 
 /// Theme `i`: built-in, then yours. Out of range gives the first one.
@@ -265,12 +279,12 @@ pub fn get(i: usize) -> &'static Theme {
     if let Some(t) = THEMES.get(i) {
         return t;
     }
-    USER.read().ok().and_then(|u| u.get(i - THEMES.len()).copied()).unwrap_or(&THEMES[0])
+    user().read().ok().and_then(|u| u.get(i - THEMES.len()).copied()).unwrap_or(&THEMES[0])
 }
 
 /// Every theme, in index order.
 pub fn all() -> Vec<&'static Theme> {
-    THEMES.iter().chain(USER.read().map(|u| u.clone()).unwrap_or_default()).collect()
+    THEMES.iter().chain(user().read().map(|u| u.clone()).unwrap_or_default()).collect()
 }
 
 /// Find a theme by name, ignoring case, accents, spaces and dashes:
@@ -369,7 +383,7 @@ pub fn load_user(dir: &Path) -> Vec<String> {
     }
     found.sort_by_key(|t| squash(&t.name));
     let leaked = found.into_iter().map(|t| &*Box::leak(Box::new(t))).collect();
-    if let Ok(mut user) = USER.write() {
+    if let Ok(mut user) = user().write() {
         *user = leaked;
     }
     problems
