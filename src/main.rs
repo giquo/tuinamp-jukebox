@@ -6378,6 +6378,9 @@ impl App {
             Layout::horizontal([Constraint::Length(side), Constraint::Min(10), Constraint::Length(modes_width)])
                 .spacing(1)
                 .areas(head);
+        // The quality on top, shuffle / repeat / EQ under it, a row apart.
+        let [quality_lines, _, modes] =
+            Layout::vertical([Constraint::Length(3), Constraint::Length(1), Constraint::Length(3)]).areas(quality);
         let cover = Rect { height: cover.height.min(cover.width.div_ceil(2)), ..cover };
 
         // Before `entry` below borrows `self`, since this needs `&mut self`.
@@ -6453,11 +6456,12 @@ impl App {
                     .fg(t.search),
                 ]),
             ]),
-            quality,
+            quality_lines,
         );
+        self.draw_modes(frame, modes);
 
         self.draw_track_seek(frame, track, seek);
-        self.draw_controls_row(frame, controls);
+        self.draw_controls_row(frame, controls, false);
     }
 
     /// The Player on a short screen: the title if there's room, the
@@ -6482,7 +6486,7 @@ impl App {
             self.hits.push((title_hit(areas[0]), Hit::About));
         }
         self.draw_track_seek(frame, areas[1], areas[2]);
-        self.draw_controls_row(frame, areas[3]);
+        self.draw_controls_row(frame, areas[3], true);
         // As the transport bar (under the panels), its track opens Now
         // Playing.
         if self.tier.has_panels() {
@@ -6490,9 +6494,10 @@ impl App {
         }
     }
 
-    /// The compact Player's controls on one row: the transport buttons,
-    /// shuffle / repeat / EQ, and the volume with a bar lying down.
-    fn draw_controls_row(&mut self, frame: &mut Frame, area: Rect) {
+    /// The Player's controls on one row: the transport buttons, shuffle /
+    /// repeat / EQ (`modes`: the whole Player has them under the quality
+    /// instead), and the volume with a bar lying down.
+    fn draw_controls_row(&mut self, frame: &mut Frame, area: Rect, modes: bool) {
         let t = self.t();
         let g = self.g();
         let play_pause = if self.playing { g.pause } else { g.play };
@@ -6509,11 +6514,12 @@ impl App {
         }
         spans.push(Span::raw(" "));
         hits.push(None);
-        for (text, on, hit) in [
+        let toggles = [
             (g.shuffle.to_string(), self.shuffle, Hit::Shuffle),
             (self.repeat_label(), self.repeat != Repeat::Off, Hit::Repeat),
             (self.eq_label(), self.eq.on, Hit::Eq),
-        ] {
+        ];
+        for (text, on, hit) in toggles.into_iter().filter(|_| modes) {
             spans.push(toggle(t, text, on));
             hits.push(Some(hit));
         }
@@ -6747,7 +6753,6 @@ impl App {
     }
 
     /// Shuffle, repeat and EQ, one under the other.
-    #[allow(dead_code)] // revamp-ui: the controls are one row
     fn draw_modes(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let [shuffle, repeat, eq] = Layout::vertical([Constraint::Length(1); 3]).areas(area);
