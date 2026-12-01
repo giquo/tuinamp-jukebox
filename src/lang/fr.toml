@@ -983,3 +983,5 @@
 "All albums" = "Tous les albums"
 "{n} albums" = "{n} albums"
 "{n} tracks · {time}" = "{n} pistes · {time}"
+"next album" = "album suivant"
+"previous album (or this one's start)" = "album précédent (ou début de celui-ci)"

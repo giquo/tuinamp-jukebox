@@ -188,6 +188,8 @@ actions! {
     ColumnsRight: Tracks "columns_right" ["l", "Right"] "columns right";
     SortTracks: Tracks "sort_tracks" ["o"] "sort tracks by the next column";
     ReverseTracks: Tracks "reverse_tracks" ["O"] "sort tracks the other way";
+    AlbumNext: Tracks "album_next" ["}"] "next album";
+    AlbumPrev: Tracks "album_prev" ["{"] "previous album (or this one's start)";
 
     // Playlists and the queue.
     SavePlaylist: Global "save_playlist" ["Ctrl+s", "Space p s"] "save";

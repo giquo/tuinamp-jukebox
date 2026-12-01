@@ -67,6 +67,25 @@ impl App {
         (groups, total)
     }
 
+    /// `}`: the next album's first track; `{`: this album's first track,
+    /// or the one before's if already there. The album goes to the top.
+    pub fn jump_album(&mut self, forward: bool) {
+        let (groups, _) = self.album_groups(INFO_ROWS);
+        let sel = self.browser.sel[2];
+        let Some(g) = groups.iter().rposition(|g| g.start <= sel) else { return };
+        let to = if forward {
+            groups.get(g + 1).map(|g| g.start)
+        } else if sel > groups[g].start {
+            Some(groups[g].start)
+        } else {
+            g.checked_sub(1).map(|p| groups[p].start)
+        };
+        if let Some(to) = to {
+            self.browser.sel[2] = to;
+            self.album_snap = true;
+        }
+    }
+
     /// Enter on an artist: its albums.
     pub fn open_artist(&mut self) {
         self.browser.artist_open = true;
@@ -161,7 +180,9 @@ impl App {
         let height = body.height as usize;
         let g = groups.iter().rposition(|g| g.start <= sel).unwrap_or(0);
         let row = groups[g].top + sel - groups[g].start;
-        if row < self.album_offset {
+        if std::mem::take(&mut self.album_snap) {
+            self.album_offset = groups[g].top;
+        } else if row < self.album_offset {
             self.album_offset = row;
         } else if row >= self.album_offset + height {
             self.album_offset = row + 1 - height;

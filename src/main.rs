@@ -851,6 +851,8 @@ struct App {
     side: Sidebar,
     /// How far the album view is scrolled, in rows.
     album_offset: usize,
+    /// `{` / `}` jumped to an album: the next frame puts it at the top.
+    album_snap: bool,
     /// The album view's covers.
     album_art: art::AlbumArt,
 
@@ -1268,6 +1270,7 @@ impl App {
             pl_searching: None,
             side: Sidebar::new(),
             album_offset: 0,
+            album_snap: false,
             album_art: art::AlbumArt::new(),
             playlists_dir: saved::default_dir(&db_path),
             saved: saved::list(&saved::default_dir(&db_path)),
@@ -6032,6 +6035,8 @@ impl App {
             A::Seek8 => self.seek_fraction(8),
             A::Seek9 => self.seek_fraction(9),
             A::ReverseTracks => self.browser.flip_track_sort(&self.lib),
+            A::AlbumNext => self.jump_album(true),
+            A::AlbumPrev => self.jump_album(false),
 
             A::SavePlaylist => self.save_playlist(),
             A::SaveAs => self.open_save_as(),
