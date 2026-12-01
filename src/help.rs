@@ -49,7 +49,7 @@ impl HelpRow {
     }
 }
 
-/// A section's name without what follows it ("Playlist   tab 7" →
+/// A section's name without what follows it ("Playlist   g p" →
 /// "Playlist"), for the title.
 fn short_name(name: &str) -> &str {
     name.split("   ").next().unwrap_or(name).trim()
@@ -103,10 +103,10 @@ impl App {
         } else {
             match self.focus {
                 Focus::Sidebar => "Sidebar",
-                Focus::Playlist if self.playlist_tab == 0 => "Playlist   tab 7",
-                Focus::Playlist => "Playlists   1 2",
-                Focus::Library(_) if self.main_tab == 1 => "Radio   tab 2",
-                Focus::Library(_) if self.main_tab == 2 => "Youtube   tab 3",
+                Focus::Playlist if self.playlist_tab == 0 => "Playlist   g p",
+                Focus::Playlist => "Saved playlists   g s",
+                Focus::Library(_) if self.main_tab == 1 => "Radio   g r",
+                Focus::Library(_) if self.main_tab == 2 => "YouTube   g y",
                 Focus::Library(_) => "Library",
                 Focus::Player => "Normal",
             }

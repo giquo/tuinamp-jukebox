@@ -43,6 +43,21 @@ impl App {
         self.focus = self.content_focus();
     }
 
+    /// `1`: Now Playing (staying there if already in it).
+    pub fn go_now_playing_view(&mut self) {
+        if !self.side.now_playing {
+            self.go_now_playing();
+        }
+    }
+
+    /// The number keys and `g` + letter: the sidebar's `node`, focus in it,
+    /// its row selected (its branch opened).
+    pub fn go_view(&mut self, node: sidebar::Node) {
+        self.side_show(&node, true);
+        self.side_select(&node);
+        self.focus = self.content_focus();
+    }
+
     /// Esc in Now Playing (or `g n` again): back to the view before it.
     pub fn leave_now_playing(&mut self) {
         let back = self

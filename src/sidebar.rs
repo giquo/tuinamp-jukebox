@@ -404,6 +404,19 @@ impl App {
         }
     }
 
+    /// Put the cursor on `node`'s row, opening its branch if it's shut.
+    pub fn side_select(&mut self, node: &Node) {
+        match node {
+            Node::Lib(_) => self.side.lib_open = true,
+            Node::PlCurrent | Node::PlSaved(_) => self.side.pl_open = true,
+            Node::YtProfile | Node::YtList(_) | Node::YtPlaylists => self.side.yt_open = true,
+            _ => {}
+        }
+        if let Some(i) = self.side_rows().iter().position(|r| r.node == *node) {
+            self.side.sel = i;
+        }
+    }
+
     /// Keys of the sidebar's own, before the keymap: h/l and the arrows
     /// close and open branches. Returns whether it took the key.
     pub fn on_side_key(&mut self, key: KeyEvent) -> bool {

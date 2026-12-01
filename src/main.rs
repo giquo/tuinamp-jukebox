@@ -402,8 +402,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@half_page_down @half_page_up", n!("move half a page")),
             ("@top @bottom", n!("top / bottom")),
             ("@focus_left @focus_down @focus_up @focus_right", n!("move between panels")),
-            ("@tab_library @tab_radio @tab_youtube", n!("Library · Radio · Youtube")),
-            ("@tab_playlist @tab_manage", n!("Playlist · Manage")),
+            ("@tab_now_playing-@tab_youtube", n!("Now Playing · Library · Radio · Playlists · YouTube")),
             ("@enter", n!("play selected track or album (else play/pause)")),
             ("@play_pause", n!("play / pause")),
             ("@stop", n!("stop")),
@@ -459,16 +458,20 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("@go_now_playing", n!("Now Playing · again, or Esc: back")),
             ("@go_current", n!("current track")),
+            ("@go_artists", n!("artists (a: artist / album artist)")),
+            ("@go_albums", n!("albums")),
+            ("@go_recently_added", n!("recently added (what's new)")),
+            ("@go_recently_played", n!("recently played (history)")),
+            ("@go_never_played", n!("never played (unplayed)")),
+            ("@go_radio", n!("radio")),
             ("@go_playlist", n!("playlist")),
-            ("@go_manage", n!("manage")),
-            ("@go_artist", n!("artists")),
-            ("@go_album", n!("albums")),
-            ("@go_tracks", n!("tracks")),
+            ("@go_saved", n!("saved playlists")),
+            ("@go_youtube", n!("YouTube")),
             ("@top", n!("top of the list")),
         ],
     ),
     (
-        n!("Playlist   tab 7"),
+        n!("Playlist   g p"),
         &[
             ("@playlist.cut", n!("cut the track (it keeps playing)")),
             ("@playlist.paste_after @playlist.paste_before", n!("paste after / before the cursor")),
@@ -481,7 +484,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        n!("Playlists   1 2"),
+        n!("Saved playlists   g s"),
         &[
             ("@save_playlist", n!("save over the one it came from")),
             ("@save_as", n!("save as a new one")),
@@ -528,7 +531,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        n!("Youtube   tab 3"),
+        n!("YouTube   g y"),
         &[
             ("@youtube.filter", n!("search YouTube (Enter runs it)")),
             ("@youtube.play", n!("play the song now")),
@@ -586,7 +589,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        n!("Radio   tab 2"),
+        n!("Radio   g r"),
         &[
             ("@radio.play", n!("play the station · again: stop")),
             ("@play_pause @stop", n!("stop / play it again")),
@@ -3022,7 +3025,7 @@ impl App {
         self.status = if self.yt_profile.is_empty() {
             t!("No YouTube profile: My YouTube stays empty").into()
         } else if self.yt_recent.is_empty() {
-            t!("YouTube profile: {profile} · your lists are in My YouTube (tab 3)", profile = self.yt_profile_label)
+            t!("YouTube profile: {profile} · your lists are under YouTube in the sidebar (g y)", profile = self.yt_profile_label)
         } else {
             let n = self.yt_recent.len() + 1;
             t!("YouTube profile: {profile} · P in My YouTube switches ({n} profiles)", profile = self.yt_profile_label, n = n)
@@ -5900,25 +5903,25 @@ impl App {
             // Tabs by number, like cmus views: 1-3 Library / Radio /
             // Youtube (the main panel, on the left), 7-9 Playlist / Manage
             // / Queue (the panel on the right). Focus goes there too.
-            A::TabPlaylist => self.go_to_tab(0),
-            A::TabManage => self.go_to_tab(1),
-            A::TabLibrary => self.go_to_tab(3),
-            A::TabRadio => self.go_to_tab(4),
-            A::TabYoutube => self.go_to_tab(5),
+            A::TabNowPlaying => self.go_now_playing_view(),
+            A::TabLibrary => self.go_view(sidebar::Node::Lib(sidebar::LibEntry::of(&self.browser))),
+            A::TabRadio | A::GoRadio => self.go_view(sidebar::Node::Radio),
+            A::TabPlaylists | A::GoPlaylist => self.go_view(sidebar::Node::PlCurrent),
+            A::TabYoutube | A::GoYoutube => self.go_view(sidebar::Node::Youtube),
             A::GoCurrent => self.go_to_current(),
             A::GoNowPlaying => self.go_now_playing(),
-            A::GoPlaylist | A::GoManage => {
-                self.focus = Focus::Playlist;
-                self.playlist_tab = if action == A::GoPlaylist { 0 } else { 1 };
+            A::GoArtists => {
+                let e = match self.browser.mode {
+                    ArtistMode::Artist => sidebar::LibEntry::Artist,
+                    ArtistMode::AlbumArtist => sidebar::LibEntry::AlbumArtist,
+                };
+                self.go_view(sidebar::Node::Lib(e))
             }
-            A::GoArtist | A::GoAlbum | A::GoTracks => {
-                self.main_tab = 0;
-                self.focus = Focus::Library(match action {
-                    A::GoArtist => 0,
-                    A::GoAlbum => 1,
-                    _ => 2,
-                });
-            }
+            A::GoAlbums => self.go_view(sidebar::Node::Lib(sidebar::LibEntry::Album)),
+            A::GoRecentlyAdded => self.go_view(sidebar::Node::Lib(sidebar::LibEntry::RecentlyAdded)),
+            A::GoRecentlyPlayed => self.go_view(sidebar::Node::Lib(sidebar::LibEntry::RecentlyPlayed)),
+            A::GoNeverPlayed => self.go_view(sidebar::Node::Lib(sidebar::LibEntry::NeverPlayed)),
+            A::GoSaved => self.go_view(sidebar::Node::Playlists),
 
             A::Enter => match self.focus {
                 Focus::Sidebar => self.side_enter(),
