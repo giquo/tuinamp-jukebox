@@ -2,30 +2,40 @@
 
 **Contents**
 
+- [In the sidebar](#in-the-sidebar)
 - [Playlist](#playlist)
-- [Manage: saved playlists](#manage-saved-playlists)
-- [Queue](#queue)
+- [Saved playlists](#saved-playlists)
+- [Play next](#play-next)
 - [Shuffle and repeat](#shuffle-and-repeat)
 - [Your session](#your-session)
 
-The Playlist panel has three tabs: **Playlist** (`7`), **Manage** (`8`,
-your saved playlists) and **Queue** (`9`). On a wide screen it sits to
-the right of the library; on a narrower one, under it.
+## In the sidebar
+
+**Playlists**, in the sidebar, opens to:
+
+- **Current** (`g p`, or `4`): the playlist you're building and playing,
+  with its name if it came from a saved one, and a `*` once it has
+  changes (`Current · Road trip*`).
+- **Each saved playlist**, by name: its tracks.
+
+On the **Playlists** heading itself (`g s`), the list of your saved
+playlists, with each one's number of tracks and length.
 
 What plays next, in order:
 
-1. **The queue**, if anything's in it.
+1. **The tracks marked to play next** (`e`), if any.
 2. Then what you were playing: **the playlist**, or an album or tracks
-   started from the [library](library.md), picking up on the track after
-   the one the queue interrupted.
+   started from the [library](library.md), going on from where it was.
+
+[Now Playing](player.md#now-playing) shows it all in that order, in Up
+next.
 
 ## Playlist
 
-The list of tracks you're playing, always editable while it plays. If it
-came from a saved playlist its name shows on top, with a `*` once it has
-changes (`Road trip*`). The total time and number of tracks show too.
+The list of tracks you're playing, always editable while it plays. The
+total time and number of tracks show too.
 
-Add to it from anywhere with `p`: a track, an album, an artist, a VISUAL
+Add to it from anywhere with `p`: a track, an artist, a VISUAL
 selection, a YouTube song.
 
 | Keys | Does |
@@ -35,7 +45,7 @@ selection, a YouTube song.
 | `p` / `P` | Paste what you cut after / before the cursor |
 | `J` / `K` | Move the track down / up |
 | `/` | Find a track as you type; `n` / `N` next / previous, `Esc` clears |
-| `v` | Select several (then `d` cuts, `J` `K` move them, `e` queues) |
+| `v` | Select several (then `d` cuts, `J` `K` move them, `e` plays them next) |
 | `Ctrl+s` / `␣ p s` | Save over the playlist it came from |
 | `␣ p a` | Save as a new playlist |
 | `␣ p c` | Clear the playlist |
@@ -43,15 +53,16 @@ selection, a YouTube song.
 
 The buttons under the list do the same with a click.
 
-## Manage: saved playlists
+## Saved playlists
 
-Your saved playlists, with each one's number of tracks and length.
+Pick one in the sidebar and its tracks show. On it, or on the list under
+the Playlists heading:
 
 | Keys | Does |
 |---|---|
 | `Enter` | Load it (replaces the playlist; asks first if that loses changes) |
 | `a` | Append it to the playlist |
-| `e` | Queue it whole |
+| `e` | Play it next, whole |
 | `R` | Rename it |
 | `d` / `Del` | Delete it (asks first) |
 
@@ -61,40 +72,32 @@ players open them too, and a `.m3u8` you put there shows up here. When
 you rename a file with the [tag editor](library.md#from-file-names-and-to-them),
 your saved playlists follow it.
 
-## Queue
+## Play next
 
-Songs to play next, before the playlist goes on, like Rhythmbox's Play
-Queue. Each one leaves the queue once played or skipped.
+`e` marks what to play right after the current track, before the rest
+goes on: a track, an artist (all its tracks), a VISUAL selection, a
+playlist row, a saved playlist, a YouTube song. Several play in the order
+you marked them; marking one again leaves it where it is. Each one goes
+once it has played or been skipped.
 
-`e` adds to the end of it, from anywhere: a track, an album or an artist
-(all its tracks), a VISUAL selection, a playlist row, a saved playlist, a
-YouTube song.
-
-| Keys | Does |
-|---|---|
-| `Enter` | Play this one now |
-| `d d` / `Del` | Take it out (the one playing: skip it) |
-| `J` / `K` | Move it down / up |
-| `␣ q c` | Clear the queue |
-
-The one playing is first, marked ▶; the total time shows on top. The
-queue never shuffles and never loops; repeat one does repeat the queued
-song playing.
+Up next, in [Now Playing](player.md#now-playing), shows them with the
+queue icon after the current track. They never shuffle and never loop;
+repeat one does repeat the one playing.
 
 ## Shuffle and repeat
 
 - On the playlist, **shuffle** plays every track once, in a mixed order,
   before any repeats.
-- Started from the library's Tracks pane, it mixes the tracks after the
-  one you started; from an album, the whole album.
+- Started from the library, it mixes the tracks after the one you
+  started.
 - **Repeat** goes all → one → off (`r`). "All" starts the playlist over
   at its end.
 
 ## Your session
 
 TUInamp keeps where you were: when you open it again, the playlist, the
-queue, the track that was playing and where in it, the volume, shuffle
-and repeat are all as you left them.
+tracks marked to play next, the track that was playing and where in it,
+the volume, shuffle and repeat are all as you left them.
 
 ---
 

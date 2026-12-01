@@ -3,6 +3,8 @@
 **Contents**
 
 - [Your music folders](#your-music-folders)
+- [Artists and albums](#artists-and-albums)
+- [Recently added, recently played, never played](#recently-added-recently-played-never-played)
 - [Moving around](#moving-around)
 - [Playing](#playing)
 - [Search](#search)
@@ -10,10 +12,10 @@
 - [Track info and the tag editor](#track-info-and-the-tag-editor)
   - [From file names, and to them](#from-file-names-and-to-them)
 
-The Library tab (`1`) is your music, Musicmatch style: three panes,
-**Album Artist** (or **Artist**), **Album** and **Tracks**, each starting
-with an **All** entry. Pick an artist and the albums narrow to theirs;
-pick an album and the tracks do.
+Library, in the sidebar (`2`, or `Ctrl+h` and `Enter`), is your music.
+Like Windows Media Player's, it opens on its views: **Artist**, **Album
+Artist**, **Album**, **Recently Added**, **Recently Played** and **Never
+Played**. Moving over them in the sidebar shows each one at once.
 
 ## Your music folders
 
@@ -31,6 +33,48 @@ and "The Midnight Foxes" are two artists until you fix one with the
 [tag editor](#track-info-and-the-tag-editor). Tracks with no album artist go under their
 artist; compilations under "Various Artists".
 
+## Artists and albums
+
+**Artist** and **Album Artist** (`g a`; `a` switches between the two)
+list the artists, with **All** on top. `Enter` (or `l`, or a second tap)
+opens one: its albums. `h` or `Backspace` goes back to the list.
+
+**Album** (`g l`) goes straight to every album. Either way each album is
+a block, one under the other:
+
+```text
+ ▀▀▀▀▀▀▀▀▀▀▀▀ Discovery                1  One More Time      5:20
+ ▀▀▀▀▀▀▀▀▀▀▀▀ Daft Punk                2  Aerodynamic        3:27
+ ▀▀▀▀▀▀▀▀▀▀▀▀ 2001 · Electronic        3  Digital Love       4:58
+ ▀▀▀▀▀▀▀▀▀▀▀▀ 14 tracks · 61:00        …
+ ▀▀▀▀▀▀▀▀▀▀▀▀ FLAC · 44.1 kHz
+ ▀▀▀▀▀▀▀▀▀▀▀▀ ▶ 42 · 3 days ago
+```
+
+- **On the left**, the cover (the one in the files or a `cover.jpg`
+  next to them; from a 70-column view), the title, the album artist, the
+  year and genre, the tracks and length, the format and quality
+  (`FLAC · 44.1 kHz`, `MP3 · 320 kbps`, a range when the tracks differ),
+  and how many times it played and when last.
+- **On the right**, its tracks. A track's artist shows only where it
+  isn't the album's. An album on more than one disc has a **Disc n** row
+  over each disc's tracks.
+
+Covers are read in the background, only for the albums on screen.
+
+## Recently added, recently played, never played
+
+Three lists of tracks, the newest first: **Recently Added** (`g w`, by
+when each track came into the library), **Recently Played** (`g h`) and
+**Never Played** (`g u`). They have the track table's columns: `h` `l`
+scroll them when they don't all fit, `o` / `O` sort by the next column /
+the other way.
+
+Under the albums and these lists, a **details** panel shows the selected
+track: its title, artist and album, the format, length and size, how many
+times it played and when last, when it was added and when the file
+changed, and where it is.
+
 ## Moving around
 
 | Keys | Does |
@@ -38,28 +82,32 @@ artist; compilations under "Various Artists".
 | `j` `k` / `↓` `↑` | Move |
 | `PgDn` `PgUp`, `Ctrl+d` `Ctrl+u` | A page, half a page |
 | `g g` / `G`, `Home` / `End` | Top / bottom |
-| `Ctrl+h` `j` `k` `l` | Between panes (and the Player and Playlist) |
-| `g r` `g l` `g t` | Go to Artists / Albums / Tracks |
+| `}` / `{` | Next album / this album's start (from there, the one before) |
+| `f` + a letter | Next artist or album starting with it (again: the one after); `F` backwards |
+| `Enter` / `l` · `h` / `Backspace` | Open an artist · back to the artists |
+| `g a` `g l` `g w` `g h` `g u` | Artists / Albums / Recently Added / Recently Played / Never Played |
 | `g c` | Go to the track playing |
-| `a` | Album artist ↔ artist |
+| `a` | Artist ↔ album artist |
 | `␣ s t` / `␣ s y` | Albums by title / by year |
-| `h` `l` (Tracks) | Scroll the columns, when they don't all fit |
-| `o` / `O` (Tracks) | Sort the tracks by the next column / the other way |
+| `o` / `O` | Sort tracks by the next column / the other way (in the albums, within each one) |
+| `Ctrl+h` · `Ctrl+l` | To the sidebar · back |
 
-The mouse works too: a tap selects, a second tap plays, the wheel scrolls.
+`f` ignores accents, case and signs: `f a` finds "¡Aviva el Fuego!" and
+"Ádám". The mouse works too: a tap selects, a second tap opens or plays,
+the wheel scrolls.
 
 ## Playing
 
-`Enter` on a track plays it and the rest of the Tracks pane after it (on
-the track already playing, it pauses and resumes). On an album it plays
-the whole album; on the album pane's **All**, everything the Tracks pane
-shows, so all of an artist's albums. It stops at the end: the library
-plays without touching your playlist.
+`Enter` on a track plays it and goes on with what the view shows after
+it: the rest of the album and then the next albums, or the rest of a
+list (on the track already playing, it pauses and resumes). It stops at
+the end: the library plays without touching your playlist.
 
 To build up something to play instead:
 
-- `p` adds the selection (track, album, artist) to the playlist.
-- `e` adds it to the queue, which plays before anything else.
+- `p` adds the selection (a track, all of an artist on the artist list,
+  a VISUAL selection) to the playlist.
+- `e` plays it next, right after the current track.
 
 See [Playlists](playlists.md).
 
@@ -75,10 +123,11 @@ clears it.
 
 ## Selecting several tracks
 
-In the Tracks pane, `v` starts a VISUAL selection: `j` `k` stretch it,
-`v` again ends the range and starts another, `Space` picks or unpicks
-single tracks, `V` selects all, `Esc` cancels. Then `p` adds them to the
-playlist, `e` queues them, `i` edits their tags.
+In the albums and the lists, `v` starts a VISUAL selection: `j` `k`
+stretch it (`}` `{` a whole album at a time), `v` again ends the range
+and starts another, `Space` picks or unpicks single tracks, `V` selects
+all, `Esc` cancels. Then `p` adds them to the playlist, `e` plays them
+next, `i` edits their tags.
 
 ## Track info and the tag editor
 
@@ -87,11 +136,12 @@ album, year, genre, track and disc numbers with their totals, and
 compilation. Below them, read only: the path, format, length, bitrate and
 sample rate.
 
-On an artist, an album or a VISUAL selection, it edits them all at once.
+On an artist (in the artist list) or a VISUAL selection, it edits them
+all at once: for an album, `v` on its first track, `}` and `k`.
 Fields that are the same on every track show that value; fields that
 differ show `<multiple values>` and are left alone unless you type in
 them. Handy to fix an album's year or album artist, or mark it a
-compilation. `␣ t b` starts a selection for that in the Tracks pane.
+compilation. `␣ t b` starts a selection for that.
 
 | Keys | Does |
 |---|---|
@@ -120,7 +170,8 @@ Fields: `%title%` `%artist%` `%albumartist%` `%album%` `%year%` `%genre%`
 `%track%` `%tracktotal%` `%disc%` `%disctotal%`. Under the pattern, the
 editor shows what comes out for the first file, and how many names don't
 fit it, before you save. Renamed files keep their play counts and
-waveforms, and your playlists, queue and saved playlists follow them.
+waveforms, and your playlist, the tracks marked to play next and your
+saved playlists follow them.
 
 ---
 

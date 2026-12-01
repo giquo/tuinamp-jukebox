@@ -10,6 +10,13 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Changed
+- The README, the manuals and `shortcuts.md` describe the new look: the
+  sidebar, the artist and album views, Now Playing and Up next, play next
+  instead of the Queue, the Player on top or as a bar, the drawer on
+  narrow screens, the help and the new keys. The README gets a "Getting
+  around" section.
+
 ## [0.13.0] - 2026-12-01
 
 A new look, after Winamp's media library, Musicmatch and Windows Media

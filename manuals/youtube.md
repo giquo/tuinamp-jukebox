@@ -3,12 +3,12 @@
 **Contents**
 
 - [Searching and playing](#searching-and-playing)
-- [My YouTube: your likes and playlists](#my-youtube-your-likes-and-playlists)
+- [Your likes and playlists](#your-likes-and-playlists)
   - [Signing in](#signing-in)
 - [The cache](#the-cache)
 
-The Youtube tab (`3`) searches YouTube and plays its songs like any
-other. It's optional: it needs [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+YouTube, in the sidebar (`5`, or `g y`), searches YouTube and plays its
+songs like any other. It's optional: it needs [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 installed and on the `PATH`, and everything else in TUInamp works without
 it.
 
@@ -21,15 +21,15 @@ fixes it.
 
 | Keys | Does |
 |---|---|
-| `/` | Search YouTube (`␣ y s` does it from any tab) |
+| `/` | Search YouTube (on an open list: filter its songs) · `␣ y s` searches from anywhere |
 | `Enter` | Play the song |
 | `p` | Add it to the playlist |
-| `e` | Add it to the queue |
+| `e` | Play it next |
 | `y` | Copy the song's link |
 | `Ctrl+v` / `␣ y v` | Play the YouTube link you copied |
 
 Pasting a link into the terminal plays it too. `y` also copies the link
-of a YouTube song in the Playlist, the Queue, or the one playing.
+of a YouTube song in the Playlist, or the one playing.
 
 The first time a song plays, yt-dlp downloads its sound. It starts
 playing as soon as a few seconds are in; seeking works once it's all
@@ -37,23 +37,26 @@ there. While it loads, `c` says whether it should start playing when it's
 ready. After that it plays from the copy on disk, like a file, even
 offline.
 
-The Playlist and Queue mark YouTube songs with YouTube's logo. They can
-be saved in playlists like any track.
+The Playlist and Up next mark YouTube songs with YouTube's logo. They
+can be saved in playlists like any track.
 
-## My YouTube: your likes and playlists
+## Your likes and playlists
 
-Signed in, the pane on the left of the tab lists your **Liked videos**,
-**Liked music**, **Watch later** and your **playlists**.
+Signed in, YouTube opens in the sidebar to the profile in use, your
+**Liked videos**, **Liked music**, **Watch later** and, under
+**Playlists**, yours (asked for the first time the branch opens).
 
 | Keys | Does |
 |---|---|
-| `Enter` | Open the list: its songs show in the results |
-| `/` | Filter your lists; on an open list, its songs |
-| `u` / `␣ y u` | Load your lists again |
-| `P` / `␣ y n` | Switch to the next account you've used |
-| `Ctrl+h` / `Ctrl+l` | My YouTube ↔ results ↔ Playlist |
+| `Enter` (in the sidebar) | Open the list: its songs show on the right |
+| `Enter` on the profile | Choose another one (same as `␣ y p`) |
+| `/` | On an open list, filter its songs |
+| `␣ y u` | Load your lists again (also `Enter` on Playlists if they failed) |
+| `␣ y n` | Switch to the next account you've used |
 
-`Enter` on a song of a list plays it, and the rest of the list follows.
+Lists load from the internet, so moving over them in the sidebar doesn't
+open them: `Enter` does. `Enter` on a song of a list plays it, and the
+rest of the list follows.
 
 ### Signing in
 
@@ -74,8 +77,8 @@ TUInamp never asks for your password. Settings → YouTube → Profile
   4. Copy the file to the phone, and in the picker choose "A cookies.txt
      file…" (`Tab` completes the path).
 
-Several accounts: one browser profile each; `P` in My YouTube switches
-between the last ones used. Only your lists use the sign-in: searches and
+Several accounts: one browser profile each; `␣ y n` switches between
+the last ones used. Only your lists use the sign-in: searches and
 downloads stay signed out, so private videos in a list are left out.
 
 ## The cache

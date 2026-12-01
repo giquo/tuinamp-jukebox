@@ -11,9 +11,12 @@
 
 ---
 
-TUInamp plays your music folders from a library you browse by artist and
-album, with a Winamp-style player on top: the spectrum analyzer, the
-track's waveform as the seek bar, the album art, a 10-band equalizer. It
+TUInamp plays your music folders from a library you browse like Windows
+Media Player's, artists and then their albums, each with its cover. A
+sidebar, like Winamp's media library, picks what you see. A Winamp-style
+player sits on top: the spectrum analyzer, the track's waveform as the
+seek bar, the album art, a 10-band equalizer. On a small screen it
+shrinks to a bar at the bottom, and the sidebar becomes a drawer. It
 plays internet radio in every common format and records it, and, with
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) installed, searches and plays
 YouTube. It runs in any terminal on Linux, on Android through
@@ -30,13 +33,16 @@ doesn't.
   keeping the pitch, A-B repeat, fade out and crossfade between tracks.
   A 10-band equalizer with presets and your own. Nine visualizer looks,
   from the spectrum to an oscilloscope and a VU meter. Album art in real
-  pixels in kitty and Ghostty, in blocks everywhere else.
+  pixels in kitty and Ghostty, in blocks everywhere else. Now Playing
+  shows the whole player and what comes up next.
   → [Player manual](manuals/player.md)
 - **Library:** your music folders, scanned once and kept in a database,
-  so it opens at once even with thousands of tracks. Artist, album and
-  track panes, sorting by any column, search, and a tag editor for one
-  track or many, with helpers to fill tags from file names and rename
-  files from tags.
+  so it opens at once even with thousands of tracks. Artists (or album
+  artists), then an artist's albums, every album a block with its cover,
+  details, quality, plays and tracks. Recently added, recently played and
+  never played. Search, jumping by album or by letter, and a tag editor
+  for one track or many, with helpers to fill tags from file names and
+  rename files from tags.
   → [Library manual](manuals/library.md)
 - **Radio:** Icecast and Shoutcast stations, HLS (`.m3u8`), in MP3, AAC
   and HE-AAC, Opus, Vorbis and FLAC, with the song titles they send.
@@ -48,8 +54,9 @@ doesn't.
   later and playlists.
   → [Youtube manual](manuals/youtube.md)
 - **Playlists:** the playlist, saved playlists (`.m3u8`, so other players
-  open them too) and a play queue that goes first. The session is kept:
-  you're back where you left off.
+  open them too), each one's tracks a click away in the sidebar, and play
+  next (`e`) for what should come right after the current track. The
+  session is kept: you're back where you left off.
   → [Playlists manual](manuals/playlists.md)
 - **Settings:** themes (Catppuccin, Tokyo Night, Nightfox and more, or
   your own), keys you can remap, Nerd Font icons or plain ones, and six
@@ -60,8 +67,25 @@ doesn't.
   on Linux, a media notification on Termux, and `tuinamp ctl` to control
   it from scripts.
 
-Every key is in the [shortcuts cheat sheet](shortcuts.md), and `F1` in
-the app lists them too.
+## Getting around
+
+The sidebar on the left picks what the screen shows: **Now Playing**,
+**Library** (Artist, Album Artist, Album, Recently Added, Recently
+Played, Never Played), **Radio**, **Playlists** and **YouTube**. The
+view it picks is on its right.
+
+- `Ctrl+h` goes to the sidebar, `Ctrl+l` back to the view. In the
+  sidebar, `j` `k` move and `Enter` opens.
+- `1`–`5` go straight to its views, top to bottom. `g` and an initial go
+  to each: `g n` Now Playing, `g a` artists, `g l` albums, `g r` radio,
+  `g p` playlist, `g y` YouTube… Press `g` (or `Space`, the leader key)
+  and a panel at the bottom shows everything that can follow.
+- `F1`, or `?` where there's no F1 (Android's keyboard), lists every key.
+  Its search finds any of them, and `Enter` on one does it.
+- With the mouse or a touch screen, tap anything: rows, buttons, the
+  sidebar, ☰ on a narrow screen, the keys in the bottom panel.
+
+Every key is also in the [shortcuts cheat sheet](shortcuts.md).
 
 ## Installing
 

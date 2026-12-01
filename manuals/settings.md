@@ -74,9 +74,10 @@ Unicode symbols, or plain ASCII.
 
 ## YouTube
 
-For the [Youtube tab](youtube.md):
+For [YouTube](youtube.md):
 
-- **Profile**: where yt-dlp takes your sign-in from, for My YouTube.
+- **Profile**: where yt-dlp takes your sign-in from, for your likes and
+  playlists.
   `Enter` chooses (a browser profile, or a `cookies.txt`), `d` signs out.
 - **Clean up**: delete downloaded songs not played in so many days, at
   start (`-` `+`; off at first).
@@ -116,8 +117,8 @@ tuinamp --glyphs unicode          # nerd, unicode or ascii
 
 Every key outside dialogs can be changed, by its action's name: global
 actions under `[keys]`, the ones for one place under `[keys.player]`,
-`[keys.tracks]`, `[keys.playlist]`, `[keys.manage]`, `[keys.queue]`,
-`[keys.radio]`, `[keys.youtube]` and `[keys.my_youtube]`.
+`[keys.tracks]` (the albums and track lists), `[keys.playlist]`,
+`[keys.manage]` (saved playlists), `[keys.radio]` and `[keys.youtube]`.
 
 `tuinamp --keys` prints them all, with their keys, ready to copy:
 
@@ -136,7 +137,7 @@ Keys are written like `c`, `P`, `<`, `Ctrl+s`, `Space`, `Enter`, `Esc`,
 `PageUp` `PageDown`, `F1`–`F12`. Swapping two keys works. A key that's
 already another action's in the same place (or starts one of its
 sequences, like `g` and `g g`) is ignored, and the status line says so at
-start. `F1` and the leader menus show your keys.
+start. `F1` (or `?`) and the panel after `g` or `Space` show your keys.
 
 Dialogs, search, VISUAL mode and Settings keep their own keys.
 

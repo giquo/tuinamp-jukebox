@@ -9,9 +9,9 @@ unless a row says otherwise.
 | Keys | Does | Notes |
 |---|---|---|
 | `Enter` | Play the selected track / album / station | On nothing playable: play / pause |
-| `c` | Play / pause | Radio tab: stop |
-| `x` | Stop | Radio tab: play the station again |
-| `<` `>` | Previous / next track | Radio tab: previous / next station |
+| `c` | Play / pause | Radio: stop |
+| `x` | Stop | Radio: play the station again |
+| `<` `>` | Previous / next track | Radio: previous / next station |
 | `h` `l` (Player focused) | Seek −5 s / +5 s | Elsewhere `h` `l` do other things, see the notes at the end |
 | `[` `]` | Slower / faster: 0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 1.75×, 2× | Same pitch. Shown under the sample rate, in the accent color when not 1×. Not on live radio |
 | `Backspace` | Back to 1× | |
@@ -33,37 +33,53 @@ unless a row says otherwise.
 | `PgDn` `PgUp` | A page | |
 | `Ctrl+d` `Ctrl+u` | Half a page | |
 | `g g` / `G`, `Home` / `End` | Top / bottom | |
-| `Ctrl+h` `j` `k` `l` / `Ctrl+arrows` | Move between panels | |
-| `1` `2` `3` | Library · Radio · Youtube tabs | |
-| `7` `8` `9` | Playlist · Manage · Queue tabs | |
-| `g c` | Go to the current track | Playlist row, Tracks pane, or the Youtube tab's results |
-| `g p` `g m` `g q` | Go to Playlist / Manage / Queue | |
-| `g r` `g l` `g t` | Go to Artists / Albums / Tracks | |
+| `Ctrl+h` `j` `k` `l` / `Ctrl+arrows` | Move between the Player, the sidebar and the view | Narrow screens: `Ctrl+h` opens the sidebar over the view |
+| `1` `2` `3` `4` `5` | Now Playing · Library · Radio · Playlists · YouTube | The sidebar's views, top to bottom |
+| `g n` | Now Playing | Again (or `Esc` in it): back to where you were |
+| `g a` `g l` | Artists / Albums | |
+| `g w` `g h` `g u` | Recently Added / Recently Played / Never Played | |
+| `g r` `g p` `g s` `g y` | Radio / Playlist / Saved playlists / YouTube | |
+| `g c` | Go to the current track | Its album, its playlist row, the YouTube results, or Now Playing |
 | `g 0` … `g 9` | Jump to 0 %, 10 % … 90 % of the track | The seek bar marks where while `g` waits |
+
+After `g` or `Space`, a panel at the bottom lists every key that can follow; tap one to
+do it.
+
+## Sidebar
+
+| Keys | Does |
+|---|---|
+| `j` `k` | Move; the library's views, Radio and Playlists show as you pass |
+| `Enter` | Open the view and go to it (a YouTube list loads); on a heading, close / open it |
+| `h` / `l` | Close / open a branch |
+| `Esc` / `Ctrl+l` | Back to the view (narrow screens: the drawer closes) |
 
 ## Library, search and info
 
 | Keys | Does | Notes |
 |---|---|---|
-| `/` | Search the library | Playlist: find in it. Youtube tab: search YouTube |
+| `/` | Search the library | Playlist: find in it. YouTube: search YouTube, or filter the open list |
 | `Esc` | Clear the search | |
-| `a` | Artist / album artist view | Manage tab: append. Radio tab: add a station |
-| `u` | Rescan the library | My YouTube: reload your lists |
-| `p` | Add to the playlist | Playlist tab: paste after the cursor |
-| `e` | Add to the queue | Radio tab: edit the station |
-| `i` | Track info · edit tags | |
-| `h` `l` (Tracks pane) | Scroll the columns | |
-| `o` / `O` (Tracks pane) | Sort by the next column / the other way | |
+| `Enter` / `l` · `h` / `Backspace` | Open an artist · back to the artists | |
+| `}` / `{` | Next album / this album's start (from there, the one before) | |
+| `f` / `F` + a letter | Next / previous artist or album starting with it | Accents and case don't count |
+| `a` | Artist / album artist | Saved playlists: append. Radio: add a station |
+| `u` | Rescan the library | |
+| `p` | Add to the playlist | Playlist: paste after the cursor |
+| `e` | Play next | Radio: edit the station |
+| `i` | Track info · edit tags | On the artist list: all the artist's tracks |
+| `h` `l` (track lists) | Scroll the columns | |
+| `o` / `O` (albums, track lists) | Sort by the next column / the other way | In the albums, within each one |
 | `T` | Next theme (stays light or dark) | |
 | `␣ s t` / `␣ s y` | Sort albums by title / year | |
 | `␣ ,` | Settings | |
-| `F1` | Cheatsheet, filtering as you type (Enter keeps the filter, then `j`/`k` scroll and `/` types again) | |
+| `F1` / `?` | Help: sections that fold (`h` `l`), `/` searches every key, `Enter` does it | `?` for keyboards without F1 (Termux) |
 | `q` | Quit | Asks while playing |
 
 Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:` album,
 `t:` title, `"…"` exact phrase. `Enter` keeps the filter, `Esc` clears it.
 
-## Visual selection (Tracks pane, and Playlist)
+## Visual selection (albums, track lists, Playlist)
 
 | Keys | Does |
 |---|---|
@@ -73,11 +89,11 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `j` `k` | Move; with a range open, extend it |
 | `i` / `Enter` | Edit their tags |
 | `p` | Add them to the playlist |
-| `e` | Add them to the queue |
+| `e` | Play them next |
 | `d` / `J` `K` (Playlist) | Cut them / move them |
 | `Esc` | Cancel |
 
-## Playlist (tab 7)
+## Playlist (`g p`)
 
 | Keys | Does |
 |---|---|
@@ -92,7 +108,7 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `␣ p c` | Clear the playlist |
 | `␣ p x` | Close the playlist (back to Untitled) |
 
-## Manage (tab 8)
+## Saved playlists (`g s`, or one in the sidebar)
 
 | Keys | Does |
 |---|---|
@@ -100,19 +116,15 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `a` | Append to the playlist |
 | `R` | Rename |
 | `d` / `Del` | Delete (asks first) |
-| `e` | Queue the whole playlist |
+| `e` | Play the whole playlist next |
 
-## Queue (tab 9)
+## Play next
 
-| Keys | Does |
-|---|---|
-| `e` (anywhere) | Queue the selection: track, album, artist, VISUAL selection, playlist |
-| `Enter` | Play this one now |
-| `d d` / `Del` | Take it out (the playing one: skip) |
-| `J` / `K` | Move it down / up |
-| `␣ q c` | Clear the queue |
+`e`, anywhere, marks the selection (a track, an artist, a VISUAL selection, a playlist row,
+a saved playlist, a YouTube song) to play right after the current track, in the order
+marked. Now Playing's Up next shows them.
 
-## Radio (tab 2)
+## Radio (`g r`)
 
 | Keys | Does |
 |---|---|
@@ -126,22 +138,22 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 | `r` | Record from now · again: stop |
 | `R` | Record from minutes back |
 
-## Youtube (tab 3) and My YouTube
+## YouTube (`g y`)
 
 | Keys | Does | Notes |
 |---|---|---|
-| `/` | Search YouTube | In My YouTube: filter your lists. On an open list: filter its songs |
-| `Enter` | Play the song | On a list's song: the rest of the list follows. In My YouTube: open the list |
+| `/` | Search YouTube | On an open list: filter its songs |
+| `Enter` | Play the song | On a list's song: the rest of the list follows |
+| `Enter` (sidebar) | Open one of your lists | On the profile: choose another |
 | `p` | Add to the playlist | |
-| `e` | Add to the queue | |
-| `y` | Copy the song's link | Also in Playlist, Queue, and the Player (the one playing) |
+| `e` | Play next | |
+| `y` | Copy the song's link | Also in the Playlist and the Player (the one playing) |
 | `Ctrl+v` / `␣ y v` | Play the YouTube link on the clipboard | Pasting a link plays it too |
-| `Ctrl+h` / `Ctrl+l` | My YouTube pane ↔ the results ↔ the Playlist | |
-| `u` | My YouTube: load your lists again | Same as `␣ y u` |
-| `P` | My YouTube: next profile used | Same as `␣ y n` |
 | `c` (while loading) | Whether it starts once it's in | |
-| `␣ y s` | Search YouTube, from any tab | |
+| `␣ y s` | Search YouTube, from anywhere | |
 | `␣ y p` | Choose your profile | |
+| `␣ y u` | Load your lists again | |
+| `␣ y n` | Next profile used | |
 
 ## Tag editor (`i`)
 
@@ -203,8 +215,8 @@ names each file after its tags as saved, in the same folder, with the track as
 
 Every key in NORMAL mode can be changed in `~/.config/tuinamp/config.toml`, by its
 action's name: global actions in `[keys]`, the ones that only work in one place in
-`[keys.player]`, `[keys.tracks]`, `[keys.playlist]`, `[keys.manage]`, `[keys.queue]`,
-`[keys.radio]`, `[keys.youtube]` and `[keys.my_youtube]`. `tuinamp --keys` prints them
+`[keys.player]`, `[keys.tracks]` (albums and track lists), `[keys.playlist]`,
+`[keys.manage]` (saved playlists), `[keys.radio]` and `[keys.youtube]`. `tuinamp --keys` prints them
 all with their keys, in that form, ready to copy.
 
 ```toml
@@ -221,7 +233,7 @@ Keys are written like `c`, `P`, `<`, `Ctrl+s`, `Space`, `Enter`, `Esc`, `Tab`, `
 `Delete`, `Up` `Down` `Left` `Right`, `Home` `End`, `PageUp` `PageDown`, `F1`–`F12`.
 Swapping two keys works. A changed key that's another action's already, in the same place
 (or starts one of its sequences, like `g` and `g g`), is ignored and the action keeps its
-own keys; the status line says so at startup. The status line, the leader menus and `F1`
+own keys; the status line says so at startup. `F1`, and the panel after `g` or `Space`,
 show the keys as changed.
 
 Dialogs, search, VISUAL mode and Settings keep their keys.
@@ -235,6 +247,9 @@ Dialogs, search, VISUAL mode and Settings keep their keys.
 | Tap or drag a bar | Seek · set the volume |
 | Tap the visualizer | Next visualizer look |
 | Wheel / swipe | Scroll (on the seek bar: seek, on the volume: volume) |
+| Tap the bar's track | Now Playing |
+| Tap ☰ | Open the sidebar (narrow screens) |
+| Tap a key in the bottom panel | Do it (after `g`, `Space`…) |
 
 ---
 
@@ -243,21 +258,23 @@ Dialogs, search, VISUAL mode and Settings keep their keys.
 Keys that do different things depending on where you are. Each is reasonable on its own,
 but they're the ones most likely to surprise:
 
-- **`h` `l`**: seek (Player), scroll columns (Tracks), switch tabs (Settings), scroll a
-  name (Settings → YouTube cache), back out of the profile picker.
-- **`c` `x`**: play/pause and stop, but on the Radio tab stop and play again (live radio
+- **`h` `l`**: seek (Player), scroll columns (track lists), back to the artists / open
+  one, close / open a sidebar branch, switch tabs (Settings), scroll a name (Settings →
+  YouTube cache), back out of the profile picker.
+- **`c` `x`**: play/pause and stop, but on Radio stop and play again (live radio
   can't pause).
-- **`e`**: queue everywhere, but edit on the Radio tab.
-- **`a`**: artist view, but append (Manage) and add a station (Radio).
-- **`u`**: rescan the library, reload My YouTube's lists, read the Settings cache again.
+- **`e`**: play next everywhere, but edit on Radio.
+- **`a`**: artist / album artist, but append (saved playlists) and add a station (Radio).
+- **`u`**: rescan the library, read the Settings cache again.
 - **`s`**: shuffle, but sort in Settings → YouTube cache.
-- **`P`**: paste before (Playlist), next profile (My YouTube).
+- **`P`**: paste before (Playlist).
 - **`y`**: copy a YouTube link, and "yes" in dialogs.
 - **`b` / `B`** are new and global; nothing else used them. `B` is a little far from `b`
   in meaning (a dialog rather than a toggle).
 - **`[` `]` `Backspace`** are new and global. `Backspace` only resets speed in NORMAL
   mode; in any text field it still deletes.
-- Duplicates on purpose: `Ctrl+v` = `␣ y v`, `u` = `␣ y u` (My YouTube), `P` = `␣ y n`,
-  `Ctrl+s` = `␣ p s`, `i` = `␣ t i`.
-- Still free for later: `f`, `o`, `w`, `z`, `{` `}`, `\`, `A`, `C`, `D`, `E`, `F`, `H`, `L`,
-  `M`, `O`, `Q`, `U`, `W`, `X`, `Y`, `Z` (in NORMAL mode).
+- **`Esc`**: clear the search, but back out of Now Playing and close the sidebar.
+- Duplicates on purpose: `Ctrl+v` = `␣ y v`, `Ctrl+s` = `␣ p s`, `i` = `␣ t i`,
+  `F1` = `?`.
+- Still free for later: `w`, `z`, `\`, `A`, `C`, `D`, `H`, `L`, `M`, `Q`, `U`, `W`, `X`,
+  `Y`, `Z` (in NORMAL mode).
