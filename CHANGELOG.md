@@ -10,7 +10,39 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-01
+
+A new look, after Winamp's media library, Musicmatch and Windows Media
+Player, that also fits small screens; and the documentation. The manuals
+and the README still show the tabs from before: they catch up next.
+
 ### Added
+- A sidebar on the left, picking what the view on its right shows: Now
+  Playing; Library (Artist, Album Artist, Album, Recently Added, Recently
+  Played, Never Played); Radio; Playlists (the current one and each saved
+  one, with its tracks); YouTube (the profile, Liked videos, Liked music,
+  Watch later and your playlists). `h` / `l` close and open its branches.
+- The library like Windows Media Player's: Artist and Album Artist list
+  the artists, Enter opens one's albums (`h` / Backspace goes back);
+  Album shows every album as a block, its cover, title, artist, year and
+  genre, length, format and quality, and plays on the left, its tracks on
+  the right, a "Disc n" row over each disc on albums with more than one.
+  Covers load on a thread of their own, only for the albums on screen.
+- `}` / `{`: the next album, or this one's start (the one before's from
+  there). `f` / `F` and a letter: the next (or previous) artist or album
+  starting with it.
+- A details panel under the albums and the track lists: the selected
+  track's title, artist and album, its format, length, size, plays, when
+  it was added and modified, and its path.
+- Now Playing: the whole Player and Up next, what plays in order (what
+  played, the current track, the ones marked to play next, the rest).
+  `g n` goes there and back; so does a tap on the transport bar's track;
+  Esc goes back too.
+- The keys that can follow `g`, Space and the rest show in a panel at the
+  bottom, like Neovim's which-key, rather than in the status line, where
+  they got cut off; a tap on one does it.
+- `?` opens the help as well as `F1`: Android's keyboard (Termux) has no
+  F1. The status bar shows both.
 - Larry as pictures, in `assets/`: `larry.png` (on a dark card, for the
   README), `larry-faces.png` (his four faces) and the app icon, square,
   at every usual size and as an SVG. `assets/larry.py` draws them all
@@ -26,10 +58,29 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 - Manuals, in `manuals/`: Player, Library, Radio, Youtube, Playlists and
   Settings, a page each, linked from the README and to each other.
 
-### Fixed
-- The help (`F1`) and a status message still gave the tab numbers from
-  before 0.9.0 (Playlist 1, Queue 3, Radio 5, Youtube 6); now 7, 9, 2
-  and 3. `shortcuts.md` too, which also loses its review notes' marks.
+### Changed
+- The Player goes on top, the width of the screen, when it's tall enough
+  (the Player and 20 rows under it); else it's a transport bar at the
+  bottom (the track, two rows of waveform, the controls). Its controls are
+  one row now, so the waveform takes the whole width. It's a row taller,
+  and Larry stands centered in a square box.
+- Below 90 columns the sidebar is a drawer over the view, opened with
+  Ctrl+h or ☰ and closed once a view is picked (or Esc).
+- The help (`F1`) is one list of sections that fold, like datarig's: the
+  one for where it was opened first and in its title, a search over all
+  keys, and Enter does what a key does.
+- Keys: `1`-`5` go to the sidebar's views top to bottom (Now Playing,
+  Library, Radio, Playlists, YouTube), and `g` + an initial to each:
+  `g a` artists, `g l` albums, `g w` recently added, `g h` recently
+  played, `g u` never played, `g r` radio, `g p` playlist, `g s` saved
+  playlists, `g y` YouTube. `g t`, `g m`, `7` and `8` go.
+- `e` plays next: the tracks marked play after the current one, in the
+  order marked, before the rest goes on.
+
+### Removed
+- The Queue, its tab and its keys (`9`, `g q`, `Space q c`): `e` (play
+  next) and Up next take its place.
+- The tabs over the library and the playlist: the sidebar picks.
 
 ## [0.12.0] - 2026-11-25
 
@@ -727,7 +778,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.0...v0.10.1
