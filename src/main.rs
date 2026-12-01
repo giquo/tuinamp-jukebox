@@ -252,6 +252,7 @@ enum Hit {
     /// Anywhere in a panel not covered by something more specific.
     Panel(Focus),
     /// Tab chips, numbered like the 1-6 keys (0-2 playlist, 3-5 library).
+    #[allow(dead_code)] // revamp-ui: no tabs
     Tab(usize),
     Search,
     /// A list's rows; `first` is the item in the area's top row.
@@ -856,6 +857,10 @@ struct App {
     album_offset: usize,
     /// How far Now Playing's Up next is scrolled.
     np_offset: usize,
+    /// A saved playlist's tracks, read for the sidebar's preview, and the
+    /// cursor on them.
+    saved_preview: Option<(String, Vec<Entry>)>,
+    preview_state: TableState,
     /// `{` / `}` jumped to an album: the next frame puts it at the top.
     album_snap: bool,
     /// `f` / `F` was typed (forward / backward): the next key is the
@@ -1279,6 +1284,8 @@ impl App {
             side: Sidebar::new(),
             album_offset: 0,
             np_offset: 0,
+            saved_preview: None,
+            preview_state: TableState::default(),
             album_snap: false,
             find_letter: None,
             album_art: art::AlbumArt::new(),
@@ -3787,6 +3794,10 @@ impl App {
                 move_table(&mut self.yt_state, self.yt_results.len(), delta)
             }
             Focus::Library(pane) => self.browser.move_selection(&self.lib, pane, delta),
+            Focus::Playlist if self.side.preview.is_some() => {
+                let n = self.saved_preview.as_ref().map_or(0, |(_, e)| e.len());
+                move_table(&mut self.preview_state, n, delta)
+            }
             Focus::Playlist => match self.playlist_tab {
                 0 => move_table(&mut self.playlist_state, self.playlist.len(), delta),
                 1 => move_table(&mut self.saved_state, self.saved.len(), delta),
@@ -6165,6 +6176,13 @@ impl App {
         // The Playlists view is the one where the playlist panel lives:
         // focus going there (7-9, g c) shows it, and going to the library
         // leaves it.
+        // A saved playlist's tracks only on the Manage side, and while it
+        // still exists.
+        if self.playlist_tab != 1
+            || self.side.preview.as_ref().is_some_and(|n| !self.saved.iter().any(|s| &s.name == n))
+        {
+            self.side.preview = None;
+        }
         match self.focus {
             Focus::Playlist => {
                 self.side.playlists = true;
@@ -6318,7 +6336,9 @@ impl App {
             return self.draw_now_playing(frame, content);
         }
         if self.side.playlists {
-            self.playlist_tab = 1;
+            if self.side.preview.is_some() {
+                return self.draw_saved_preview(frame, content);
+            }
             return self.draw_playlist(frame, content);
         }
         self.draw_main(frame, content);
@@ -7364,30 +7384,9 @@ impl App {
         let inner = draw_panel(t, frame, area, self.body, focused, panel(t, "", focused));
         self.hits.push((area, Hit::Panel(Focus::Playlist)));
         let [tab_bar, body] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
-        let g = self.g();
-        let names = [(g.t_playlist, t!("Playlist")), (g.t_manage, t!("Manage")), (g.t_queue, t!("Queue"))];
-        let full: Vec<String> = names.iter().map(|&(icon, name)| Glyphs::title(icon, name)).collect();
-        let mut tab_line = tabs(t, &full.iter().map(String::as_str).collect::<Vec<_>>(), self.playlist_tab, focused);
-        // Too narrow for all three names: the other tabs shrink to their
-        // icon (or first letter, without icons).
-        if tab_line.width() > tab_bar.width as usize {
-            let short: Vec<String> = names
-                .iter()
-                .enumerate()
-                .map(|(i, &(icon, name))| match () {
-                    _ if i == self.playlist_tab => full[i].clone(),
-                    _ if !icon.is_empty() => icon.to_string(),
-                    _ => name.chars().take(1).collect(),
-                })
-                .collect();
-            tab_line = tabs(t, &short.iter().map(String::as_str).collect::<Vec<_>>(), self.playlist_tab, focused);
-        }
-        line_hits(
-            &mut self.hits,
-            tab_bar,
-            &tab_line,
-            (0..3).map(|n| Some(Hit::Tab(n))),
-        );
+        // revamp-ui: the view's name where the tabs were; the sidebar
+        // goes between them.
+        let tab_line = Line::from(Span::from(format!(" {} ", self.content_title())).fg(t.accent).bold());
         bar(frame, tab_bar, tab_line, None, Line::default());
 
         // Bottom row: the tab's buttons, the playlist's name, a count.

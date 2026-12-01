@@ -98,6 +98,10 @@ pub enum Node {
     Lib(LibEntry),
     Radio,
     Playlists,
+    /// The playlist being built (`p`), the one that plays.
+    PlCurrent,
+    /// A saved playlist, by name: its tracks.
+    PlSaved(String),
     Youtube,
     /// The profile My YouTube signs in with: Enter picks another.
     YtProfile,
@@ -116,17 +120,20 @@ pub struct Sidebar {
     pub playlists: bool,
     /// Now Playing is the one shown.
     pub now_playing: bool,
+    pub pl_open: bool,
+    /// In the Playlists view: the saved playlist whose tracks show.
+    pub preview: Option<String>,
     /// Scroll position.
     pub offset: usize,
 }
 
 impl Sidebar {
     pub fn new() -> Self {
-        Self { sel: 2, lib_open: true, yt_open: true, playlists: false, now_playing: false, offset: 0 }
+        Self { sel: 2, lib_open: true, yt_open: true, playlists: false, now_playing: false, pl_open: true, preview: None, offset: 0 }
     }
 }
 
-struct Row {
+struct SideRow {
     node: Node,
     depth: u16,
     label: String,
@@ -134,8 +141,8 @@ struct Row {
 
 impl App {
     /// The rows, top to bottom.
-    fn side_rows(&self) -> Vec<Row> {
-        let row = |node, depth, label: &str| Row { node, depth, label: label.to_string() };
+    fn side_rows(&self) -> Vec<SideRow> {
+        let row = |node, depth, label: &str| SideRow { node, depth, label: label.to_string() };
         let g = self.g();
         let mut rows = vec![
             row(Node::NowPlaying, 0, &Glyphs::title(g.play, t!("Now Playing"))),
@@ -146,6 +153,19 @@ impl App {
         }
         rows.push(row(Node::Radio, 0, &Glyphs::title(g.t_radio, t!("Radio"))));
         rows.push(row(Node::Playlists, 0, &Glyphs::title(g.t_manage, t!("Playlists"))));
+        if self.side.pl_open {
+            let mut current = match &self.playlist_name {
+                Some(name) => format!("{} · {name}", Glyphs::title(g.t_playlist, t!("Current"))),
+                None => Glyphs::title(g.t_playlist, t!("Current")),
+            };
+            if self.playlist_dirty() {
+                current.push('*');
+            }
+            rows.push(SideRow { node: Node::PlCurrent, depth: 1, label: current });
+            for sv in &self.saved {
+                rows.push(SideRow { node: Node::PlSaved(sv.name.clone()), depth: 1, label: sv.name.clone() });
+            }
+        }
         rows.push(row(Node::Youtube, 0, &Glyphs::title(g.t_youtube, t!("YouTube"))));
         if self.side.yt_open {
             let profile = if self.yt_profile.is_empty() {
@@ -153,7 +173,7 @@ impl App {
             } else {
                 self.yt_profile_label.clone()
             };
-            rows.push(Row { node: Node::YtProfile, depth: 1, label: profile });
+            rows.push(SideRow { node: Node::YtProfile, depth: 1, label: profile });
             let (fixed, mine): (Vec<_>, Vec<_>) =
                 self.yt_lists_all.iter().partition(|l| l.kind != youtube::ListKind::Playlist);
             let icon = |kind| match kind {
@@ -163,7 +183,7 @@ impl App {
                 youtube::ListKind::Playlist => g.yt_playlist,
             };
             for l in fixed {
-                rows.push(Row { node: Node::YtList(l.id.clone()), depth: 1, label: Glyphs::title(icon(l.kind), &l.title) });
+                rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 1, label: Glyphs::title(icon(l.kind), &l.title) });
             }
             if !self.yt_profile.is_empty() {
                 let heading = if self.yt_lists_loading {
@@ -173,9 +193,9 @@ impl App {
                 } else {
                     t!("Playlists").to_string()
                 };
-                rows.push(Row { node: Node::YtPlaylists, depth: 1, label: heading });
+                rows.push(SideRow { node: Node::YtPlaylists, depth: 1, label: heading });
                 for l in mine {
-                    rows.push(Row { node: Node::YtList(l.id.clone()), depth: 2, label: Glyphs::title(icon(l.kind), &l.title) });
+                    rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 2, label: Glyphs::title(icon(l.kind), &l.title) });
                 }
             }
         }
@@ -188,7 +208,11 @@ impl App {
             return Node::NowPlaying;
         }
         if self.side.playlists {
-            return Node::Playlists;
+            return match (&self.side.preview, self.playlist_tab) {
+                (Some(name), _) => Node::PlSaved(name.clone()),
+                (None, 0) => Node::PlCurrent,
+                _ => Node::Playlists,
+            };
         }
         match self.main_tab {
             1 => Node::Radio,
@@ -229,7 +253,7 @@ impl App {
             self.side.playlists = false;
             return true;
         }
-        if matches!(node, Node::Lib(_) | Node::Radio | Node::Playlists | Node::Youtube) {
+        if matches!(node, Node::Lib(_) | Node::Radio | Node::Playlists | Node::PlCurrent | Node::PlSaved(_) | Node::Youtube) {
             self.side.now_playing = false;
         }
         match node {
@@ -253,7 +277,20 @@ impl App {
             }
             Node::Playlists => {
                 self.side.playlists = true;
+                self.side.preview = None;
                 self.playlist_tab = 1;
+            }
+            Node::PlCurrent => {
+                self.side.playlists = true;
+                self.side.preview = None;
+                self.playlist_tab = 0;
+            }
+            Node::PlSaved(name) => {
+                self.side.playlists = true;
+                self.side.preview = Some(name.clone());
+                self.playlist_tab = 1;
+                let at = self.saved.iter().position(|s| &s.name == name);
+                self.saved_state.select(at);
             }
             Node::Youtube => {
                 self.side.playlists = false;
@@ -283,6 +320,7 @@ impl App {
         let node = row.node.clone();
         match &node {
             Node::Library => self.side.lib_open = !self.side.lib_open,
+            Node::Playlists => self.side.pl_open = !self.side.pl_open,
             Node::Youtube if !self.side.yt_open => self.side_expand(),
             Node::Youtube => {
                 self.side_show(&node, true);
@@ -310,6 +348,7 @@ impl App {
         let rows = self.side_rows();
         match rows.get(self.side.sel).map(|r| &r.node) {
             Some(Node::Library) => self.side.lib_open = true,
+            Some(Node::Playlists) => self.side.pl_open = true,
             Some(Node::Youtube) => {
                 self.side.yt_open = true;
                 if !self.yt_lists_asked {
@@ -328,12 +367,14 @@ impl App {
         let heading = match row.node {
             Node::Library => Some(Node::Library),
             Node::Youtube => Some(Node::Youtube),
+            Node::Playlists | Node::PlCurrent | Node::PlSaved(_) => Some(Node::Playlists),
             Node::Lib(_) => Some(Node::Library),
             Node::YtProfile | Node::YtList(_) | Node::YtPlaylists => Some(Node::Youtube),
             _ => None,
         };
         match heading {
             Some(Node::Library) => self.side.lib_open = false,
+            Some(Node::Playlists) => self.side.pl_open = false,
             Some(Node::Youtube) => self.side.yt_open = false,
             _ => return,
         }
@@ -390,6 +431,7 @@ impl App {
             let branch = match r.node {
                 Node::Library => Some(self.side.lib_open),
                 Node::Youtube => Some(self.side.yt_open),
+                Node::Playlists => Some(self.side.pl_open),
                 _ => None,
             };
             let arrow = match branch {
@@ -400,7 +442,10 @@ impl App {
             // A closed branch shows the marker of the view inside it.
             let is_active = r.node == active
                 || (r.node == Node::Library && !self.side.lib_open && matches!(active, Node::Lib(_)))
-                || (r.node == Node::Youtube && !self.side.yt_open && matches!(active, Node::YtList(_)));
+                || (r.node == Node::Youtube && !self.side.yt_open && matches!(active, Node::YtList(_)))
+                || (r.node == Node::Playlists
+                    && !self.side.pl_open
+                    && matches!(active, Node::PlCurrent | Node::PlSaved(_)));
             let heading =
                 matches!(r.node, Node::NowPlaying | Node::Library | Node::Radio | Node::Playlists | Node::Youtube);
             let mut style = Style::new().fg(t.fg);
@@ -444,6 +489,8 @@ impl App {
             Node::NowPlaying => Glyphs::title(g.play, t!("Now Playing")),
             Node::Radio => Glyphs::title(g.t_radio, t!("Radio")),
             Node::Playlists => Glyphs::title(g.t_manage, t!("Playlists")),
+            Node::PlCurrent => format!("{} › {}", Glyphs::title(g.t_manage, t!("Playlists")), t!("Current")),
+            Node::PlSaved(name) => format!("{} › {name}", Glyphs::title(g.t_manage, t!("Playlists"))),
             Node::YtList(_) => format!(
                 "{} › {}",
                 Glyphs::title(g.t_youtube, t!("YouTube")),
@@ -451,5 +498,58 @@ impl App {
             ),
             _ => Glyphs::title(g.t_youtube, t!("YouTube")),
         }
+    }
+
+    /// A saved playlist's tracks (the sidebar's entry for it), read when
+    /// it's picked. Its keys are Manage's: Enter loads it, `a` appends it.
+    pub fn draw_saved_preview(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let Some(name) = self.side.preview.clone() else { return };
+        if self.saved_preview.as_ref().is_none_or(|(n, _)| *n != name) {
+            let entries = self
+                .saved
+                .iter()
+                .find(|s| s.name == name)
+                .and_then(|s| self.read_saved(&s.path).ok())
+                .map(|(e, _)| e)
+                .unwrap_or_default();
+            self.preview_state.select((!entries.is_empty()).then_some(0));
+            self.saved_preview = Some((name.clone(), entries));
+        }
+        let focused = self.focus == Focus::Playlist;
+        let entries = &self.saved_preview.as_ref().expect("just read").1;
+        let secs: f64 = entries.iter().map(Entry::secs).sum();
+        let right = t!("{n} tracks · {time}", n = entries.len(), time = hmmss(secs as u32));
+        let title = self.content_title();
+        let body = titled_pane(t, frame, area, self.body, focused, panel(t, "", focused), &title, &right);
+        self.hits.push((area, Hit::Panel(Focus::Playlist)));
+        let [list, hint] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(body);
+        frame.render_widget(
+            Line::from(t!("Enter load · a append · R rename · d delete").fg(t.dim)),
+            hint,
+        );
+        if entries.is_empty() {
+            return centered_message(t, frame, list, t!("Empty playlist"));
+        }
+        let sel = self.preview_state.selected();
+        let shown = visible_rows(self.preview_state.offset_mut(), sel, entries.len(), list.height as usize);
+        let entries = &self.saved_preview.as_ref().expect("just read").1;
+        let rows = entries[shown.clone()].iter().zip(shown.clone()).map(|(e, i)| {
+            Row::new(vec![
+                Cell::from(format!("{:>3}", i + 1)),
+                Cell::from(e.title.clone()),
+                Cell::from(e.artist.clone()),
+                Cell::from(mmss(e.secs())),
+            ])
+            .style(stripe(t, i))
+        });
+        let table = Table::new(
+            rows,
+            [Constraint::Length(3), Constraint::Fill(3), Constraint::Fill(2), Constraint::Length(6)],
+        )
+        .column_spacing(1)
+        .row_highlight_style(selection(t, focused));
+        let mut state = TableState::default().with_selected(slice_state(sel, &shown));
+        frame.render_stateful_widget(table, list, &mut state);
     }
 }

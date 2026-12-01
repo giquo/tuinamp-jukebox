@@ -1003,3 +1003,6 @@
 "Playlist · {name}" = "Playlist · {name}"
 "Radio · {name}" = "Radio · {name}"
 "Up next" = "Als Nächstes"
+"Current" = "Aktuell"
+"Empty playlist" = "Leere Playlist"
+"Enter load · a append · R rename · d delete" = "Enter laden · a anhängen · R umbenennen · d löschen"
