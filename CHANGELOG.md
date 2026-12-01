@@ -10,6 +10,11 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-01
+
+The documentation catches up with 0.14.0, and every track list shows its
+tracks' sources.
+
 ### Changed
 - Up next and a saved playlist's tracks show each track's source (a
   file of yours, or YouTube), like the playlist.
@@ -850,7 +855,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.12.0...v0.13.0
