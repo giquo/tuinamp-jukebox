@@ -2,9 +2,9 @@ use crate::app::*;
 use crate::ui::widgets::*;
 use crate::util::*;
 
-use crate::glyphs::Glyphs;
+use crate::ui::glyphs::Glyphs;
 use crate::library::browse::ArtistMode;
-use crate::theme::Theme;
+use crate::ui::theme::Theme;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -572,7 +572,7 @@ impl App {
             centered_message(t, frame, track_body, msg);
             return;
         }
-        let view = crate::columns::view(track_body.width, &mut self.track_col);
+        let view = crate::ui::columns::view(track_body.width, &mut self.track_col);
         let last = view.cols.len() - 1;
         let header = view.cols.iter().enumerate().map(|(n, c)| {
             // Arrows on the edges of the scrolling part hint at hidden
@@ -581,9 +581,9 @@ impl App {
                 true => format!("{}{}", c.header(), if b.track_desc { "▼" } else { "▲" }),
                 false => c.header().to_string(),
             };
-            if n == crate::columns::PINNED_LEFT.len() && view.more_left {
+            if n == crate::ui::columns::PINNED_LEFT.len() && view.more_left {
                 format!("◂ {name}")
-            } else if n == last - crate::columns::PINNED_RIGHT.len() && view.more_right {
+            } else if n == last - crate::ui::columns::PINNED_RIGHT.len() && view.more_right {
                 format!("{name} ▸")
             } else {
                 name.to_string()

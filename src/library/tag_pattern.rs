@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::tag_edit::{self, FIELDS, Kind, Values};
+use crate::ui::tag_edit::{self, FIELDS, Kind, Values};
 
 /// Field names, and the tag each one is.
 const NAMES: [(&str, usize); 10] = [
@@ -252,7 +252,7 @@ fn clean(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tag_edit::{ALBUM, ARTIST, TITLE, TRACK, TRACK_TOTAL, YEAR};
+    use crate::ui::tag_edit::{ALBUM, ARTIST, TITLE, TRACK, TRACK_TOTAL, YEAR};
 
     fn read(pat: &str, path: &str) -> Option<Vec<(usize, String)>> {
         Pattern::parse(pat).unwrap().read(Path::new(path))

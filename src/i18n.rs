@@ -237,8 +237,8 @@ mod tests {
 
     /// Texts translated from tables that aren't marked in the source.
     fn extra() -> Vec<String> {
-        let mut v: Vec<String> = crate::keymap::DEFS.iter().map(|d| d.desc.to_string()).collect();
-        v.extend(crate::keymap::group_names().into_iter().map(String::from));
+        let mut v: Vec<String> = crate::config::keymap::DEFS.iter().map(|d| d.desc.to_string()).collect();
+        v.extend(crate::config::keymap::group_names().into_iter().map(String::from));
         v
     }
 

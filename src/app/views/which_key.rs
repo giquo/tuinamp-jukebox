@@ -12,7 +12,16 @@
 //!
 //! A tap on one does it, for touch screens (Termux).
 
-use super::*;
+use crate::app::*;
+use crate::ui::widgets::*;
+
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::Stylize,
+    text::{Line, Span},
+    widgets::Clear,
+};
 
 /// One thing that can follow: its key (or keys, for the seeks' 0–9), what
 /// it does, whether it's the start of a longer sequence, and the key to
@@ -21,7 +30,7 @@ pub struct Hint {
     pub keys: String,
     pub what: String,
     pub group: bool,
-    pub key: Option<keymap::Key>,
+    pub key: Option<crate::config::keymap::Key>,
 }
 
 impl App {
@@ -31,19 +40,19 @@ impl App {
         let Some(p) = &self.pending else { return Vec::new() };
         let next = self.keys.next_keys(p, &self.key_contexts());
         // The ten seeks in one entry: "0–9 go to 0–90%".
-        let seek = |a: &keymap::Action| keymap::SEEKS.contains(a);
-        let seeks: Vec<keymap::Key> = next
+        let seek = |a: &crate::config::keymap::Action| crate::config::keymap::SEEKS.contains(a);
+        let seeks: Vec<crate::config::keymap::Key> = next
             .iter()
-            .filter(|(_, n)| matches!(n, keymap::Next::Action(a) if seek(a)))
+            .filter(|(_, n)| matches!(n, crate::config::keymap::Next::Action(a) if seek(a)))
             .map(|(k, _)| *k)
             .collect();
         let mut hints: Vec<Hint> = next
             .into_iter()
-            .filter(|(_, n)| !matches!(n, keymap::Next::Action(a) if seek(a)))
+            .filter(|(_, n)| !matches!(n, crate::config::keymap::Next::Action(a) if seek(a)))
             .map(|(k, next)| {
                 let (what, group) = match next {
-                    keymap::Next::Action(a) => (i18n::tr(a.def().desc), false),
-                    keymap::Next::Group(g) => (i18n::tr(g), true),
+                    crate::config::keymap::Next::Action(a) => (crate::i18n::tr(a.def().desc), false),
+                    crate::config::keymap::Next::Group(g) => (crate::i18n::tr(g), true),
                 };
                 Hint { keys: k.label(true), what: what.to_string(), group, key: Some(k) }
             })
@@ -120,13 +129,13 @@ impl App {
     }
 
     /// A tap on one of the panel's keys: as if it had been pressed.
-    pub fn tap_next_key(&mut self, key: keymap::Key) {
+    pub fn tap_next_key(&mut self, key: crate::config::keymap::Key) {
         let Some(mut seq) = self.pending.take() else { return };
         seq.push(key);
         match self.keys.resolve(&seq, &self.key_contexts()) {
-            keymap::Found::Action(a) => self.do_action(a),
-            keymap::Found::Prefix => self.pending = Some(seq),
-            keymap::Found::Nothing => {}
+            crate::config::keymap::Found::Action(a) => self.do_action(a),
+            crate::config::keymap::Found::Prefix => self.pending = Some(seq),
+            crate::config::keymap::Found::Nothing => {}
         }
     }
 }

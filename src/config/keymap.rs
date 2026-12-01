@@ -808,7 +808,8 @@ mod tests {
     #[test]
     fn every_key_reference_names_an_action() {
         // `@id`s in the cheatsheet and status line (see `Keymap::expand`).
-        let src = include_str!("main.rs");
+        let src = [include_str!("../app/views/help.rs"), include_str!("../app/draw/mod.rs")].concat();
+        assert!(src.matches("\"@").count() > 90, "the key references moved: point this test at them");
         for (i, _) in src.match_indices("\"@") {
             let text: String = src[i + 1..].chars().take_while(|c| *c != '"').collect();
             for id in text.split(|c: char| c.is_whitespace() || c == '-').filter(|w| !w.is_empty()) {

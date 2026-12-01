@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::playlist::{Entry, Playlist};
-use crate::settings_dialog::SettingsDialog;
+use crate::ui::settings_dialog::SettingsDialog;
 use ratatui::crossterm::event::KeyCode;
 
 /// A YouTube song as a playlist entry.
@@ -262,14 +262,14 @@ impl App {
         }
     }
 
-    /// `-` / `+` on "Clean up": step through `crate::settings::CLEAN_DAYS`.
+    /// `-` / `+` on "Clean up": step through `crate::config::settings::CLEAN_DAYS`.
     pub(crate) fn change_clean_days(&mut self, delta: isize) {
-        let steps = crate::settings::CLEAN_DAYS;
+        let steps = crate::config::settings::CLEAN_DAYS;
         let at = steps.iter().position(|&d| d >= self.yt_clean_days).unwrap_or(steps.len() - 1) as isize;
         self.yt_clean_days = steps[(at + delta).clamp(0, steps.len() as isize - 1) as usize];
         self.status = match self.yt_clean_days {
             0 => t!("YouTube songs stay in the cache until you delete them").into(),
-            _ => t!("YouTube songs {when} are deleted at startup", when = crate::settings_dialog::clean_days(self.yt_clean_days)),
+            _ => t!("YouTube songs {when} are deleted at startup", when = crate::ui::settings_dialog::clean_days(self.yt_clean_days)),
         };
     }
 
@@ -307,7 +307,7 @@ impl App {
                 bytes += song.bytes;
             }
         }
-        d.yt_row = crate::settings_dialog::CLEAN;
+        d.yt_row = crate::ui::settings_dialog::CLEAN;
         d.yt_top = 0;
         let size = crate::youtube::size(bytes);
         self.status = if n == 1 {
@@ -379,7 +379,7 @@ impl App {
             self.yt_recent.insert(0, old.clone());
         }
         self.yt_recent.retain(|p| *p != self.yt_profile);
-        self.yt_recent.truncate(crate::settings::RECENT_PROFILES);
+        self.yt_recent.truncate(crate::config::settings::RECENT_PROFILES);
         self.profile_changed(old);
     }
 
@@ -539,8 +539,8 @@ impl App {
     /// Settings: it closes once a profile is chosen.
     pub(crate) fn quick_yt_profile(&mut self) {
         let mut d = SettingsDialog::new(self.theme);
-        d.show(crate::settings_dialog::YOUTUBE);
-        d.picker = Some(crate::settings_dialog::ProfilePicker::new(&self.yt_profile));
+        d.show(crate::ui::settings_dialog::YOUTUBE);
+        d.picker = Some(crate::ui::settings_dialog::ProfilePicker::new(&self.yt_profile));
         d.quick = true;
         self.settings_dialog = Some(d);
     }
@@ -565,20 +565,20 @@ impl App {
 
     /// Enter in the profile picker.
     pub(crate) fn choose_yt_profile(&mut self) {
-        use crate::settings_dialog::Pick;
+        use crate::ui::settings_dialog::Pick;
         let Some(d) = &mut self.settings_dialog else { return };
         let Some(picker) = d.picker.take() else { return };
         match picker.pick(picker.row) {
             Pick::Found(i) => self.use_yt_profile(picker.found[i].profile.clone()),
             Pick::File => {
                 let start = if self.yt_profile.contains('/') && !self.yt_profile.contains(':') {
-                    crate::settings_dialog::shown_profile(&self.yt_profile)
+                    crate::ui::settings_dialog::shown_profile(&self.yt_profile)
                 } else {
                     "~/".into()
                 };
                 d.adding = Some(Field::new(&start));
             }
-            Pick::Type => d.adding = Some(Field::new(&crate::settings_dialog::shown_profile(&self.yt_profile))),
+            Pick::Type => d.adding = Some(Field::new(&crate::ui::settings_dialog::shown_profile(&self.yt_profile))),
             Pick::None => self.use_yt_profile(String::new()),
         }
     }
@@ -651,7 +651,7 @@ impl App {
 
     /// Ctrl+v: play the YouTube link on the clipboard.
     pub(crate) fn play_clipboard(&mut self) {
-        match crate::clipboard::paste() {
+        match crate::system::clipboard::paste() {
             Ok(text) => match crate::youtube::id_from_link(&text) {
                 Some(id) => self.play_link(&id),
                 None => self.status = t!("There's no YouTube link on the clipboard").into(),
@@ -687,7 +687,7 @@ impl App {
         let Some(id) = crate::youtube::id_of(&path) else {
             return self.status = t!("That's not a YouTube song: it has no link").into();
         };
-        self.status = match crate::clipboard::copy(&crate::youtube::link(id)) {
+        self.status = match crate::system::clipboard::copy(&crate::youtube::link(id)) {
             Ok(_) if title.is_empty() => t!("Copied its YouTube link").into(),
             Ok(_) => t!("Copied the link to “{title}”", title = title),
             Err(e) => t!("Clipboard: {e}", e = e),

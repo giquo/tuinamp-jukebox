@@ -10,13 +10,13 @@ use ratatui::{
 
 impl App {
     pub(crate) fn run(&mut self, terminal: &mut DefaultTerminal) -> Result<()> {
-        match crate::remote::Server::start() {
+        match crate::system::remote::Server::start() {
             Ok(server) => {
                 self.remote = Some(server);
                 // Only the first tuinamp registers, so media keys go to it.
                 #[cfg(target_os = "linux")]
                 {
-                    self.mpris = crate::mpris::Mpris::start();
+                    self.mpris = crate::system::mpris::Mpris::start();
                 }
             }
             Err(e) => self.status = t!("Media keys off: {e}", e = e),
@@ -72,7 +72,7 @@ impl App {
         self.stop_radio();
         self.save_session();
         if self.termux && self.notified.is_some() {
-            crate::remote::remove_notification();
+            crate::system::remote::remove_notification();
         }
         Ok(())
     }
@@ -111,8 +111,8 @@ impl App {
         any
     }
 
-    pub(crate) fn run_cmd(&mut self, cmd: crate::remote::Cmd) {
-        use crate::remote::Cmd;
+    pub(crate) fn run_cmd(&mut self, cmd: crate::system::remote::Cmd) {
+        use crate::system::remote::Cmd;
         match cmd {
             Cmd::PlayPause => self.toggle_play(),
             Cmd::Play if !self.playing => self.toggle_play(),
@@ -158,7 +158,7 @@ impl App {
                 && (live || (self.position - expected).abs() < 2.0)
         });
         if !fresh {
-            let track = now.as_ref().map(|n| crate::mpris::Track {
+            let track = now.as_ref().map(|n| crate::system::mpris::Track {
                 title: &n.title,
                 artist: &n.artist,
                 album: &n.album,
@@ -182,8 +182,8 @@ impl App {
             return;
         }
         match np {
-            Some(n) => crate::remote::notify(&n.title, &n.artist, self.playing),
-            None => crate::remote::notify("TUInamp Jukebox", t!("Nothing loaded"), false),
+            Some(n) => crate::system::remote::notify(&n.title, &n.artist, self.playing),
+            None => crate::system::remote::notify("TUInamp Jukebox", t!("Nothing loaded"), false),
         }
         self.notified = Some(now);
     }
@@ -248,9 +248,9 @@ impl App {
         let cached = self.db.as_ref().zip(fingerprint(&path)).and_then(|(db, (mtime, size))| {
             crate::library::db::load_waveform(db, &path, mtime, size)
         });
-        match cached.as_deref().and_then(crate::waveform::Waveform::from_bytes) {
+        match cached.as_deref().and_then(crate::audio::waveform::Waveform::from_bytes) {
             Some(w) => self.waveform = Some((path, w)),
-            None => self.wave_job = Some((path.clone(), crate::waveform::spawn(path))),
+            None => self.wave_job = Some((path.clone(), crate::audio::waveform::spawn(path))),
         }
     }
 
@@ -262,7 +262,7 @@ impl App {
             return;
         }
         self.trim_at = None;
-        crate::memory::trim();
+        crate::system::memory::trim();
     }
 
     /// When the current track changes, start reading its cover (and restart
@@ -271,7 +271,7 @@ impl App {
         let current = self.queue().current_entry().map(|e| e.path.clone());
         if current != self.cover_for {
             self.cover = None;
-            self.cover_rx = current.clone().map(crate::art::spawn_load);
+            self.cover_rx = current.clone().map(crate::ui::art::spawn_load);
             self.cover_for = current;
             self.marquee_start = Instant::now();
             self.trim_at = Some(Instant::now() + TRIM_AFTER);

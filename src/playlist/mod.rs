@@ -4,6 +4,9 @@
 //! No drawing or key handling here, just the list logic, so it can be
 //! tested on its own (`cargo test`).
 
+pub mod saved;
+pub mod shuffle;
+
 use std::{
     collections::{BTreeSet, HashSet},
     ops::Range,

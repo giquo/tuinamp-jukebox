@@ -9,7 +9,7 @@ use crate::ui::{dialogs::*, widgets::*};
 use crate::util::*;
 use std::time::{Duration, Instant};
 
-use crate::help::draw_help;
+use crate::app::views::help::draw_help;
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Rect},
@@ -151,7 +151,7 @@ impl App {
         } else if let Some(h) = &mut self.help {
             self.animating |= draw_help(t, frame, area, h, &self.keys);
         } else if self.settings_dialog.is_some() {
-            let view = crate::settings_dialog::View {
+            let view = crate::ui::settings_dialog::View {
                 folders: self.folder_info(),
                 from_cli: self.roots_from_cli,
                 current_theme: self.theme,
@@ -177,7 +177,7 @@ impl App {
                 ),
             };
             if let Some(d) = &self.settings_dialog
-                && d.page() == crate::settings_dialog::YOUTUBE
+                && d.page() == crate::ui::settings_dialog::YOUTUBE
                 && d.yt_cache.is_none()
             {
                 let cache = self.read_yt_cache();
@@ -188,16 +188,16 @@ impl App {
                 }
             }
             if let Some(d) = &mut self.settings_dialog {
-                crate::settings_dialog::draw(t, frame, area, d, &view, &mut self.hits);
+                crate::ui::settings_dialog::draw(t, frame, area, d, &view, &mut self.hits);
             }
         } else if let Some(ed) = &mut self.tag_edit {
-            crate::tag_edit::draw(t, frame, area, ed, &mut self.hits);
+            crate::ui::tag_edit::draw(t, frame, area, ed, &mut self.hits);
         } else if let Some(d) = &self.name_dialog {
             draw_name_dialog(t, frame, area, d, self.playlist.len());
         } else if let Some(d) = &self.ab_dialog {
             draw_ab_dialog(t, frame, area, d);
         } else if let Some(d) = &self.eq_dialog {
-            crate::eq_dialog::draw(t, frame, area, d, &self.eq, &mut self.hits);
+            crate::ui::eq_dialog::draw(t, frame, area, d, &self.eq, &mut self.hits);
         } else if let Some(c) = &self.confirm {
             draw_confirm(t, frame, area, c, self.playlist_name.as_deref());
         } else if let Some(ed) = &self.station_edit {
@@ -218,25 +218,25 @@ impl App {
         // right. The current playlist and the queue are hidden for now.
         // Narrow: the view takes the width, and the sidebar is a drawer
         // over it while it has focus.
-        self.side.narrow = area.width < crate::sidebar::DRAWER_BELOW;
+        self.side.narrow = area.width < crate::app::views::sidebar::DRAWER_BELOW;
         if self.side.narrow {
             self.draw_view(frame, area);
             if self.side.now_playing && !self.player_top {
                 // Now Playing has no title row to put ☰ in: over the
                 // Player's free top row.
-                let menu = crate::sidebar::menu_hit(area, self.t().base.is_none());
+                let menu = crate::app::views::sidebar::menu_hit(area, self.t().base.is_none());
                 frame.render_widget(Span::from("☰").fg(self.t().accent).bold(), menu);
             }
-            self.hits.push((crate::sidebar::menu_hit(area, self.t().base.is_none()), Hit::Panel(Focus::Sidebar)));
+            self.hits.push((crate::app::views::sidebar::menu_hit(area, self.t().base.is_none()), Hit::Panel(Focus::Sidebar)));
             if self.focus == Focus::Sidebar {
-                let drawer = Rect { width: crate::sidebar::SIDEBAR_WIDTH.min(area.width), ..area };
+                let drawer = Rect { width: crate::app::views::sidebar::SIDEBAR_WIDTH.min(area.width), ..area };
                 frame.render_widget(Clear, drawer);
                 self.draw_sidebar(frame, drawer);
             }
             return;
         }
         let [side, content] =
-            Layout::horizontal([Constraint::Length(crate::sidebar::width_for(area.width)), Constraint::Fill(1)]).areas(area);
+            Layout::horizontal([Constraint::Length(crate::app::views::sidebar::width_for(area.width)), Constraint::Fill(1)]).areas(area);
         self.draw_sidebar(frame, side);
         self.draw_view(frame, content);
     }
@@ -374,7 +374,7 @@ impl App {
         // The keys that can follow are in the panel (see `which_key`).
         let pending_keys: Vec<(String, String)> = vec![("Esc".into(), t!("cancel").into())];
         let settings_keys: &[(&str, &str)] = match &self.settings_dialog {
-            Some(d) if d.adding.is_some() && d.page() != crate::settings_dialog::LIBRARY => {
+            Some(d) if d.adding.is_some() && d.page() != crate::ui::settings_dialog::LIBRARY => {
                 &[("Tab", n!("complete")), ("⏎", n!("save")), ("^u", n!("clear")), ("Esc", n!("cancel"))]
             }
             Some(d) if d.adding.is_some() => &[("Tab", n!("complete")), ("⏎", n!("add")), ("^u", n!("clear")), ("Esc", n!("cancel"))],
@@ -382,21 +382,21 @@ impl App {
             Some(d) if d.confirm_clear => &[("y", n!("delete all")), ("n", n!("keep"))],
             Some(d) if d.picker.is_some() && d.quick => &[("jk", n!("move")), ("⏎", n!("choose")), ("Esc", n!("close"))],
             Some(d) if d.picker.is_some() => &[("jk", n!("move")), ("⏎", n!("choose")), ("Esc", n!("back"))],
-            Some(d) if d.page() == crate::settings_dialog::YOUTUBE && d.yt_row == crate::settings_dialog::PROFILE => &[
+            Some(d) if d.page() == crate::ui::settings_dialog::YOUTUBE && d.yt_row == crate::ui::settings_dialog::PROFILE => &[
                 ("jk", n!("move")),
                 ("⏎", n!("choose")),
                 ("d", n!("no profile")),
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.page() == crate::settings_dialog::YOUTUBE && d.yt_row == crate::settings_dialog::CLEAN => &[
+            Some(d) if d.page() == crate::ui::settings_dialog::YOUTUBE && d.yt_row == crate::ui::settings_dialog::CLEAN => &[
                 ("jk", n!("move")),
                 ("-+", n!("days")),
                 ("D", n!("delete all")),
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.page() == crate::settings_dialog::YOUTUBE => &[
+            Some(d) if d.page() == crate::ui::settings_dialog::YOUTUBE => &[
                 ("jk", n!("move")),
                 ("hl", n!("scroll name")),
                 ("s", n!("sort by")),
@@ -407,7 +407,7 @@ impl App {
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.page() == crate::settings_dialog::RADIO => &[
+            Some(d) if d.page() == crate::ui::settings_dialog::RADIO => &[
                 ("jk", n!("move")),
                 ("⏎", n!("edit")),
                 ("d", n!("default folder")),
@@ -415,23 +415,23 @@ impl App {
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.page() == crate::settings_dialog::PLAYBACK && d.playback_row == crate::settings_dialog::LARRY_ANIMATION => &[
+            Some(d) if d.page() == crate::ui::settings_dialog::PLAYBACK && d.playback_row == crate::ui::settings_dialog::LARRY_ANIMATION => &[
                 ("jk", n!("move")),
                 ("⏎", n!("on / off")),
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.page() == crate::settings_dialog::PLAYBACK => &[
+            Some(d) if d.page() == crate::ui::settings_dialog::PLAYBACK => &[
                 ("jk", n!("move")),
                 ("-+", n!("0.1 s")),
                 ("d", n!("off")),
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.page() == crate::settings_dialog::LANGUAGE => {
+            Some(d) if d.page() == crate::ui::settings_dialog::LANGUAGE => {
                 &[("jk", n!("move")), ("⏎", n!("apply")), ("Tab", n!("next tab")), ("Esc", n!("close"))]
             }
-            Some(d) if d.page() == crate::settings_dialog::THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == crate::theme_edit::FILE) => &[
+            Some(d) if d.page() == crate::ui::settings_dialog::THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == crate::ui::theme_edit::FILE) => &[
                 ("hl", n!("move")),
                 ("v", n!("select")),
                 ("y", n!("copy")),
@@ -439,10 +439,10 @@ impl App {
                 ("⏎", n!("save")),
                 ("Esc", n!("cancel")),
             ],
-            Some(d) if d.page() == crate::settings_dialog::THEME && d.theme_edit.is_some() => {
+            Some(d) if d.page() == crate::ui::settings_dialog::THEME && d.theme_edit.is_some() => {
                 &[("↑↓ Tab", n!("fields")), ("⏎", n!("save")), ("Esc", n!("cancel"))]
             }
-            Some(d) if d.page() == crate::settings_dialog::THEME => &[
+            Some(d) if d.page() == crate::ui::settings_dialog::THEME => &[
                 ("jk", n!("move")),
                 ("⏎", n!("apply")),
                 ("n", n!("new")),

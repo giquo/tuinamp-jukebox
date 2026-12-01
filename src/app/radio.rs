@@ -1,8 +1,9 @@
 use crate::app::*;
+use crate::ui::widgets::Field;
 use crate::util::*;
 use std::time::Instant;
 
-use crate::player::Audio;
+use crate::audio::player::Audio;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {

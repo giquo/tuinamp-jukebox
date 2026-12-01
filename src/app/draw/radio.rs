@@ -2,7 +2,7 @@ use crate::app::*;
 use crate::ui::widgets::*;
 use crate::util::*;
 
-use crate::glyphs::Glyphs;
+use crate::ui::glyphs::Glyphs;
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},

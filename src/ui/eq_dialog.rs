@@ -1,7 +1,7 @@
 //! `E`: the equalizer dialog. Ten sliders and the preamp, a preset list,
 //! and saving the curve as a preset of your own.
 //!
-//! Every change is heard at once (see `eq`); `main.rs` hands the new
+//! Every change is heard at once (see `eq`); `App` (`app/eq_ab.rs`) hands the new
 //! curve to the player whenever `on_key` or `on_tap` says it changed.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -14,9 +14,9 @@ use ratatui::{
 };
 
 use crate::{
-    Field, Hit,
-    eq::{self, Curve, MAX_DB},
-    theme::Theme,
+    ui::widgets::Field, app::Hit,
+    audio::eq::{self, Curve, MAX_DB},
+    ui::theme::Theme,
 };
 
 /// The equalizer as set: kept in state.toml (the curve) and config.toml
@@ -366,7 +366,7 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, d: &EqDialog, eq: &Eq, hit
     } else {
         t!(" o on/off · p presets · s save · Esc close ")
     };
-    let block = crate::dialog_box(t, t!(" Equalizer "))
+    let block = crate::ui::widgets::dialog_box(t, t!(" Equalizer "))
         .title_bottom(Line::from(hint.fg(t.dim)).right_aligned());
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);
@@ -382,7 +382,7 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, d: &EqDialog, eq: &Eq, hit
 
     // The top line: on / off, the preset, and the slider picked.
     let on_off = if eq.on { t!("ON") } else { t!("OFF") };
-    let chip = crate::toggle(t, on_off.to_string(), eq.on);
+    let chip = crate::ui::widgets::toggle(t, on_off.to_string(), eq.on);
     let chip_width = chip.width() as u16;
     let preset = Span::from(t!("Preset: ")).fg(t.muted);
     let name = Span::from(eq.preset_label()).fg(t.fg).bold();
@@ -465,7 +465,7 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, d: &EqDialog, eq: &Eq, hit
                 frame.render_widget(Line::from(format!(" {e}").fg(crate::radio::art::REC_RED)), labels);
             }
             let w = keys.width.saturating_sub(10) as usize;
-            frame.render_widget(crate::field_line(t, t!("Name"), 6, &n.field, true, w), keys);
+            frame.render_widget(crate::ui::widgets::field_line(t, t!("Name"), 6, &n.field, true, w), keys);
         }
         None => {
             let text = t!(" h l band · j k ±1 dB · J K ±3 · 0 zero · r flat");

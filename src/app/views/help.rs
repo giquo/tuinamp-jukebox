@@ -15,9 +15,19 @@
 //!   ╰ TUInamp Jukebox 0.12.0  ↑↓ move · Enter run/open · … ─╯
 //! ```
 
+use crate::app::*;
+use crate::ui::widgets::*;
 use std::collections::HashSet;
 
-use super::*;
+use crate::ui::theme::Theme;
+use ratatui::{
+    Frame,
+    crossterm::event::KeyCode,
+    layout::{Constraint, Flex, Layout, Rect},
+    style::Stylize,
+    text::{Line, Span},
+    widgets::Clear,
+};
 
 /// The F1 cheatsheet: sections of (keys, what they do).
 pub(crate) const HELP: &[(&str, &[(&str, &str)])] = &[
@@ -284,7 +294,7 @@ pub struct Help {
     /// The section for where it was opened: first, and named in the title.
     pub first: usize,
     /// The row the cursor was on last drawn, and since when: a line too
-    /// long for the box slides from its start (see `crate::fit`).
+    /// long for the box slides from its start (see `crate::util::fit`).
     since_row: usize,
     since: Option<std::time::Instant>,
 }
@@ -292,7 +302,7 @@ pub struct Help {
 /// A row of the list.
 pub enum HelpRow {
     Head { sec: usize, name: &'static str, count: usize, open: bool },
-    Key { sec: usize, keys: String, desc: &'static str, action: Option<keymap::Action> },
+    Key { sec: usize, keys: String, desc: &'static str, action: Option<crate::config::keymap::Action> },
 }
 
 impl HelpRow {
@@ -311,13 +321,13 @@ fn short_name(name: &str) -> &str {
 
 /// The rows shown: the first section, then the rest in order; while
 /// searching, only matching keys, in open sections.
-pub fn help_rows(keymap: &keymap::Keymap, h: &Help) -> Vec<HelpRow> {
-    let words: Vec<String> = library::normalize(&h.filter).split_whitespace().map(str::to_owned).collect();
+pub fn help_rows(keymap: &crate::config::keymap::Keymap, h: &Help) -> Vec<HelpRow> {
+    let words: Vec<String> = crate::library::normalize(&h.filter).split_whitespace().map(str::to_owned).collect();
     let order = std::iter::once(h.first).chain((0..HELP.len()).filter(|&i| i != h.first));
     let mut rows = Vec::new();
     for sec in order {
         let (name, keys) = HELP[sec];
-        let name = i18n::tr(name);
+        let name = crate::i18n::tr(name);
         let keys: Vec<HelpRow> = keys
             .iter()
             .map(|&(k, d)| {
@@ -326,14 +336,14 @@ pub fn help_rows(keymap: &keymap::Keymap, h: &Help) -> Vec<HelpRow> {
                 let action = k
                     .strip_prefix('@')
                     .filter(|id| !id.contains(' ') && !id.contains('@'))
-                    .and_then(|id| keymap::DEFS.iter().find(|def| def.id() == id))
+                    .and_then(|id| crate::config::keymap::DEFS.iter().find(|def| def.id() == id))
                     .map(|def| def.action);
-                let keys = if k.contains('@') { keymap.expand(k, false) } else { i18n::tr(k).to_string() };
-                HelpRow::Key { sec, keys, desc: if d.is_empty() { d } else { i18n::tr(d) }, action }
+                let keys = if k.contains('@') { keymap.expand(k, false) } else { crate::i18n::tr(k).to_string() };
+                HelpRow::Key { sec, keys, desc: if d.is_empty() { d } else { crate::i18n::tr(d) }, action }
             })
             .filter(|r| {
                 let HelpRow::Key { keys, desc, .. } = r else { return false };
-                let hay = library::normalize(&format!("{name} {keys} {desc}"));
+                let hay = crate::library::normalize(&format!("{name} {keys} {desc}"));
                 words.iter().all(|w| hay.contains(w.as_str()))
             })
             .collect();
@@ -465,13 +475,13 @@ impl App {
 }
 
 /// Returns whether a line slides (so the screen has to keep being drawn).
-pub fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &keymap::Keymap) -> bool {
+pub fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &crate::config::keymap::Keymap) -> bool {
     let mut moving = false;
     draw_help_box(t, frame, area, h, keymap, &mut moving);
     moving
 }
 
-fn draw_help_box(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &keymap::Keymap, moving: &mut bool) {
+fn draw_help_box(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &crate::config::keymap::Keymap, moving: &mut bool) {
     let rows = help_rows(keymap, h);
     // Most of the screen: datarig's is a big box over the panels.
     let width = area.width.saturating_sub(4).clamp(40.min(area.width), 100);
@@ -480,7 +490,7 @@ fn draw_help_box(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap:
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
 
-    let context = short_name(i18n::tr(HELP[h.first].0));
+    let context = short_name(crate::i18n::tr(HELP[h.first].0));
     let hint = if h.typing {
         t!(" type to search · Enter keep · Esc clear ")
     } else {
@@ -546,8 +556,8 @@ fn draw_help_box(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap:
             HelpRow::Key { keys, desc, .. } => {
                 // Cut with …, or sliding on the cursor's row.
                 let scroll = selected.then(|| since.elapsed());
-                let (desc, m1) = crate::fit(desc, desc_area.width.saturating_sub(3) as usize, scroll);
-                let (keys, m2) = crate::fit(keys, keys_area.width as usize, scroll);
+                let (desc, m1) = crate::util::fit(desc, desc_area.width.saturating_sub(3) as usize, scroll);
+                let (keys, m2) = crate::util::fit(keys, keys_area.width as usize, scroll);
                 *moving |= m1 || m2;
                 frame.render_widget(Line::from(format!("   {desc}").fg(t.fg)), desc_area);
                 frame.render_widget(Line::from(keys.fg(t.search).bold()), keys_area);

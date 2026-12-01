@@ -3,7 +3,7 @@ use crate::ui::widgets::*;
 use crate::util::*;
 
 use crate::playlist::Entry;
-use crate::theme::Theme;
+use crate::ui::theme::Theme;
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},
@@ -35,7 +35,7 @@ impl App {
         // controls on one row, like the transport bar's.
         let (_, modes_width, _) = self.control_widths();
         let [head, track, _, seek, controls] = Layout::vertical([
-            Constraint::Min(crate::art::ROWS),
+            Constraint::Min(crate::ui::art::ROWS),
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Length(SEEK_ROWS),
@@ -134,12 +134,12 @@ impl App {
         // Larry, when there's no art: asleep without music, else going
         // round his looks (so the screen keeps being drawn).
         let eyes = if !self.playing {
-            crate::larry::EYES_ASLEEP
+            crate::ui::larry::EYES_ASLEEP
         } else if !self.larry_animation {
-            crate::larry::EYES_OPEN
+            crate::ui::larry::EYES_OPEN
         } else {
             self.animating |= radio || self.cover.is_none();
-            crate::larry::eyes_at(self.started.elapsed().as_millis() as u64)
+            crate::ui::larry::eyes_at(self.started.elapsed().as_millis() as u64)
         };
         let entry = if radio { None } else { self.queue().current_entry() };
         match &self.cover {
@@ -328,7 +328,7 @@ impl App {
     /// known, else a plain bar on the bottom row. The time so far on the left, the
     /// length on the right, both in columns as wide as the longest time can
     /// be, so the bar doesn't change size as the numbers do.
-    pub(crate) fn draw_seek(&mut self, frame: &mut Frame, area: Rect, len: f64, wave: Option<&crate::waveform::Waveform>) {
+    pub(crate) fn draw_seek(&mut self, frame: &mut Frame, area: Rect, len: f64, wave: Option<&crate::audio::waveform::Waveform>) {
         let t = self.t();
         let top = Rect { height: 1, ..area };
         let bottom = Rect { y: area.bottom().saturating_sub(1), height: 1, ..area };

@@ -12,8 +12,8 @@ use ratatui::{layout::Constraint, style::Stylize, widgets::Cell};
 
 use crate::{
     library::{Item, browse::TrackSort},
-    mmss,
-    theme::Theme,
+    util::mmss,
+    ui::theme::Theme,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -104,7 +104,7 @@ impl Col {
     }
 
     /// The cell in a column `width` wide: the text columns cut with `…`,
-    /// or sliding on the selected row (`scroll`, see `crate::fit`). The
+    /// or sliding on the selected row (`scroll`, see `crate::util::fit`). The
     /// second value: it slides.
     pub fn cell_fit<'a>(self, it: &'a Item, t: &Theme, width: usize, scroll: Option<std::time::Duration>) -> (Cell<'a>, bool) {
         let text = match self {
@@ -114,7 +114,7 @@ impl Col {
             Col::Genre => it.track.genre.as_deref().unwrap_or(""),
             _ => return (self.cell(it, t), false),
         };
-        let (text, moving) = crate::fit(text, width, scroll);
+        let (text, moving) = crate::util::fit(text, width, scroll);
         let cell = Cell::from(text);
         let cell = match self {
             Col::Artist => cell.fg(t.muted),

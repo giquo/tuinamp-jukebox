@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{playlist::Entry, saved};
+use crate::{playlist::Entry, playlist::saved};
 
 /// What's kept besides the tracks themselves.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -34,8 +34,8 @@ use ratatui::{
 };
 
 use crate::{
-    spectrum::{F_MAX, F_MIN},
-    theme::Theme,
+    audio::spectrum::{F_MAX, F_MIN},
+    ui::theme::Theme,
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]

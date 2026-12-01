@@ -20,7 +20,7 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use crate::theme::Theme;
+use crate::ui::theme::Theme;
 
 pub const WIDTH: u16 = 32;
 pub const HEIGHT: u16 = 12;
@@ -179,7 +179,7 @@ fn grille_cell(t: &Theme, level: Option<f32>, row: usize, col: usize) -> Span<'s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::THEMES;
+    use crate::ui::theme::THEMES;
 
     #[test]
     fn every_row_is_the_same_width() {

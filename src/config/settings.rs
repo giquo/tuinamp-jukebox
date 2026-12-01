@@ -27,15 +27,15 @@ use std::{
 use toml_edit::{Array, DocumentMut, Item, TableLike, Value};
 
 use crate::{
-    Repeat,
+    app::Repeat,
     library::{
         self,
         browse::{AlbumSort, ArtistMode, TrackSort},
     },
-    eq::Curve,
+    audio::eq::Curve,
     radio::{self, record::MAX_BACK_MINUTES},
-    settings_dialog::{expand, tilde},
-    theme,
+    ui::settings_dialog::{expand, tilde},
+    ui::theme,
 };
 
 #[derive(Clone, PartialEq)]
@@ -71,9 +71,9 @@ pub struct Settings {
     /// switches between these and `yt_profile`).
     pub yt_recent: Vec<String>,
     /// The visualizer's look (`␣ v` goes to the next).
-    pub visualizer: crate::visualizer::Mode,
+    pub visualizer: crate::ui::visualizer::Mode,
     /// Nerd Font, Unicode or ASCII icons.
-    pub glyphs: crate::glyphs::Mode,
+    pub glyphs: crate::ui::glyphs::Mode,
     /// The language of the app's texts.
     pub language: crate::i18n::Lang,
     /// The equalizer: on or off, its curve, and the preset it came from
@@ -135,8 +135,8 @@ impl Default for Settings {
             yt_clean_days: 0,
             yt_profile: String::new(),
             yt_recent: Vec::new(),
-            visualizer: crate::visualizer::Mode::Bars,
-            glyphs: crate::glyphs::Mode::Nerd,
+            visualizer: crate::ui::visualizer::Mode::Bars,
+            glyphs: crate::ui::glyphs::Mode::Nerd,
             language: crate::i18n::Lang::En,
             eq_on: false,
             eq_curve: Curve::FLAT,
@@ -533,7 +533,7 @@ fn read_config(text: &str, s: &mut Settings) -> Result<(), String> {
     if let Some(l) = doc.get("language").and_then(Item::as_str).and_then(crate::i18n::Lang::parse) {
         s.language = l;
     }
-    if let Some(g) = doc.get("glyphs").and_then(Item::as_str).and_then(crate::glyphs::Mode::parse) {
+    if let Some(g) = doc.get("glyphs").and_then(Item::as_str).and_then(crate::ui::glyphs::Mode::parse) {
         s.glyphs = g;
     }
     if let Some(t) = number(doc.get("fade_out")).and_then(secs_to_tenths) {
@@ -618,7 +618,7 @@ fn read_state(text: &str, s: &mut Settings) -> Result<(), toml_edit::TomlError> 
     s.shuffle = bool_of("shuffle").unwrap_or(s.shuffle);
     s.repeat = str_of("repeat").and_then(repeat_parse).unwrap_or(s.repeat);
     s.show_remaining = bool_of("show_remaining").unwrap_or(s.show_remaining);
-    s.visualizer = str_of("visualizer").and_then(crate::visualizer::Mode::parse).unwrap_or(s.visualizer);
+    s.visualizer = str_of("visualizer").and_then(crate::ui::visualizer::Mode::parse).unwrap_or(s.visualizer);
     s.album_sort = str_of("album_sort").and_then(album_sort_parse).unwrap_or(s.album_sort);
     s.track_sort = str_of("track_sort").and_then(TrackSort::parse).unwrap_or(s.track_sort);
     s.track_desc = bool_of("track_desc").unwrap_or(s.track_desc);
@@ -681,7 +681,7 @@ fn parse_legacy(text: &str) -> Settings {
             "crossfade" => s.crossfade = parse_tenths(value).unwrap_or(s.crossfade),
             "youtube_clean_days" => s.yt_clean_days = value.parse().unwrap_or(s.yt_clean_days),
             "youtube_profile" => s.yt_profile = value.to_string(),
-            "visualizer" => s.visualizer = crate::visualizer::Mode::parse(value).unwrap_or(s.visualizer),
+            "visualizer" => s.visualizer = crate::ui::visualizer::Mode::parse(value).unwrap_or(s.visualizer),
             "youtube_recent_profile" if !value.is_empty() => {
                 if !s.yt_recent.iter().any(|p| p == value) && s.yt_recent.len() < RECENT_PROFILES {
                     s.yt_recent.push(value.to_string());
@@ -726,8 +726,8 @@ mod tests {
             yt_clean_days: 90,
             yt_profile: "chrome:Profile 1".into(),
             yt_recent: vec!["firefox:/home/me/.mozilla/firefox/x.default".into(), "/home/me/cookies.txt".into()],
-            visualizer: crate::visualizer::Mode::Scope,
-            glyphs: crate::glyphs::Mode::Ascii,
+            visualizer: crate::ui::visualizer::Mode::Scope,
+            glyphs: crate::ui::glyphs::Mode::Ascii,
             language: crate::i18n::Lang::Pt,
             eq_on: true,
             eq_curve: Curve { preamp: -3.5, bands: [6.0, 5.0, 3.0, 0.0, 0.0, -2.0, -2.0, 0.0, 3.0, 12.0] },

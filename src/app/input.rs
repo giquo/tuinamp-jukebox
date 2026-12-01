@@ -3,7 +3,7 @@ use crate::ui::widgets::*;
 
 use crate::library::browse::{AlbumSort, ArtistMode};
 use crate::playlist::Entry;
-use crate::settings_dialog::SettingsDialog;
+use crate::ui::settings_dialog::SettingsDialog;
 use ratatui::{
     crossterm::event::{KeyCode, KeyEvent, MouseButton, MouseEvent, MouseEventKind},
     layout::{Position, Rect},
@@ -133,7 +133,7 @@ impl App {
             Confirm::Load(_) => self.load_saved(false, true),
             Confirm::Close => self.close_playlist(true),
             Confirm::Delete(name) => {
-                match std::fs::remove_file(crate::saved::file_for(&self.playlists_dir, &name)) {
+                match std::fs::remove_file(crate::playlist::saved::file_for(&self.playlists_dir, &name)) {
                     Ok(()) => {
                         // The playlist itself stays; it's Untitled now.
                         if self.playlist_name.as_deref() == Some(name.as_str()) {
@@ -184,8 +184,8 @@ impl App {
                     d.on_tap(&mut self.eq, hit, rect, pos.y)
                 }
                 // A tap outside closes it (not while typing a name).
-                (MouseEventKind::Down(_), None) if !d.typing() => crate::eq_dialog::Outcome::Close,
-                _ => crate::eq_dialog::Outcome::Nothing,
+                (MouseEventKind::Down(_), None) if !d.typing() => crate::ui::eq_dialog::Outcome::Close,
+                _ => crate::ui::eq_dialog::Outcome::Nothing,
             };
             return self.eq_outcome(outcome);
         }
@@ -295,7 +295,7 @@ impl App {
             Hit::About => {
                 self.open_settings();
                 if let Some(d) = &mut self.settings_dialog {
-                    d.show(crate::settings_dialog::ABOUT);
+                    d.show(crate::ui::settings_dialog::ABOUT);
                 }
             }
             Hit::Mute => {
@@ -521,7 +521,7 @@ impl App {
         if let Some(forward) = self.find_letter.take() {
             return self.find_letter_key(forward, key);
         }
-        let k = crate::keymap::Key::from(key);
+        let k = crate::config::keymap::Key::from(key);
         let seq = match self.pending.take() {
             Some(mut seq) => {
                 seq.push(k);
@@ -553,16 +553,16 @@ impl App {
             }
         };
         match self.keys.resolve(&seq, &self.key_contexts()) {
-            crate::keymap::Found::Action(a) => self.do_action(a),
-            crate::keymap::Found::Prefix => self.pending = Some(seq),
-            crate::keymap::Found::Nothing => {}
+            crate::config::keymap::Found::Action(a) => self.do_action(a),
+            crate::config::keymap::Found::Prefix => self.pending = Some(seq),
+            crate::config::keymap::Found::Nothing => {}
         }
     }
 
     /// Where keys are typed, for the keymap: the most specific place
     /// first, Global last.
-    pub(crate) fn key_contexts(&self) -> Vec<crate::keymap::Ctx> {
-        use crate::keymap::Ctx;
+    pub(crate) fn key_contexts(&self) -> Vec<crate::config::keymap::Ctx> {
+        use crate::config::keymap::Ctx;
         let in_lib = matches!(self.focus, Focus::Library(_));
         let mut ctxs = Vec::with_capacity(3);
         match self.focus {
@@ -581,8 +581,8 @@ impl App {
     }
 
     /// Do what a key does (see `keymap`).
-    pub(crate) fn do_action(&mut self, action: crate::keymap::Action) {
-        use crate::keymap::Action as A;
+    pub(crate) fn do_action(&mut self, action: crate::config::keymap::Action) {
+        use crate::config::keymap::Action as A;
         match action {
             A::Down => self.scroll(1),
             A::Up => self.scroll(-1),
@@ -601,24 +601,24 @@ impl App {
             // Youtube (the main panel, on the left), 7-9 Playlist / Manage
             // / Queue (the panel on the right). Focus goes there too.
             A::TabNowPlaying => self.go_now_playing_view(),
-            A::TabLibrary => self.go_view(crate::sidebar::Node::Lib(crate::sidebar::LibEntry::of(&self.browser))),
-            A::TabRadio | A::GoRadio => self.go_view(crate::sidebar::Node::Radio),
-            A::TabPlaylists | A::GoPlaylist => self.go_view(crate::sidebar::Node::PlCurrent),
-            A::TabYoutube | A::GoYoutube => self.go_view(crate::sidebar::Node::Youtube),
+            A::TabLibrary => self.go_view(crate::app::views::sidebar::Node::Lib(crate::app::views::sidebar::LibEntry::of(&self.browser))),
+            A::TabRadio | A::GoRadio => self.go_view(crate::app::views::sidebar::Node::Radio),
+            A::TabPlaylists | A::GoPlaylist => self.go_view(crate::app::views::sidebar::Node::PlCurrent),
+            A::TabYoutube | A::GoYoutube => self.go_view(crate::app::views::sidebar::Node::Youtube),
             A::GoCurrent => self.go_to_current(),
             A::GoNowPlaying => self.go_now_playing(),
             A::GoArtists => {
                 let e = match self.browser.mode {
-                    ArtistMode::Artist => crate::sidebar::LibEntry::Artist,
-                    ArtistMode::AlbumArtist => crate::sidebar::LibEntry::AlbumArtist,
+                    ArtistMode::Artist => crate::app::views::sidebar::LibEntry::Artist,
+                    ArtistMode::AlbumArtist => crate::app::views::sidebar::LibEntry::AlbumArtist,
                 };
-                self.go_view(crate::sidebar::Node::Lib(e))
+                self.go_view(crate::app::views::sidebar::Node::Lib(e))
             }
-            A::GoAlbums => self.go_view(crate::sidebar::Node::Lib(crate::sidebar::LibEntry::Album)),
-            A::GoRecentlyAdded => self.go_view(crate::sidebar::Node::Lib(crate::sidebar::LibEntry::RecentlyAdded)),
-            A::GoRecentlyPlayed => self.go_view(crate::sidebar::Node::Lib(crate::sidebar::LibEntry::RecentlyPlayed)),
-            A::GoNeverPlayed => self.go_view(crate::sidebar::Node::Lib(crate::sidebar::LibEntry::NeverPlayed)),
-            A::GoSaved => self.go_view(crate::sidebar::Node::Playlists),
+            A::GoAlbums => self.go_view(crate::app::views::sidebar::Node::Lib(crate::app::views::sidebar::LibEntry::Album)),
+            A::GoRecentlyAdded => self.go_view(crate::app::views::sidebar::Node::Lib(crate::app::views::sidebar::LibEntry::RecentlyAdded)),
+            A::GoRecentlyPlayed => self.go_view(crate::app::views::sidebar::Node::Lib(crate::app::views::sidebar::LibEntry::RecentlyPlayed)),
+            A::GoNeverPlayed => self.go_view(crate::app::views::sidebar::Node::Lib(crate::app::views::sidebar::LibEntry::NeverPlayed)),
+            A::GoSaved => self.go_view(crate::app::views::sidebar::Node::Playlists),
 
             A::Enter => match self.focus {
                 Focus::Sidebar => self.side_enter(),

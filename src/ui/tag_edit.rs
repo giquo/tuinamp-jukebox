@@ -2,7 +2,7 @@
 //!
 //! This file holds the editor's state, reading and writing the files, and
 //! drawing the dialog. What a save does to the rest of the app (library,
-//! playlist, the track playing) lives in `App` in main.rs.
+//! playlist, the track playing) lives in `App` (`app/tags.rs`).
 //!
 //! Bulk editing works field by field. A field with the same value on every
 //! track shows it; one that differs shows `<multiple values>` and is left
@@ -37,11 +37,11 @@ use ratatui::{
 };
 
 use crate::{
-    Field, Hit, dialog_box, field_line,
+    ui::widgets::Field, app::Hit, ui::widgets::dialog_box, ui::widgets::field_line,
     radio::art::REC_RED,
-    settings_dialog::{shorten, tilde},
-    tag_pattern::{self, Pattern},
-    theme::Theme,
+    ui::settings_dialog::{shorten, tilde},
+    library::tag_pattern::{self, Pattern},
+    ui::theme::Theme,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -692,7 +692,7 @@ impl TagEditor {
             if let Some(Ok(to)) = &j.to
                 && seen[to] > 1
             {
-                j.to = Some(Err(t!("another file would be named {file} too", file = crate::file_name(to))));
+                j.to = Some(Err(t!("another file would be named {file} too", file = crate::util::file_name(to))));
             }
         }
         jobs
@@ -758,7 +758,7 @@ fn run(job: Job) -> Done {
         Some(Err(why)) => done.error = Some(t!("not renamed: {why}", why = why)),
         // Never over another file. (`rename` would replace it.)
         Some(Ok(to)) if to.exists() => {
-            done.error = Some(t!("not renamed: {file} is already there", file = crate::file_name(&to)));
+            done.error = Some(t!("not renamed: {file} is already there", file = crate::util::file_name(&to)));
         }
         Some(Ok(to)) => match std::fs::rename(&done.path, &to) {
             Ok(()) => done.moved = Some(to),
@@ -1049,7 +1049,7 @@ fn message_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
                 .bold(),
         )];
         for (path, why) in ed.failed.iter().take(4) {
-            let name = crate::file_name(path);
+            let name = crate::util::file_name(path);
             out.push(Line::from(shorten_end(&format!("    {name}: {why}"), w).fg(t.muted)));
         }
         if n > 4 {
@@ -1127,7 +1127,7 @@ fn pattern_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
         Some(Err(e)) => vec![Line::from(shorten_end(&format!("  {e}"), w).fg(REC_RED)), fields],
         Some(Ok(())) => {
             let f = &ed.files[0];
-            let name = crate::file_name(&f.path);
+            let name = crate::util::file_name(&f.path);
             let n = ed.files.len();
             let mut out = Vec::new();
             if reading {
@@ -1151,7 +1151,7 @@ fn pattern_lines(t: &Theme, ed: &TagEditor, w: usize) -> Vec<Line<'static>> {
                 let plan = ed.plan();
                 let first = match plan.iter().find(|j| j.path == f.path).and_then(|j| j.to.as_ref()) {
                     None => t!("{name} keeps its name", name = name),
-                    Some(Ok(to)) => format!("{name} → {}", crate::file_name(to)),
+                    Some(Ok(to)) => format!("{name} → {}", crate::util::file_name(to)),
                     Some(Err(why)) => format!("{name}: {why}"),
                 };
                 out.push(Line::from(shorten_end(&format!("  {first}"), w).fg(t.fg)));

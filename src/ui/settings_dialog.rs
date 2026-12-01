@@ -2,7 +2,7 @@
 //! theme, where radio recordings go, fades, the YouTube profile and cache.
 //!
 //! This file holds the dialog's own state and drawing. What its keys *do*
-//! to the app (rescanning, switching themes) lives in `App` in main.rs,
+//! to the app (rescanning, switching themes) lives in `App` (`app/settings.rs`),
 //! because that's where the app's state is.
 //!
 //! The dialog has the same size whatever tab is shown, so it doesn't jump
@@ -22,8 +22,8 @@ use ratatui::{
 use unicode_width::UnicodeWidthChar;
 
 use crate::{
-    Field, Hit, dialog_box, field_line, line_hits, tabs,
-    theme::{self, Theme},
+    ui::widgets::Field, app::Hit, ui::widgets::dialog_box, ui::widgets::field_line, ui::widgets::line_hits, ui::widgets::tabs,
+    ui::theme::{self, Theme},
     youtube::{self, BrowserProfile, Cached},
 };
 
@@ -103,7 +103,7 @@ pub struct SettingsDialog {
     /// Language tab: the selected language (index into `Lang::ALL`).
     pub language: usize,
     /// Theme tab: making or changing one of your themes.
-    pub theme_edit: Option<crate::theme_edit::ThemeEditor>,
+    pub theme_edit: Option<crate::ui::theme_edit::ThemeEditor>,
     /// Theme tab: asking whether to delete this theme of yours.
     pub confirm_delete_theme: Option<usize>,
 }
@@ -427,7 +427,7 @@ pub struct View {
     /// The session scans folders from the command line, not these.
     pub from_cli: bool,
     pub current_theme: usize,
-    pub glyphs: crate::glyphs::Mode,
+    pub glyphs: crate::ui::glyphs::Mode,
     /// Where recordings go, and whether that's the default folder.
     pub record_dir: PathBuf,
     pub record_default: bool,
@@ -477,7 +477,7 @@ pub fn draw(
         t!(" j k move · Enter on / off · Esc close ")
     } else if page == PLAYBACK {
         t!(" j k move · - + 0.1 s · d off · Esc close ")
-    } else if page == THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == crate::theme_edit::FILE) {
+    } else if page == THEME && d.theme_edit.as_ref().is_some_and(|e| e.row == crate::ui::theme_edit::FILE) {
         t!(" h l move · v select · y copy · ↑ ↓ fields · Enter save · Esc cancel ")
     } else if page == THEME && d.theme_edit.is_some() {
         t!(" ↑ ↓ Tab fields · Enter save · Esc cancel ")
@@ -701,7 +701,7 @@ fn radio_section<'a>(t: &Theme, d: &SettingsDialog, view: &View, w: usize) -> Se
 fn playback_section<'a>(t: &Theme, d: &SettingsDialog, view: &View, w: usize) -> Section<'a> {
     let active = d.section == PLAYBACK;
     let secs = |tenths: u16| {
-        if tenths == 0 { t!("off").to_string() } else { format!("{} s", crate::settings::tenths(tenths)) }
+        if tenths == 0 { t!("off").to_string() } else { format!("{} s", crate::config::settings::tenths(tenths)) }
     };
     let lines = vec![
         Line::from(t!(" Player").fg(t.accent).bold()),
@@ -756,7 +756,7 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
         Line::from(t!("A music player for the terminal, in the spirit of Winamp and Musicmatch.").fg(t.muted)).centered(),
         Line::default(),
         row(t!("Author"), "Giquo".into()),
-        row(t!("Source"), crate::REPO_URL.into()),
+        row(t!("Source"), crate::app::REPO_URL.into()),
         row(t!("License"), env!("CARGO_PKG_LICENSE").into()),
         Line::default(),
         row(t!("Config"), tilde(&view.config_file)),
@@ -766,8 +766,8 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
         Line::from(t!("  Built with ratatui, rodio, symphonia, lofty and image; YouTube through yt-dlp.").fg(t.dim)),
     ];
     // Larry on top, happy, where there's room for him and all of it.
-    if area.height as usize >= lines.len() + crate::larry::HEIGHT as usize {
-        let larry = crate::larry::rows(crate::larry::EYES_HAPPY);
+    if area.height as usize >= lines.len() + crate::ui::larry::HEIGHT as usize {
+        let larry = crate::ui::larry::rows(crate::ui::larry::EYES_HAPPY);
         lines.splice(1..1, larry.into_iter().map(|r| Line::from(r.fg(t.muted)).centered()));
     }
     frame.render_widget(Paragraph::new(lines), area);
@@ -1032,7 +1032,7 @@ fn draw_themes(
     hits: &mut Vec<(Rect, Hit)>,
 ) {
     if let Some(ed) = &d.theme_edit {
-        return crate::theme_edit::draw(t, frame, area, ed);
+        return crate::ui::theme_edit::draw(t, frame, area, ed);
     }
     let current = view.current_theme;
     let [icons, _, area] = Layout::vertical([
@@ -1126,12 +1126,12 @@ fn draw_glyph_row(
     t: &Theme,
     frame: &mut Frame,
     area: Rect,
-    now: crate::glyphs::Mode,
+    now: crate::ui::glyphs::Mode,
     hits: &mut Vec<(Rect, Hit)>,
 ) {
     let mut spans = vec![Span::from(t!(" Icons ")).fg(t.accent).bold()];
     let mut picks = vec![None];
-    for m in crate::glyphs::Mode::ALL {
+    for m in crate::ui::glyphs::Mode::ALL {
         let on = m == now;
         let text = format!("  {} {}", if on { "●" } else { "○" }, m.label());
         spans.push(if on { Span::from(text).fg(t.fg) } else { Span::from(text).fg(t.muted) });

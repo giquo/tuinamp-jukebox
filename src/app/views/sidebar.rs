@@ -26,8 +26,22 @@
 //! rest of the app's state (`App::main_tab`, the library's view, …), so
 //! going somewhere by other means (`g c`, `1`-`9`) moves the marker too.
 
-use super::*;
-use library::browse::LibView;
+use crate::app::*;
+use crate::ui::widgets::*;
+use crate::util::*;
+
+use crate::library::browse::LibView;
+use crate::library::browse::{ArtistMode, Browser};
+use crate::playlist::Entry;
+use crate::ui::glyphs::Glyphs;
+use ratatui::{
+    Frame,
+    crossterm::event::{KeyCode, KeyEvent},
+    layout::{Constraint, Layout, Rect},
+    style::{Style, Stylize},
+    text::{Line, Span},
+    widgets::{Cell, Paragraph, Row, Table, TableState},
+};
 
 /// Width of the sidebar, borders included.
 pub const SIDEBAR_WIDTH: u16 = 24;
@@ -196,14 +210,14 @@ impl App {
             };
             rows.push(SideRow { node: Node::YtProfile, depth: 1, label: profile });
             let (fixed, mine): (Vec<_>, Vec<_>) =
-                self.yt_lists_all.iter().partition(|l| l.kind != youtube::ListKind::Playlist);
+                self.yt_lists_all.iter().partition(|l| l.kind != crate::youtube::ListKind::Playlist);
             let icon = |kind| match kind {
-                youtube::ListKind::Liked => g.liked,
-                youtube::ListKind::MusicLiked => g.liked_music,
-                youtube::ListKind::WatchLater => g.watch_later,
-                youtube::ListKind::Subscriptions => g.subscriptions,
-                youtube::ListKind::History => g.history,
-                youtube::ListKind::Playlist => g.yt_playlist,
+                crate::youtube::ListKind::Liked => g.liked,
+                crate::youtube::ListKind::MusicLiked => g.liked_music,
+                crate::youtube::ListKind::WatchLater => g.watch_later,
+                crate::youtube::ListKind::Subscriptions => g.subscriptions,
+                crate::youtube::ListKind::History => g.history,
+                crate::youtube::ListKind::Playlist => g.yt_playlist,
             };
             for l in fixed {
                 rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 1, label: Glyphs::title(icon(l.kind), &l.title) });

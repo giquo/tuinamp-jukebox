@@ -1,15 +1,16 @@
 use crate::app::*;
+use crate::ui::widgets::Field;
 use std::path::PathBuf;
 
-use crate::settings_dialog::{FolderInfo, SettingsDialog};
-use crate::theme_edit::ThemeEditor;
+use crate::ui::settings_dialog::{FolderInfo, SettingsDialog};
+use crate::ui::theme_edit::ThemeEditor;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
     /// `T`: the next theme, staying with light or dark ones. To switch
     /// between them, pick one in Settings (`␣ ,`).
     pub(crate) fn cycle_theme(&mut self) {
-        self.theme = crate::theme::next_alike(self.theme);
+        self.theme = crate::ui::theme::next_alike(self.theme);
         let kind = if self.t().light { t!("light") } else { t!("dark") };
         self.status = t!("Theme: {name} · {kind} themes · ␣ , for all", name = self.t().name, kind = kind);
     }
@@ -20,7 +21,7 @@ impl App {
 
     /// Keys while the Settings dialog is open.
     pub(crate) fn on_settings_key(&mut self, key: KeyEvent) {
-        use crate::settings_dialog::{
+        use crate::ui::settings_dialog::{
             BACK_MINUTES, CLEAN, LIBRARY, PLAYBACK, PROFILE, RADIO, RECORD_DIR, TABS, THEME, YOUTUBE,
         };
         let themes_dir = self.themes_dir();
@@ -38,7 +39,7 @@ impl App {
                 KeyCode::Char('s') if ctrl => self.save_theme_edit(),
                 KeyCode::Tab | KeyCode::Down => ed.move_row(1),
                 KeyCode::BackTab | KeyCode::Up => ed.move_row(-1),
-                _ if ed.row == crate::theme_edit::FILE => match key.code {
+                _ if ed.row == crate::ui::theme_edit::FILE => match key.code {
                     KeyCode::Char('h') | KeyCode::Left => ed.move_path(-1),
                     KeyCode::Char('l') | KeyCode::Right => ed.move_path(1),
                     KeyCode::Char('b') => ed.move_path(-10),
@@ -51,7 +52,7 @@ impl App {
                     KeyCode::Char('y') => {
                         let text = ed.yanked();
                         ed.path_anchor = None;
-                        self.status = match crate::clipboard::copy(&text) {
+                        self.status = match crate::system::clipboard::copy(&text) {
                             Ok(_) => t!("Copied {text}", text = text),
                             Err(e) => t!("Couldn't copy: {e}", e = e),
                         };
@@ -96,7 +97,7 @@ impl App {
                 KeyCode::Enter => self.add_music_dir(),
                 KeyCode::Tab => {
                     let files = page == YOUTUBE;
-                    if crate::settings_dialog::complete(field, files) == 0 {
+                    if crate::ui::settings_dialog::complete(field, files) == 0 {
                         d.error = Some(if files { t!("No file starts like that") } else { t!("No folder starts like that") }.into());
                     }
                 }
@@ -176,7 +177,7 @@ impl App {
                 };
                 d.move_general(delta, folders);
             }
-            _ if d.page() == crate::settings_dialog::LANGUAGE => match key.code {
+            _ if d.page() == crate::ui::settings_dialog::LANGUAGE => match key.code {
                 KeyCode::Char('j') | KeyCode::Down => d.language = (d.language + 1).min(crate::i18n::Lang::ALL.len() - 1),
                 KeyCode::Char('k') | KeyCode::Up => d.language = d.language.saturating_sub(1),
                 KeyCode::Char('g') | KeyCode::Home => d.language = 0,
@@ -195,7 +196,7 @@ impl App {
                 KeyCode::Char('g') | KeyCode::Home => d.move_yt(isize::MIN / 2),
                 KeyCode::Char('G') | KeyCode::End => d.move_yt(isize::MAX / 2),
                 KeyCode::Enter | KeyCode::Char('e') if d.yt_row == PROFILE => {
-                    d.picker = Some(crate::settings_dialog::ProfilePicker::new(&self.yt_profile));
+                    d.picker = Some(crate::ui::settings_dialog::ProfilePicker::new(&self.yt_profile));
                 }
                 KeyCode::Char('d') | KeyCode::Delete if d.yt_row == PROFILE => {
                     if !self.yt_profile.is_empty() {
@@ -211,7 +212,7 @@ impl App {
                 KeyCode::Char('S') => d.flip_yt_sort(),
                 _ => {}
             },
-            _ if d.page() == PLAYBACK && d.playback_row == crate::settings_dialog::LARRY_ANIMATION => match key.code {
+            _ if d.page() == PLAYBACK && d.playback_row == crate::ui::settings_dialog::LARRY_ANIMATION => match key.code {
                 KeyCode::Enter | KeyCode::Char(' ' | '+' | '=' | '-' | 'd') | KeyCode::Delete => self.toggle_larry(),
                 _ => {}
             },
@@ -224,11 +225,11 @@ impl App {
             _ if d.page() == RADIO => match key.code {
                 KeyCode::Enter | KeyCode::Char('e') if d.radio_row == RECORD_DIR => {
                     let dir = self.record_dir.clone().unwrap_or_else(crate::radio::record::default_dir);
-                    d.adding = Some(Field::new(&crate::settings_dialog::tilde(&dir)));
+                    d.adding = Some(Field::new(&crate::ui::settings_dialog::tilde(&dir)));
                 }
                 KeyCode::Char('d') | KeyCode::Delete if d.radio_row == RECORD_DIR => {
                     self.record_dir = None;
-                    let dir = crate::settings_dialog::tilde(&crate::radio::record::default_dir());
+                    let dir = crate::ui::settings_dialog::tilde(&crate::radio::record::default_dir());
                     self.status = t!("Recordings go to {dir} (the default)", dir = dir);
                 }
                 KeyCode::Char('+' | '=') | KeyCode::Enter if d.radio_row == BACK_MINUTES => {
@@ -253,11 +254,11 @@ impl App {
                     d.theme_edit = Some(ThemeEditor::new(themes_dir, t!("My theme"), None))
                 }
                 KeyCode::Char('c') => {
-                    let from = crate::theme::get(d.theme);
+                    let from = crate::ui::theme::get(d.theme);
                     d.theme_edit = Some(ThemeEditor::new(themes_dir, &t!("{name} copy", name = from.name), Some(from)));
                 }
                 KeyCode::Char('e') | KeyCode::Char('d') | KeyCode::Delete => {
-                    let th = crate::theme::get(d.theme);
+                    let th = crate::ui::theme::get(d.theme);
                     if th.file.is_none() {
                         d.error = Some(t!("{name} is built in, so it can't be changed: c makes a copy you can", name = th.name));
                     } else if key.code == KeyCode::Char('e') {
@@ -289,14 +290,14 @@ impl App {
     pub(crate) fn set_record_dir(&mut self) {
         let Some(d) = &mut self.settings_dialog else { return };
         let Some(field) = &d.adding else { return };
-        let tilde = crate::settings_dialog::tilde;
+        let tilde = crate::ui::settings_dialog::tilde;
         if field.text.trim().is_empty() {
             d.adding = None;
             self.record_dir = None;
             self.status = format!("Recordings go to {} (the default)", tilde(&crate::radio::record::default_dir()));
             return;
         }
-        let path = crate::settings_dialog::expand(&field.text);
+        let path = crate::ui::settings_dialog::expand(&field.text);
         if path.exists() && !path.is_dir() {
             d.error = Some(t!("{path} is a file, not a folder", path = tilde(&path)));
             return;
@@ -329,10 +330,10 @@ impl App {
     /// `-` / `+` on a Playback row: `delta` tenths of a second, 0 to 5 s.
     pub(crate) fn change_fade(&mut self, delta: i32) {
         let Some(d) = &self.settings_dialog else { return };
-        let crossfade = d.playback_row == crate::settings_dialog::CROSSFADE;
+        let crossfade = d.playback_row == crate::ui::settings_dialog::CROSSFADE;
         let v = if crossfade { &mut self.crossfade } else { &mut self.fade_out };
-        *v = (*v as i32).saturating_add(delta).clamp(0, crate::settings::MAX_FADE as i32) as u16;
-        let secs = crate::settings::tenths(*v);
+        *v = (*v as i32).saturating_add(delta).clamp(0, crate::config::settings::MAX_FADE as i32) as u16;
+        let secs = crate::config::settings::tenths(*v);
         self.status = match (crossfade, *v) {
             (true, 0) => t!("Crossfade off").into(),
             (true, _) => t!("Crossfade {secs} s", secs = secs),
@@ -348,7 +349,7 @@ impl App {
 
     /// `~/.config/tuinamp/themes/`.
     pub(crate) fn themes_dir(&self) -> PathBuf {
-        crate::theme::user_dir(&self.settings_files.config_dir())
+        crate::ui::theme::user_dir(&self.settings_files.config_dir())
     }
 
     /// Read your themes again after one was saved or deleted, keeping the
@@ -361,14 +362,14 @@ impl App {
             && old == current
         {
             current = new.to_string();
-            if let Err(e) = crate::settings::rename_theme(&self.settings_files, old, new) {
+            if let Err(e) = crate::config::settings::rename_theme(&self.settings_files, old, new) {
                 return Some(t!("Couldn't save settings: {e}", e = e));
             }
         }
-        let problems = crate::theme::load_user(&self.themes_dir());
-        self.theme = crate::theme::named(&current).unwrap_or(0);
+        let problems = crate::ui::theme::load_user(&self.themes_dir());
+        self.theme = crate::ui::theme::named(&current).unwrap_or(0);
         if let Some(d) = &mut self.settings_dialog {
-            d.theme = select.and_then(crate::theme::named).unwrap_or(self.theme);
+            d.theme = select.and_then(crate::ui::theme::named).unwrap_or(self.theme);
         }
         problems.into_iter().next()
     }
@@ -377,7 +378,7 @@ impl App {
     pub(crate) fn save_theme_edit(&mut self) {
         let Some(ed) = self.settings_dialog.as_mut().and_then(|d| d.theme_edit.as_mut()) else { return };
         let name = ed.name.text.trim().to_string();
-        let taken = crate::theme::named(&name).is_some_and(|i| Some(crate::theme::get(i).name.as_ref()) != ed.editing.as_deref());
+        let taken = crate::ui::theme::named(&name).is_some_and(|i| Some(crate::ui::theme::get(i).name.as_ref()) != ed.editing.as_deref());
         let colors = ed.parsed();
         let err = if name.is_empty() {
             Some(t!("Give it a name").to_string())
@@ -391,7 +392,7 @@ impl App {
             return;
         }
         let path = ed.path();
-        let text = crate::theme::file_text(&name, &colors.expect("checked above"));
+        let text = crate::ui::theme::file_text(&name, &colors.expect("checked above"));
         let written = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
@@ -406,12 +407,12 @@ impl App {
         }
         let problem = self.reload_themes(old.as_deref().map(|o| (o, name.as_str())), Some(&name));
         self.status =
-            problem.unwrap_or_else(|| t!("Saved the theme {name} to {file}", name = name, file = crate::settings_dialog::tilde(&path)));
+            problem.unwrap_or_else(|| t!("Saved the theme {name} to {file}", name = name, file = crate::ui::settings_dialog::tilde(&path)));
     }
 
     /// `y` on "Delete this theme?": remove its file.
     pub(crate) fn delete_theme(&mut self, i: usize) {
-        let th = crate::theme::get(i);
+        let th = crate::ui::theme::get(i);
         let Some(path) = &th.file else { return };
         if let Err(e) = std::fs::remove_file(path) {
             self.status = t!("Couldn't delete {file}: {e}", file = path.display(), e = e);
@@ -428,7 +429,7 @@ impl App {
         self.status = lang.name().to_string();
     }
 
-    pub(crate) fn set_glyphs(&mut self, mode: crate::glyphs::Mode) {
+    pub(crate) fn set_glyphs(&mut self, mode: crate::ui::glyphs::Mode) {
         self.glyphs = mode;
         self.status = t!("Icons: {icons}", icons = mode.label());
     }
@@ -437,14 +438,14 @@ impl App {
     pub(crate) fn add_music_dir(&mut self) {
         let Some(d) = &mut self.settings_dialog else { return };
         let Some(field) = &d.adding else { return };
-        let path = crate::settings_dialog::expand(&field.text);
+        let path = crate::ui::settings_dialog::expand(&field.text);
         let err = if field.text.trim().is_empty() {
             Some(t!("Type a folder's path").to_string())
         } else if !path.is_dir() {
-            Some(t!("{path} isn't a folder", path = crate::settings_dialog::tilde(&path)))
+            Some(t!("{path} isn't a folder", path = crate::ui::settings_dialog::tilde(&path)))
         } else {
             // Overlapping folders would scan the same files twice over.
-            let tilde = crate::settings_dialog::tilde;
+            let tilde = crate::ui::settings_dialog::tilde;
             self.music_dirs.iter().find_map(|have| {
                 if *have == path {
                     Some(t!("Already in the list").to_string())
@@ -462,7 +463,7 @@ impl App {
             return;
         }
         d.adding = None;
-        self.status = t!("Added {folder} · scanning", folder = crate::settings_dialog::tilde(&path));
+        self.status = t!("Added {folder} · scanning", folder = crate::ui::settings_dialog::tilde(&path));
         self.music_dirs.push(path);
         d.folder = self.music_dirs.len() - 1;
         self.use_music_dirs();
@@ -473,7 +474,7 @@ impl App {
             return;
         }
         let gone = self.music_dirs.remove(i);
-        self.status = t!("Removed {folder} · scanning", folder = crate::settings_dialog::tilde(&gone));
+        self.status = t!("Removed {folder} · scanning", folder = crate::ui::settings_dialog::tilde(&gone));
         if let Some(d) = &mut self.settings_dialog {
             d.folder = d.folder.min(self.music_dirs.len() - 1);
         }
@@ -505,7 +506,7 @@ impl App {
 
     /// A tap in the Settings dialog: select a row; tap it again to use it.
     pub(crate) fn on_settings_tap(&mut self, hit: Hit) {
-        use crate::settings_dialog::{LIBRARY, PLAYBACK, RADIO, RECORD_DIR, THEME, YOUTUBE};
+        use crate::ui::settings_dialog::{LIBRARY, PLAYBACK, RADIO, RECORD_DIR, THEME, YOUTUBE};
         let folders = self.music_dirs.len();
         let Some(d) = &mut self.settings_dialog else { return };
         if let (Some(picker), Hit::SettingsRow(i)) = (&mut d.picker, hit) {
@@ -524,7 +525,7 @@ impl App {
         }
         match hit {
             Hit::SettingsTab(i) => d.tab = i,
-            Hit::SettingsRow(i) if d.page() == crate::settings_dialog::LANGUAGE => {
+            Hit::SettingsRow(i) if d.page() == crate::ui::settings_dialog::LANGUAGE => {
                 if d.language == i {
                     self.set_language(crate::i18n::Lang::ALL[i]);
                 } else {
@@ -532,8 +533,8 @@ impl App {
                 }
             }
             Hit::SettingsRow(i) if d.page() == YOUTUBE => {
-                if d.yt_row == i && i == crate::settings_dialog::PROFILE {
-                    d.picker = Some(crate::settings_dialog::ProfilePicker::new(&self.yt_profile));
+                if d.yt_row == i && i == crate::ui::settings_dialog::PROFILE {
+                    d.picker = Some(crate::ui::settings_dialog::ProfilePicker::new(&self.yt_profile));
                 }
                 d.yt_row = i;
             }
@@ -557,8 +558,8 @@ impl App {
                     d.adding = Some(Field::new("~/"));
                 } else if d.section == RADIO && d.radio_row == RECORD_DIR {
                     let dir = self.record_dir.clone().unwrap_or_else(crate::radio::record::default_dir);
-                    d.adding = Some(Field::new(&crate::settings_dialog::tilde(&dir)));
-                } else if d.section == PLAYBACK && d.playback_row == crate::settings_dialog::LARRY_ANIMATION {
+                    d.adding = Some(Field::new(&crate::ui::settings_dialog::tilde(&dir)));
+                } else if d.section == PLAYBACK && d.playback_row == crate::ui::settings_dialog::LARRY_ANIMATION {
                     self.toggle_larry();
                 }
             }

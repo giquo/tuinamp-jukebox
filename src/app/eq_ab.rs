@@ -1,4 +1,5 @@
 use crate::app::*;
+use crate::ui::widgets::Field;
 use crate::util::*;
 
 use crate::playlist::Entry;
@@ -34,7 +35,7 @@ impl App {
 
     /// `E`: the equalizer.
     pub(crate) fn open_eq(&mut self) {
-        self.eq_dialog = Some(crate::eq_dialog::EqDialog::new());
+        self.eq_dialog = Some(crate::ui::eq_dialog::EqDialog::new());
     }
 
     /// Hand the equalizer's curve to the player.
@@ -44,11 +45,11 @@ impl App {
         }
     }
 
-    pub(crate) fn eq_outcome(&mut self, outcome: crate::eq_dialog::Outcome) {
+    pub(crate) fn eq_outcome(&mut self, outcome: crate::ui::eq_dialog::Outcome) {
         match outcome {
-            crate::eq_dialog::Outcome::Nothing => {}
-            crate::eq_dialog::Outcome::Changed => self.apply_eq(),
-            crate::eq_dialog::Outcome::Close => self.eq_dialog = None,
+            crate::ui::eq_dialog::Outcome::Nothing => {}
+            crate::ui::eq_dialog::Outcome::Changed => self.apply_eq(),
+            crate::ui::eq_dialog::Outcome::Close => self.eq_dialog = None,
         }
     }
 

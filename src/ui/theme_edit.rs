@@ -7,7 +7,7 @@
 //! copies it (or the whole path, with nothing selected).
 //!
 //! This file holds the editor's state and drawing; saving it (writing the
-//! file, reloading the themes) lives in `App` in main.rs.
+//! file, reloading the themes) lives in `App` (`app/settings.rs`).
 
 use std::path::PathBuf;
 
@@ -20,9 +20,9 @@ use ratatui::{
 };
 
 use crate::{
-    Field, field_line,
-    settings_dialog::swatch,
-    theme::{self, NEW_COLORS, ROLES, Theme},
+    ui::widgets::Field, ui::widgets::field_line,
+    ui::settings_dialog::swatch,
+    ui::theme::{self, NEW_COLORS, ROLES, Theme},
 };
 
 /// Rows: the name, the ten colors, then the file.

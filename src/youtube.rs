@@ -574,13 +574,13 @@ pub fn check_profile(text: &str) -> Result<String, String> {
         return Ok(text.to_string());
     }
     if text.contains(['/', '\\']) || text.starts_with('~') || text.contains('.') {
-        let path = crate::settings_dialog::expand(text);
+        let path = crate::ui::settings_dialog::expand(text);
         return if path.is_file() {
             Ok(path.display().to_string())
         } else if path.is_dir() {
             Err(t!("That's a folder: point to the cookies.txt file itself").into())
         } else {
-            Err(t!("There's no {file}", file = crate::settings_dialog::tilde(&path)))
+            Err(t!("There's no {file}", file = crate::ui::settings_dialog::tilde(&path)))
         };
     }
     Err(t!("Not a browser yt-dlp knows ({browsers}), nor a file", browsers = BROWSERS.join(", ")))
@@ -625,7 +625,7 @@ pub fn profile_label(profile: &str, known: &[BrowserProfile]) -> String {
         return p.label.clone();
     }
     if is_file_profile(profile) {
-        return crate::settings_dialog::tilde(Path::new(profile));
+        return crate::ui::settings_dialog::tilde(Path::new(profile));
     }
     // A browser's profile that isn't here (any more): its folder's name.
     match profile.split_once(':') {
@@ -840,7 +840,7 @@ fn profile_args(profile: &str) -> Vec<String> {
         // Signed out: a public playlist a search found.
         Vec::new()
     } else if is_file_profile(profile) {
-        let path = crate::settings_dialog::expand(profile);
+        let path = crate::ui::settings_dialog::expand(profile);
         vec!["--cookies".into(), path.display().to_string()]
     } else {
         vec!["--cookies-from-browser".into(), profile.into()]

@@ -2,7 +2,7 @@
 //! recording and drawing a station.
 //!
 //! - `stream`: connects to a station, reads the song titles it sends, and
-//!   decodes the audio on background threads for `player.rs` to play.
+//!   decodes the audio on background threads for `audio/player.rs` to play.
 //!   `hls` fetches an HLS station's pieces for it; `aac` and `opus` are
 //!   the decoders for what the files' decoder doesn't do.
 //! - `record`: saves what a station sends to a file, as is.

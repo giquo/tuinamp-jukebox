@@ -53,7 +53,7 @@ impl App {
         }
         // A scan and a library reload free a lot of memory at once; give
         // it back rather than staying at the peak (see `memory`).
-        crate::memory::trim();
+        crate::system::memory::trim();
     }
 
     pub(crate) fn rescan(&mut self) {

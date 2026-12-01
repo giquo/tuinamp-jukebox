@@ -2,6 +2,7 @@
 //! one file per area (playback, playlist, YouTube, radio, input…).
 
 mod draw;
+pub mod views;
 mod eq_ab;
 mod input;
 mod library;
@@ -22,25 +23,25 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::art::Cover;
-use crate::glyphs::Glyphs;
-use crate::help::Help;
+use crate::app::views::help::Help;
+use crate::app::views::sidebar::Sidebar;
+use crate::audio::player::Audio;
+use crate::audio::spectrum::Analyzer;
+use crate::config::settings::Settings;
 use crate::library::{
     Library,
     browse::Browser,
     scan::{self, ScanEvent},
 };
-use crate::player::Audio;
 use crate::playlist::{Entry, Playlist};
-use crate::settings::Settings;
-use crate::settings_dialog::SettingsDialog;
-use crate::sidebar::Sidebar;
-use crate::spectrum::Analyzer;
-use crate::tag_edit::TagEditor;
-use crate::theme::Theme;
+use crate::ui::art::Cover;
+use crate::ui::glyphs::Glyphs;
+use crate::ui::settings_dialog::SettingsDialog;
+use crate::ui::tag_edit::TagEditor;
+use crate::ui::theme::Theme;
+use crate::ui::widgets::Field;
 use color_eyre::Result;
 use ratatui::{
-    crossterm::event::{KeyCode, KeyEvent, KeyModifiers},
     layout::Rect,
     widgets::{ListState, TableState},
 };
@@ -130,7 +131,7 @@ pub(crate) const SEEK_ROWS: u16 = 3;
 
 /// What the session files hold: the playlist's and the queue's paths, and
 /// the rest. See `App::session_now`.
-pub(crate) type SessionState = (Vec<PathBuf>, Vec<PathBuf>, crate::session::Session);
+pub(crate) type SessionState = (Vec<PathBuf>, Vec<PathBuf>, crate::config::session::Session);
 
 /// How often the session (playlist, track and position) is written, if
 /// it changed. See `session`.
@@ -233,7 +234,7 @@ pub(crate) enum Hit {
     SettingsTab(usize),
     SettingsRow(usize),
     /// An icon set in Settings → Theme.
-    SettingsGlyphs(crate::glyphs::Mode),
+    SettingsGlyphs(crate::ui::glyphs::Mode),
     /// Tag editor: a field's row.
     TagRow(usize),
     /// The buttons on the Playlist and Manage tabs' bottom row.
@@ -245,7 +246,7 @@ pub(crate) enum Hit {
     /// The sidebar's rows; `first` is the row at the top.
     SideRow { first: usize },
     /// A key in the panel of what can follow `g`, Space…
-    NextKey(crate::keymap::Key),
+    NextKey(crate::config::keymap::Key),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -297,70 +298,6 @@ pub(crate) struct Live {
 
 /// Give up on a station that hasn't played a sound by then.
 pub(crate) const TUNE_IN_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// A line of text being typed, with a cursor (counted in chars).
-#[derive(Default)]
-pub(crate) struct Field {
-    pub(crate) text: String,
-    pub(crate) cursor: usize,
-}
-
-impl Field {
-    pub(crate) fn new(text: &str) -> Self {
-        Self {
-            text: text.into(),
-            cursor: text.chars().count(),
-        }
-    }
-
-    /// Byte offset of char `i`, for editing the String.
-    pub(crate) fn byte(&self, i: usize) -> usize {
-        self.text.char_indices().nth(i).map_or(self.text.len(), |(b, _)| b)
-    }
-
-    /// The usual editing keys of a one-line field: letters, Backspace,
-    /// Delete, the arrows, Home / End, Ctrl+a / e / u.
-    pub(crate) fn edit(&mut self, key: KeyEvent) {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let len = self.text.chars().count();
-        match key.code {
-            KeyCode::Char('u') if ctrl => *self = Field::default(),
-            KeyCode::Char('a') if ctrl => self.cursor = 0,
-            KeyCode::Char('e') if ctrl => self.cursor = len,
-            KeyCode::Char(c) if !ctrl => self.insert(c.encode_utf8(&mut [0; 4])),
-            KeyCode::Backspace => self.backspace(),
-            KeyCode::Delete => self.delete(),
-            KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
-            KeyCode::Right => self.cursor = (self.cursor + 1).min(len),
-            KeyCode::Home => self.cursor = 0,
-            KeyCode::End => self.cursor = len,
-            _ => {}
-        }
-    }
-
-    pub(crate) fn insert(&mut self, s: &str) {
-        // A pasted line break would end up in the file; keep it one line.
-        let s: String = s.chars().filter(|c| !c.is_control()).collect();
-        let at = self.byte(self.cursor);
-        self.text.insert_str(at, &s);
-        self.cursor += s.chars().count();
-    }
-
-    pub(crate) fn backspace(&mut self) {
-        if self.cursor > 0 {
-            self.cursor -= 1;
-            let at = self.byte(self.cursor);
-            self.text.remove(at);
-        }
-    }
-
-    pub(crate) fn delete(&mut self) {
-        if self.cursor < self.text.chars().count() {
-            let at = self.byte(self.cursor);
-            self.text.remove(at);
-        }
-    }
-}
 
 /// The Add / Edit station dialog.
 pub(crate) struct StationEdit {
@@ -494,12 +431,12 @@ pub(crate) struct App {
     /// letter to jump to.
     pub(crate) find_letter: Option<bool>,
     /// The album view's covers.
-    pub(crate) album_art: crate::art::AlbumArt,
+    pub(crate) album_art: crate::ui::art::AlbumArt,
 
     // ── saved playlists ──
     pub(crate) playlists_dir: PathBuf,
     /// What the Manage tab lists.
-    pub(crate) saved: Vec<crate::saved::SavedList>,
+    pub(crate) saved: Vec<crate::playlist::saved::SavedList>,
     /// The saved playlist the playlist was loaded from or last saved as;
     /// `None` while it's Untitled.
     pub(crate) playlist_name: Option<String>,
@@ -533,7 +470,7 @@ pub(crate) struct App {
     pub(crate) muted: bool,
     pub(crate) shuffle: bool,
     /// What shuffle has played, for Previous (see `shuffle`).
-    pub(crate) shuffled: crate::shuffle::Shuffle,
+    pub(crate) shuffled: crate::playlist::shuffle::Shuffle,
     /// The order tracks played from the library came in, so turning
     /// shuffle off can put the upcoming ones back in it.
     pub(crate) library_order: Vec<PathBuf>,
@@ -543,11 +480,11 @@ pub(crate) struct App {
     pub(crate) focus: Focus,
     pub(crate) playlist_state: TableState,
     pub(crate) saved_state: TableState,
-    /// Index for `crate::theme::get`.
+    /// Index for `crate::ui::theme::get`.
     pub(crate) theme: usize,
     /// Which icons to draw (Settings → Theme, `i`).
-    pub(crate) glyphs: crate::glyphs::Mode,
-    pub(crate) settings_files: crate::settings::Files,
+    pub(crate) glyphs: crate::ui::glyphs::Mode,
+    pub(crate) settings_files: crate::config::settings::Files,
     /// Settings as last written to disk, to tell when they need saving.
     pub(crate) saved_settings: Settings,
 
@@ -583,8 +520,8 @@ pub(crate) struct App {
     /// `B`: typing A and B.
     pub(crate) ab_dialog: Option<AbDialog>,
     /// The equalizer's curve and presets, and its dialog (`E`).
-    pub(crate) eq: crate::eq_dialog::Eq,
-    pub(crate) eq_dialog: Option<crate::eq_dialog::EqDialog>,
+    pub(crate) eq: crate::ui::eq_dialog::Eq,
+    pub(crate) eq_dialog: Option<crate::ui::eq_dialog::EqDialog>,
     /// Arrangement used for the last frame (see `Screen`).
     pub(crate) screen: Screen,
     /// Terminal width at the last frame.
@@ -592,7 +529,7 @@ pub(crate) struct App {
     /// What the height leaves room for; see `Tier`.
     pub(crate) tier: Tier,
     /// The terminal's kitty graphics, for real album art; see
-    /// `crate::art::kitty_picker`.
+    /// `crate::ui::art::kitty_picker`.
     pub(crate) kitty: Option<ratatui_image::picker::Picker>,
     /// The panel that had focus when the screen got too short for it.
     pub(crate) hidden_focus: Option<Focus>,
@@ -608,11 +545,11 @@ pub(crate) struct App {
     pub(crate) last_was_playlist: bool,
     /// Keys typed so far of a multi-key command (`g…` go to, Space leader
     /// commands), waiting for the rest.
-    pub(crate) pending: Option<crate::keymap::Seq>,
+    pub(crate) pending: Option<crate::config::keymap::Seq>,
     /// A message from startup, kept over the first scan's report.
     pub(crate) startup_note: Option<String>,
     /// What NORMAL mode's keys do (config.toml's [keys]).
-    pub(crate) keys: crate::keymap::Keymap,
+    pub(crate) keys: crate::config::keymap::Keymap,
     pub(crate) db_path: PathBuf,
     /// Folders this session scans: the saved `music_dirs`, or the ones
     /// given on the command line.
@@ -635,7 +572,7 @@ pub(crate) struct App {
     /// overlap, the last one wins.
     pub(crate) hits: Vec<(Rect, Hit)>,
     /// Listens for `tuinamp ctl …` (media keys). None if it couldn't start.
-    pub(crate) remote: Option<crate::remote::Server>,
+    pub(crate) remote: Option<crate::system::remote::Server>,
     /// Running in Termux: keep a media notification up to date.
     pub(crate) termux: bool,
     /// Track and play state the notification shows, to update it only
@@ -644,7 +581,7 @@ pub(crate) struct App {
     /// Registered with the desktop as an MPRIS player (media keys, GNOME's
     /// media controls). None without a desktop session.
     #[cfg(target_os = "linux")]
-    pub(crate) mpris: Option<crate::mpris::Mpris>,
+    pub(crate) mpris: Option<crate::system::mpris::Mpris>,
     /// What MPRIS was last told: track, loaded, playing, and the position
     /// at that moment, to notice seeks.
     #[cfg(target_os = "linux")]
@@ -670,7 +607,7 @@ pub(crate) struct App {
     /// lights up with them.
     pub(crate) viz_bars: Vec<u64>,
     /// The visualizer's look, and what it remembers between frames.
-    pub(crate) vis: crate::visualizer::Visualizer,
+    pub(crate) vis: crate::ui::visualizer::Visualizer,
 
     // ── radio ──
     pub(crate) stations: crate::radio::Stations,
@@ -763,9 +700,9 @@ pub(crate) struct App {
 
     // ── seek-bar waveform ──
     /// The waveform shown, and the track it belongs to.
-    pub(crate) waveform: Option<(PathBuf, crate::waveform::Waveform)>,
+    pub(crate) waveform: Option<(PathBuf, crate::audio::waveform::Waveform)>,
     /// One being computed in the background, for that track.
-    pub(crate) wave_job: Option<(PathBuf, Receiver<Result<crate::waveform::Waveform, String>>)>,
+    pub(crate) wave_job: Option<(PathBuf, Receiver<Result<crate::audio::waveform::Waveform, String>>)>,
     /// Track whose waveform couldn't be made; it keeps the plain bar.
     pub(crate) wave_failed: Option<PathBuf>,
 }
@@ -776,8 +713,8 @@ impl App {
         roots: Vec<PathBuf>,
         roots_from_cli: bool,
         mut settings: Settings,
-        settings_files: crate::settings::Files,
-        keys: crate::keymap::Keymap,
+        settings_files: crate::config::settings::Files,
+        keys: crate::config::keymap::Keymap,
     ) -> Self {
         // Load the cached library from SQLite: instant, no files are opened.
         // Then rescan in the background to pick up changes since last time.
@@ -826,7 +763,7 @@ impl App {
         // `crate::youtube::pin_profile`). Saved with the next settings change.
         let browser_profiles = crate::youtube::browser_profiles();
         let yt_profile = crate::youtube::pin_profile(&settings.yt_profile, &browser_profiles);
-        let eq = crate::eq_dialog::Eq {
+        let eq = crate::ui::eq_dialog::Eq {
             on: settings.eq_on,
             curve: settings.eq_curve,
             preset: settings.eq_preset.clone(),
@@ -881,7 +818,7 @@ impl App {
             needle: 0.0,
             animating: false,
             viz_bars: Vec::new(),
-            vis: crate::visualizer::Visualizer::new(settings.visualizer),
+            vis: crate::ui::visualizer::Visualizer::new(settings.visualizer),
             waveform: None,
             wave_job: None,
             wave_failed: None,
@@ -894,7 +831,7 @@ impl App {
             volume,
             muted: false,
             shuffle: settings.shuffle,
-            shuffled: crate::shuffle::Shuffle::new(),
+            shuffled: crate::playlist::shuffle::Shuffle::new(),
             library_order: Vec::new(),
             repeat: settings.repeat,
             playlist_tab: 0,
@@ -933,9 +870,9 @@ impl App {
             preview_state: TableState::default(),
             album_snap: false,
             find_letter: None,
-            album_art: crate::art::AlbumArt::new(),
-            playlists_dir: crate::saved::default_dir(&db_path),
-            saved: crate::saved::list(&crate::saved::default_dir(&db_path)),
+            album_art: crate::ui::art::AlbumArt::new(),
+            playlists_dir: crate::playlist::saved::default_dir(&db_path),
+            saved: crate::playlist::saved::list(&crate::playlist::saved::default_dir(&db_path)),
             playlist_name: None,
             playlist_saved: Vec::new(),
             session_saved: Default::default(),
@@ -946,7 +883,7 @@ impl App {
             queue_state: TableState::default(),
             resume_from: None,
             remote: None,
-            termux: crate::remote::in_termux(),
+            termux: crate::system::remote::in_termux(),
             notified: None,
             #[cfg(target_os = "linux")]
             mpris: None,
@@ -990,9 +927,9 @@ impl App {
     }
 
     /// The current theme. `'static` because themes live for the whole
-    /// program (see `crate::theme::get`), so this borrow never ends.
+    /// program (see `crate::ui::theme::get`), so this borrow never ends.
     pub(crate) fn t(&self) -> &'static Theme {
-        crate::theme::get(self.theme)
+        crate::ui::theme::get(self.theme)
     }
 
     /// The icons in use. `'static` like `t()`.

@@ -15,6 +15,7 @@ pub mod db;
 pub mod model;
 pub mod query;
 pub mod scan;
+pub mod tag_pattern;
 
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 

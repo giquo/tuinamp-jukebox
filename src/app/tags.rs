@@ -8,7 +8,7 @@ use std::{
 
 use crate::library::Library;
 use crate::playlist::Entry;
-use crate::tag_edit::TagEditor;
+use crate::ui::tag_edit::TagEditor;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -177,7 +177,7 @@ impl App {
 
     /// Keys while the tag editor is open.
     pub(crate) fn on_tag_edit_key(&mut self, key: KeyEvent) {
-        use crate::tag_edit::{Ask, CursorMove};
+        use crate::ui::tag_edit::{Ask, CursorMove};
         let Some(ed) = &mut self.tag_edit else { return };
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ed.saving.is_some() {
@@ -238,7 +238,7 @@ impl App {
         } else if ed.plan().is_empty() {
             ed.error = Some(t!("Nothing to change: the files already have these values").into());
         } else {
-            ed.ask = Some(crate::tag_edit::Ask::Save);
+            ed.ask = Some(crate::ui::tag_edit::Ask::Save);
         }
     }
 
@@ -396,7 +396,7 @@ impl App {
                 mv(p);
             }
             // Saved playlists on disk, so they still find the tracks.
-            if crate::saved::rename_paths(&self.playlists_dir, &moved) > 0 {
+            if crate::playlist::saved::rename_paths(&self.playlists_dir, &moved) > 0 {
                 self.refresh_saved(None);
             }
         }

@@ -18,7 +18,7 @@ use souvlaki::{
     SeekDirection,
 };
 
-use crate::remote::Cmd;
+use crate::system::remote::Cmd;
 
 /// How far the plain "seek" buttons jump.
 const SEEK_STEP: f64 = 5.0;

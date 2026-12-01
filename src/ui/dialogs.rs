@@ -1,7 +1,7 @@
 use crate::app::*;
 use crate::ui::widgets::*;
 
-use crate::theme::Theme;
+use crate::ui::theme::Theme;
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},

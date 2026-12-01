@@ -31,7 +31,18 @@
 //!   EQ 128 kbps   70% ███░
 //! ```
 
-use super::*;
+use crate::app::*;
+use crate::ui::widgets::*;
+use crate::util::*;
+
+use crate::playlist::Entry;
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout, Rect},
+    style::Stylize,
+    text::{Line, Span},
+    widgets::{Cell, Paragraph, Row, Table},
+};
 
 /// From this width Up next goes right of the Player rather than under it.
 const SIDE_BY_SIDE_MIN_WIDTH: u16 = 120;
@@ -60,7 +71,7 @@ impl App {
         if self.side.now_playing {
             return self.leave_now_playing();
         }
-        self.side_show(&sidebar::Node::NowPlaying, true);
+        self.side_show(&crate::app::views::sidebar::Node::NowPlaying, true);
         self.side.sel = 0;
         self.focus = self.content_focus();
     }
@@ -74,7 +85,7 @@ impl App {
 
     /// The number keys and `g` + letter: the sidebar's `node`, focus in it,
     /// its row selected (its branch opened).
-    pub fn go_view(&mut self, node: sidebar::Node) {
+    pub fn go_view(&mut self, node: crate::app::views::sidebar::Node) {
         self.side_show(&node, true);
         self.side_select(&node);
         self.focus = self.content_focus();
@@ -86,7 +97,7 @@ impl App {
             .side
             .before_np
             .take()
-            .unwrap_or(sidebar::Node::Lib(sidebar::LibEntry::of(&self.browser)));
+            .unwrap_or(crate::app::views::sidebar::Node::Lib(crate::app::views::sidebar::LibEntry::of(&self.browser)));
         self.side_show(&back, false);
         self.focus = self.content_focus();
     }
@@ -95,7 +106,7 @@ impl App {
     /// taller than wide (cells are about twice as tall as wide), with
     /// room for the art at least as big as Larry's box.
     pub fn np_mobile(&self, area: Rect) -> bool {
-        area.width < sidebar::DRAWER_BELOW
+        area.width < crate::app::views::sidebar::DRAWER_BELOW
             && area.height * 2 >= area.width + 20
             && area.height >= self.np_mobile_chrome() + MOBILE_FIXED_ROWS + MOBILE_MIN_ART_ROWS
     }

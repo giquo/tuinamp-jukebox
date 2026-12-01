@@ -22,8 +22,21 @@
 //! The cursor is the Tracks pane's (`browser.sel[2]` over
 //! `browser.tracks`), so playing, queueing, tags and VISUAL work as they
 //! do there. `Browser::sort_tracks` keeps the tracks grouped by album.
+use crate::app::*;
+use crate::ui::widgets::*;
+use crate::util::*;
 
-use super::*;
+use crate::ui::art::Cover;
+use crate::ui::glyphs::Glyphs;
+use crate::ui::theme::Theme;
+use ratatui::{
+    Frame,
+    crossterm::event::{KeyCode, KeyEvent},
+    layout::{Constraint, Layout, Margin, Rect},
+    style::{Style, Stylize},
+    text::{Line, Span},
+    widgets::Paragraph,
+};
 
 /// Rows an album's details take; a shorter album still takes them.
 const INFO_ROWS: usize = 6;
@@ -89,7 +102,7 @@ impl App {
         }
         // Disc rows, in play order only (sorted by a column, discs mix),
         // then each block's place.
-        let by_disc = b.track_sort == library::browse::TrackSort::Order;
+        let by_disc = b.track_sort == crate::library::browse::TrackSort::Order;
         for g in &mut groups {
             if by_disc {
                 let disc = |r: usize| self.lib.items[b.tracks[g.start + r]].track.disc.unwrap_or(1);
@@ -131,7 +144,7 @@ impl App {
 
     /// `f` / `F`: wait for the letter.
     pub fn start_find_letter(&mut self, forward: bool) {
-        use library::browse::LibView;
+        use crate::library::browse::LibView;
         let b = &self.browser;
         let artists = self.focus == Focus::Library(0);
         let albums = self.focus == Focus::Library(2) && (b.view != LibView::Browse || b.artist_open);
@@ -149,9 +162,9 @@ impl App {
     pub fn find_letter_key(&mut self, forward: bool, key: KeyEvent) {
         self.status.clear();
         let KeyCode::Char(c) = key.code else { return };
-        let want = library::normalize(&c.to_string());
+        let want = crate::library::normalize(&c.to_string());
         let starts = |name: &str| {
-            library::normalize(name)
+            crate::library::normalize(name)
                 .chars()
                 .find(|c| c.is_alphanumeric())
                 .is_some_and(|f| want.starts_with(f))
@@ -210,7 +223,7 @@ impl App {
     /// keymap: `l` / → opens an artist, `h` / ← / Backspace goes back.
     /// Returns whether it took the key.
     pub fn on_library_key(&mut self, key: KeyEvent) -> bool {
-        use library::browse::LibView;
+        use crate::library::browse::LibView;
         if !key.modifiers.is_empty() || self.main_tab != 0 || self.side.playlists {
             return false;
         }
@@ -248,12 +261,12 @@ impl App {
         }
         facts.push(match tr.last_played {
             Some(when) if tr.play_count > 0 => {
-                format!("▶ {}", t!("{n} · last {when}", n = tr.play_count, when = tag_edit::ago(when)))
+                format!("▶ {}", t!("{n} · last {when}", n = tr.play_count, when = crate::ui::tag_edit::ago(when)))
             }
             _ => t!("never played").to_string(),
         });
-        facts.push(t!("added {when}", when = tag_edit::ago(tr.date_added)));
-        facts.push(t!("modified {when}", when = tag_edit::ago(tr.mtime)));
+        facts.push(t!("added {when}", when = crate::ui::tag_edit::ago(tr.date_added)));
+        facts.push(t!("modified {when}", when = crate::ui::tag_edit::ago(tr.mtime)));
         // The path from home, cut on the left if it doesn't fit.
         let mut path = tr.path.display().to_string();
         if let Some(home) = std::env::var_os("HOME").map(|h| h.to_string_lossy().into_owned())
@@ -533,7 +546,7 @@ fn draw_album_cover(
 /// The album's format and quality: `FLAC · 44.1 kHz` for lossless files,
 /// `MP3 · 320 kbps` for the rest (a range if its tracks differ); formats
 /// joined with + when they're mixed.
-fn quality<'a>(tracks: impl Iterator<Item = &'a library::model::Track>) -> String {
+fn quality<'a>(tracks: impl Iterator<Item = &'a crate::library::model::Track>) -> String {
     const LOSSLESS: &[&str] = &["FLAC", "WAV", "AIFF", "AIF", "APE", "WV", "ALAC"];
     let mut formats: Vec<String> = Vec::new();
     let (mut rates, mut kbps) = (Vec::new(), Vec::new());
@@ -569,14 +582,14 @@ fn quality<'a>(tracks: impl Iterator<Item = &'a library::model::Track>) -> Strin
 }
 
 /// How much the album is played: `▶ 42 · 3 days ago`, or that it never was.
-fn plays_span<'a>(t: &Theme, tracks: impl Iterator<Item = &'a library::model::Track>) -> Span<'static> {
+fn plays_span<'a>(t: &Theme, tracks: impl Iterator<Item = &'a crate::library::model::Track>) -> Span<'static> {
     let (mut plays, mut last) = (0u32, None::<i64>);
     for tr in tracks {
         plays += tr.play_count;
         last = last.max(tr.last_played);
     }
     match last {
-        Some(when) if plays > 0 => Span::from(format!("▶ {plays} · {}", tag_edit::ago(when))).fg(t.dim),
+        Some(when) if plays > 0 => Span::from(format!("▶ {plays} · {}", crate::ui::tag_edit::ago(when))).fg(t.dim),
         _ => Span::from(t!("never played")).fg(t.dim).italic(),
     }
 }

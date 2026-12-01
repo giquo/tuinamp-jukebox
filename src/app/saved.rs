@@ -1,4 +1,5 @@
 use crate::app::*;
+use crate::ui::widgets::Field;
 use crate::util::*;
 use std::{collections::HashMap, path::PathBuf};
 
@@ -18,7 +19,7 @@ impl App {
     /// Read the playlists folder again, keeping the selection on `select`
     /// (a name) if given, else near where it was.
     pub(crate) fn refresh_saved(&mut self, select: Option<&str>) {
-        self.saved = crate::saved::list(&self.playlists_dir);
+        self.saved = crate::playlist::saved::list(&self.playlists_dir);
         let n = self.saved.len();
         let at = select
             .and_then(|name| self.saved.iter().position(|s| s.name == name))
@@ -26,7 +27,7 @@ impl App {
         self.saved_state.select(if n == 0 { None } else { at.or(Some(0)) });
     }
 
-    pub(crate) fn selected_saved(&self) -> Option<&crate::saved::SavedList> {
+    pub(crate) fn selected_saved(&self) -> Option<&crate::playlist::saved::SavedList> {
         self.saved_state.selected().and_then(|i| self.saved.get(i))
     }
 
@@ -69,7 +70,7 @@ impl App {
 
     /// Save the playlist as `name`; it becomes the one it's "from".
     pub(crate) fn write_playlist(&mut self, name: &str) -> bool {
-        match crate::saved::write(&self.playlists_dir, name, &self.playlist.entries) {
+        match crate::playlist::saved::write(&self.playlists_dir, name, &self.playlist.entries) {
             Ok(_) => {
                 self.playlist_name = Some(name.to_string());
                 self.playlist_saved = self.playlist.entries.iter().map(|e| e.path.clone()).collect();
@@ -125,7 +126,7 @@ impl App {
     /// over a playlist with that name.
     pub(crate) fn submit_name(&mut self, replace: bool) {
         let Some(d) = &mut self.name_dialog else { return };
-        let name = match crate::saved::clean_name(&d.field.text) {
+        let name = match crate::playlist::saved::clean_name(&d.field.text) {
             Ok(n) => n,
             Err(e) => {
                 d.error = Some(e);
@@ -149,8 +150,8 @@ impl App {
                     d.error = Some(t!("There's already a playlist called “{other}”", other = other));
                     return;
                 }
-                let from = crate::saved::file_for(&self.playlists_dir, &old);
-                let to = crate::saved::file_for(&self.playlists_dir, &name);
+                let from = crate::playlist::saved::file_for(&self.playlists_dir, &old);
+                let to = crate::playlist::saved::file_for(&self.playlists_dir, &name);
                 if let Err(e) = std::fs::rename(&from, &to) {
                     d.error = Some(t!("Couldn't rename it: {e}", e = e));
                     return;
@@ -187,7 +188,7 @@ impl App {
 
     /// A saved playlist's tracks, and how many of their files are missing.
     pub(crate) fn read_saved(&self, path: &std::path::Path) -> std::io::Result<(Vec<Entry>, usize)> {
-        let items = crate::saved::read(path)?;
+        let items = crate::playlist::saved::read(path)?;
         // YouTube songs that aren't downloaded yet aren't missing: they're
         // fetched when they play.
         let missing = items.iter().filter(|i| !i.path.exists() && !crate::youtube::is_youtube(&i.path)).count();
@@ -200,7 +201,7 @@ impl App {
                 None => {
                     // Not in the library: what the file says about it.
                     let (artist, title) = match &item.label {
-                        Some(l) => crate::saved::split_label(l),
+                        Some(l) => crate::playlist::saved::split_label(l),
                         None => (String::new(), file_name(&item.path)),
                     };
                     Entry {

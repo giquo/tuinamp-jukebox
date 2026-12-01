@@ -1,7 +1,8 @@
 use crate::app::*;
 
-use crate::glyphs::Glyphs;
-use crate::theme::Theme;
+use crate::ui::glyphs::Glyphs;
+use crate::ui::theme::Theme;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Margin, Rect},
@@ -25,6 +26,70 @@ pub(crate) fn filter_line(t: &Theme, filter: &str, typing: bool) -> Vec<Span<'st
             Span::from(format!(" /{} ", filter)).fg(t.search).bold(),
             Span::from(t!(" Esc clears")).fg(t.dim),
         ]
+    }
+}
+
+/// A line of text being typed, with a cursor (counted in chars).
+#[derive(Default)]
+pub(crate) struct Field {
+    pub(crate) text: String,
+    pub(crate) cursor: usize,
+}
+
+impl Field {
+    pub(crate) fn new(text: &str) -> Self {
+        Self {
+            text: text.into(),
+            cursor: text.chars().count(),
+        }
+    }
+
+    /// Byte offset of char `i`, for editing the String.
+    pub(crate) fn byte(&self, i: usize) -> usize {
+        self.text.char_indices().nth(i).map_or(self.text.len(), |(b, _)| b)
+    }
+
+    /// The usual editing keys of a one-line field: letters, Backspace,
+    /// Delete, the arrows, Home / End, Ctrl+a / e / u.
+    pub(crate) fn edit(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let len = self.text.chars().count();
+        match key.code {
+            KeyCode::Char('u') if ctrl => *self = Field::default(),
+            KeyCode::Char('a') if ctrl => self.cursor = 0,
+            KeyCode::Char('e') if ctrl => self.cursor = len,
+            KeyCode::Char(c) if !ctrl => self.insert(c.encode_utf8(&mut [0; 4])),
+            KeyCode::Backspace => self.backspace(),
+            KeyCode::Delete => self.delete(),
+            KeyCode::Left => self.cursor = self.cursor.saturating_sub(1),
+            KeyCode::Right => self.cursor = (self.cursor + 1).min(len),
+            KeyCode::Home => self.cursor = 0,
+            KeyCode::End => self.cursor = len,
+            _ => {}
+        }
+    }
+
+    pub(crate) fn insert(&mut self, s: &str) {
+        // A pasted line break would end up in the file; keep it one line.
+        let s: String = s.chars().filter(|c| !c.is_control()).collect();
+        let at = self.byte(self.cursor);
+        self.text.insert_str(at, &s);
+        self.cursor += s.chars().count();
+    }
+
+    pub(crate) fn backspace(&mut self) {
+        if self.cursor > 0 {
+            self.cursor -= 1;
+            let at = self.byte(self.cursor);
+            self.text.remove(at);
+        }
+    }
+
+    pub(crate) fn delete(&mut self) {
+        if self.cursor < self.text.chars().count() {
+            let at = self.byte(self.cursor);
+            self.text.remove(at);
+        }
     }
 }
 
@@ -394,7 +459,7 @@ pub(crate) fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &s
 /// frame the size of the art, or without it where it doesn't fit. Too
 /// small for Larry: a dotted box with `icon`.
 pub(crate) fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: &str) {
-    let (w, h) = (crate::larry::WIDTH, crate::larry::HEIGHT);
+    let (w, h) = (crate::ui::larry::WIDTH, crate::ui::larry::HEIGHT);
     // Larry in a square box, centered: the biggest that fits (twice as
     // wide as tall, since cells are about twice as tall as wide), as tall
     // as album art would be. Its inside an odd number of columns, so his
@@ -414,14 +479,14 @@ pub(crate) fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &
         frame.render_widget(block, square);
         let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(inside);
         let [logo] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(row);
-        let lines: Vec<Line> = crate::larry::rows(eyes).into_iter().map(|l| Line::from(l.fg(t.muted))).collect();
+        let lines: Vec<Line> = crate::ui::larry::rows(eyes).into_iter().map(|l| Line::from(l.fg(t.muted))).collect();
         frame.render_widget(Paragraph::new(lines), logo);
         return;
     }
     if area.width >= w && area.height >= h {
         let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(area);
         let [logo] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(row);
-        let lines: Vec<Line> = crate::larry::rows(eyes).into_iter().map(|l| Line::from(l.fg(t.muted))).collect();
+        let lines: Vec<Line> = crate::ui::larry::rows(eyes).into_iter().map(|l| Line::from(l.fg(t.muted))).collect();
         frame.render_widget(Paragraph::new(lines), logo);
         return;
     }
@@ -477,11 +542,11 @@ mod tests {
 
     #[test]
     fn larry_sits_centered_in_a_square() {
-        let t = crate::theme::get(0);
+        let t = crate::ui::theme::get(0);
         for (w, h) in [(15, 7), (14, 7), (13, 7), (30, 15), (40, 12), (26, 13), (19, 9), (17, 8), (21, 10)] {
             let area = Rect::new(0, 0, w, h);
             let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
-            terminal.draw(|f| draw_placeholder(t, f, area, "♪", crate::larry::EYES_OPEN)).unwrap();
+            terminal.draw(|f| draw_placeholder(t, f, area, "♪", crate::ui::larry::EYES_OPEN)).unwrap();
             let buf = terminal.backend().buffer();
             let find = |sym: &str| {
                 (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).find(|&(x, y)| buf[(x, y)].symbol() == sym)
@@ -496,8 +561,8 @@ mod tests {
             assert_eq!(rows, h.min(w.div_ceil(2)), "box height at {w}×{h}");
             // Larry's top-left `_` and bottom row: as far from each side.
             let (lx, ly) = find("_").unwrap();
-            let (left, right) = (lx - bx - 1, ex - (lx + crate::larry::WIDTH));
-            let (top, bottom) = (ly - by - 1, ey - (ly + crate::larry::HEIGHT));
+            let (left, right) = (lx - bx - 1, ex - (lx + crate::ui::larry::WIDTH));
+            let (top, bottom) = (ly - by - 1, ey - (ly + crate::ui::larry::HEIGHT));
             assert_eq!(left, right, "sideways at {w}×{h}");
             assert!(top.abs_diff(bottom) <= 1, "up and down at {w}×{h}");
             // And the box in the middle of the area.

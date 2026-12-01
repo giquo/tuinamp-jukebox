@@ -9,7 +9,7 @@
 //!
 //! This module only knows about one file (or radio stream, see
 //! `radio::stream`) at a time. Which file comes next
-//! (the playlist, repeat, play counts) is decided in `main.rs`.
+//! (the playlist, repeat, play counts) is decided in `App` (`app/playback.rs`).
 //!
 //! Fades happen here too: every source passes through a gain that ramps
 //! sample by sample on the audio thread (see `Gain`), so a fade is smooth
@@ -47,9 +47,9 @@ use rodio::{
 };
 
 use crate::{
-    eq::{self, Equalize},
-    spectrum::FFT_SIZE,
-    stretch::{Position, Speed, Stretch},
+    audio::eq::{self, Equalize},
+    audio::spectrum::FFT_SIZE,
+    audio::stretch::{Position, Speed, Stretch},
 };
 
 pub struct Audio {

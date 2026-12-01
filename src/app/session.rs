@@ -2,7 +2,7 @@ use crate::app::*;
 use std::{path::PathBuf, time::Instant};
 
 use crate::playlist::{Entry, Playlist};
-use crate::settings::Settings;
+use crate::config::settings::Settings;
 
 impl App {
     pub(crate) fn settings(&self) -> Settings {
@@ -54,14 +54,14 @@ impl App {
     }
 
     /// The session as it is now.
-    pub(crate) fn session(&self) -> crate::session::Session {
+    pub(crate) fn session(&self) -> crate::config::session::Session {
         let loaded = |e: Option<&Entry>| e.is_some_and(|e| Some(&e.path) == self.loaded.as_ref());
         // The position only means something if the playlist's track (or
         // the queued one playing) is the one in the player, not one
         // played from the library, say.
         let from_queue = self.queue_playing() && loaded(self.play_queue.entries.first());
         let in_player = from_queue || (!self.queue_playing() && loaded(self.playlist.current_entry()));
-        crate::session::Session {
+        crate::config::session::Session {
             playlist_name: self.playlist_name.clone(),
             current: self.playlist.current,
             position: if in_player { self.position } else { 0.0 },
@@ -84,7 +84,7 @@ impl App {
         }
         let playlist = (now.0 != self.session_saved.0).then_some(self.playlist.entries.as_slice());
         let queue = (now.1 != self.session_saved.1).then_some(self.play_queue.entries.as_slice());
-        match crate::session::save(&self.session_dir(), &now.2, playlist, queue) {
+        match crate::config::session::save(&self.session_dir(), &now.2, playlist, queue) {
             Ok(()) => self.session_saved = now,
             Err(e) => self.status = t!("Couldn't save the session: {e}", e = e),
         }
@@ -94,14 +94,14 @@ impl App {
     /// when tuinamp quit, with the track loaded at the same spot, paused.
     pub(crate) fn restore_session(&mut self) {
         let dir = self.session_dir();
-        let s = crate::session::load(&dir);
+        let s = crate::config::session::load(&dir);
         let mut missing = 0;
         // No files yet (first run) is just an empty playlist and queue.
-        if let Ok((entries, m)) = self.read_saved(&crate::session::tracks_path(&dir)) {
+        if let Ok((entries, m)) = self.read_saved(&crate::config::session::tracks_path(&dir)) {
             self.playlist.add(entries);
             missing += m;
         }
-        if let Ok((entries, m)) = self.read_saved(&crate::session::queue_path(&dir)) {
+        if let Ok((entries, m)) = self.read_saved(&crate::config::session::queue_path(&dir)) {
             self.play_queue.add(entries);
             // `add` marks the first one current; in the queue only the
             // one playing from it is.
@@ -112,7 +112,7 @@ impl App {
         // Still "from" its saved playlist, if that's still there. Its file
         // is what unsaved changes (the `*`) are measured against.
         if let Some(name) = s.playlist_name
-            && let Ok(items) = crate::saved::read(&crate::saved::file_for(&self.playlists_dir, &name))
+            && let Ok(items) = crate::playlist::saved::read(&crate::playlist::saved::file_for(&self.playlists_dir, &name))
         {
             self.playlist_name = Some(name);
             self.playlist_saved = items.into_iter().map(|i| i.path).collect();

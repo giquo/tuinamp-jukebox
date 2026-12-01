@@ -1,87 +1,39 @@
 //! TUInamp Jukebox.
 //!
-//! The library (`library/`), playlist (`playlist.rs`), internet radio
-//! (`radio/`) and audio playback (`player.rs`, with the analyzer in
-//! `spectrum.rs`) are real. Still fake: saved playlists (the Manage tab)
-//! and shuffle.
+//! - `app/`: the app's state (`App`) and what it does, one file per area;
+//!   `app/draw/` draws it, `app/views/` holds the views with their own keys.
+//! - `ui/`: drawing pieces and dialogs that don't need `App`.
+//! - `audio/`: playback, EQ, time stretch, spectrum, waveform.
+//! - `library/`, `playlist/`, `radio/`, `youtube.rs`: where music comes from.
+//! - `config/`: settings, keys, the session. `system/`: media keys,
+//!   clipboard, memory.
+//!
+//! This file only reads the command line and starts the app.
 
 #[macro_use]
 mod i18n;
 mod app;
-mod ui;
-mod util;
-mod album_view;
-mod art;
-mod clipboard;
-mod eq;
-mod eq_dialog;
-mod larry;
-mod columns;
-mod glyphs;
-mod help;
-mod keymap;
+mod audio;
+mod config;
 mod library;
-mod memory;
-mod now_playing;
-#[cfg(target_os = "linux")]
-mod mpris;
-mod player;
 mod playlist;
 mod radio;
-mod saved;
-mod session;
-mod remote;
-mod settings;
-mod settings_dialog;
-mod shuffle;
-mod sidebar;
-mod spectrum;
-mod stretch;
-mod tag_edit;
-mod tag_pattern;
-mod theme;
-mod theme_edit;
-mod visualizer;
-mod waveform;
-mod which_key;
+mod system;
+mod ui;
+mod util;
 mod youtube;
 
 use std::path::PathBuf;
 
+use app::App;
+use util::{report_line, version};
+
 use color_eyre::Result;
-use library::{
-    browse::{ArtistMode, Browser},
-    scan::{self, ScanEvent},
+use library::scan::{self, ScanEvent};
+use ratatui::crossterm::{
+    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
+    execute,
 };
-use art::Cover;
-use playlist::Entry;
-use ratatui::{
-    Frame,
-    crossterm::{
-        event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
-        execute,
-    },
-    crossterm::event::{
-        KeyCode, KeyEvent,
-    },
-    layout::{Constraint, Flex, Layout, Margin, Rect},
-    style::{Style, Stylize},
-    text::{Line, Span},
-    widgets::{
-        Cell, Clear, Paragraph, Row,
-        Table, TableState,
-    },
-};
-use theme::Theme;
-use glyphs::Glyphs;
-
-
-
-// What moved out of this file, still reachable as `crate::…` for the
-// modules that use it that way.
-use app::*;
-use ui::widgets::*;
-use util::*;
 
 const USAGE: &str = n!("\
 Usage: tuinamp [OPTIONS] [FOLDER...]        open the TUI, scanning FOLDERs (default: the
@@ -120,31 +72,31 @@ fn scan_only(db_path: PathBuf, roots: Vec<PathBuf>) -> Result<()> {
 
 fn main() -> Result<()> {
     // Before any thread starts (color_eyre's doesn't spawn any).
-    memory::limit_arenas();
+    system::memory::limit_arenas();
     color_eyre::install()?;
 
     let mut args = std::env::args().skip(1).peekable();
     // `tuinamp ctl next`: remote control for media keys (see `remote`).
     if args.next_if(|a| a == "ctl").is_some() {
         let arg = args.next().unwrap_or_default();
-        let Some(cmd) = remote::Cmd::parse(&arg) else {
-            eprintln!("Usage: tuinamp ctl <{}>", remote::Cmd::NAMES.replace(", ", "|"));
+        let Some(cmd) = system::remote::Cmd::parse(&arg) else {
+            eprintln!("Usage: tuinamp ctl <{}>", system::remote::Cmd::NAMES.replace(", ", "|"));
             std::process::exit(2);
         };
-        if let Err(e) = remote::send(cmd) {
+        if let Err(e) = system::remote::send(cmd) {
             eprintln!("{e}");
             std::process::exit(1);
         }
         return Ok(());
     }
     let scan_mode = args.next_if(|a| a == "scan").is_some();
-    let settings_files = settings::Files::new();
+    let settings_files = config::settings::Files::new();
     // Your themes first, so config.toml's theme can be one of them.
-    let theme_problems = theme::load_user(&theme::user_dir(&settings_files.config_dir()));
-    let (mut settings, settings_note) = settings::load(&settings_files);
+    let theme_problems = ui::theme::load_user(&ui::theme::user_dir(&settings_files.config_dir()));
+    let (mut settings, settings_note) = config::settings::load(&settings_files);
     i18n::set(settings.language);
     let (keys, key_problems) =
-        keymap::Keymap::from_config(&std::fs::read_to_string(&settings_files.config).unwrap_or_default());
+        config::keymap::Keymap::from_config(&std::fs::read_to_string(&settings_files.config).unwrap_or_default());
     let mut roots = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -152,7 +104,7 @@ fn main() -> Result<()> {
                 // Larry says hello in a terminal; a script reading the
                 // version gets just the line.
                 if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-                    for row in larry::rows(larry::EYES_HAPPY) {
+                    for row in ui::larry::rows(ui::larry::EYES_HAPPY) {
                         println!("  {row}");
                     }
                     println!();
@@ -169,12 +121,12 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             "-h" | "--help" => {
-                println!("{}\n{}{}", i18n::tr(USAGE), t!("Themes: "), theme::names());
+                println!("{}\n{}{}", i18n::tr(USAGE), t!("Themes: "), ui::theme::names());
                 return Ok(());
             }
             "--glyphs" => {
                 let name = args.next().unwrap_or_default();
-                let Some(found) = glyphs::Mode::parse(&name) else {
+                let Some(found) = ui::glyphs::Mode::parse(&name) else {
                     eprintln!("Unknown icon set {name:?}: nerd, unicode or ascii.");
                     std::process::exit(2);
                 };
@@ -184,8 +136,8 @@ fn main() -> Result<()> {
             }
             "--theme" => {
                 let name = args.next().unwrap_or_default();
-                let Some(found) = theme::find(&name) else {
-                    eprintln!("Unknown theme {name:?}.\nAvailable: {}", theme::names());
+                let Some(found) = ui::theme::find(&name) else {
+                    eprintln!("Unknown theme {name:?}.\nAvailable: {}", ui::theme::names());
                     std::process::exit(2);
                 };
                 // Remembered, as if picked with T.
@@ -213,7 +165,7 @@ fn main() -> Result<()> {
     let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
     let mut app = App::new(db_path, roots, roots_from_cli, settings, settings_files, keys);
     // Before the first key is read: the answer comes in on stdin.
-    app.kitty = art::kitty_picker();
+    app.kitty = ui::art::kitty_picker();
     app.restore_session();
     let key_note = match key_problems.len() {
         0 => None,
