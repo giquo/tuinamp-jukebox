@@ -15,6 +15,7 @@ mod eq_dialog;
 mod larry;
 mod columns;
 mod glyphs;
+mod help;
 mod keymap;
 mod library;
 mod memory;
@@ -83,6 +84,7 @@ use settings_dialog::{FolderInfo, SettingsDialog};
 use theme::Theme;
 use glyphs::Glyphs;
 use sidebar::Sidebar;
+use help::{Help, draw_help};
 
 
 #[derive(Clone, Copy, PartialEq)]
@@ -428,8 +430,28 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@next_theme", n!("next theme (light or dark)")),
             ("@next_visualizer", n!("next visualizer: bars, mirror, mirror L/R, line, scope, meter, LED, dots, lumi")),
             ("@settings", n!("settings: folders, theme, fades, radio, YouTube")),
-            ("@help", n!("this cheatsheet (type to filter it)")),
+            ("@help", n!("this cheatsheet: / searches, Enter runs a key")),
             ("@quit", n!("quit")),
+        ],
+    ),
+    (
+        n!("Sidebar"),
+        &[
+            ("@focus_left", n!("go to the sidebar (narrow screens: it opens over the view)")),
+            ("@down @up", n!("move; local views show as you pass")),
+            ("Enter", n!("open the view (YouTube lists load)")),
+            ("h l", n!("close / open a branch")),
+            ("Esc", n!("back to the view")),
+        ],
+    ),
+    (
+        n!("Library"),
+        &[
+            ("Enter l", n!("open the artist: its albums")),
+            ("h Backspace", n!("back to the artists")),
+            ("@tracks.album_next @tracks.album_prev", n!("next / previous album")),
+            ("@find_letter", n!("jump to a letter: f, then the letter")),
+            ("@find_letter_back", n!("the same, backwards")),
         ],
     ),
     (
@@ -615,49 +637,6 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
 ];
-/// Width of the keys column in the cheatsheet.
-const HELP_KEY_WIDTH: usize = 14;
-
-/// The open F1 cheatsheet.
-#[derive(Default)]
-struct Help {
-    /// Scrolled down this many lines.
-    top: usize,
-    /// `/` filter: only rows whose keys, text or section match every word.
-    filter: String,
-    /// Typing the filter (keys go into it instead of scrolling).
-    typing: bool,
-}
-
-/// The cheatsheet sections and rows matching `filter`, empty sections
-/// dropped. Each word must appear in the row's keys, text or section name,
-/// so "leader" lists the whole Leader section and "play" every play key.
-fn filter_help(keymap: &keymap::Keymap, filter: &str) -> Vec<(&'static str, Vec<(String, &'static str)>)> {
-    let words: Vec<String> = library::normalize(filter)
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-    HELP.iter()
-        .map(|&(name, keys)| {
-            // `@name` in the keys column: that action's keys, as changed
-            // in config.toml.
-            let name = i18n::tr(name);
-            let rows = keys
-                .iter()
-                .map(|&(k, d)| {
-                    let k = if k.contains('@') { keymap.expand(k, false) } else { i18n::tr(k).to_string() };
-                    (k, if d.is_empty() { d } else { i18n::tr(d) })
-                })
-                .filter(|(k, d)| {
-                    let hay = library::normalize(&format!("{name} {k} {d}"));
-                    words.iter().all(|w| hay.contains(w.as_str()))
-                })
-                .collect::<Vec<_>>();
-            (name, rows)
-        })
-        .filter(|(_, rows)| !rows.is_empty())
-        .collect()
-}
 
 /// Lines a mouse wheel notch (or a swipe step in Termux) scrolls.
 const WHEEL_ROWS: isize = 3;
@@ -3831,54 +3810,6 @@ impl App {
         }
     }
 
-    /// Next key of a multi-key command. Anything unknown (or Esc) just
-    /// cancels the prefix.
-    /// Keys while the cheatsheet is open. It opens filtering: what you
-    /// type narrows it straight away, the arrows scroll, Enter keeps the
-    /// filter (then j/k scroll and `/` types again), and Esc clears it,
-    /// or closes the cheatsheet when there's nothing to clear. F1 (or `?`)
-    /// with nothing typed closes it too.
-    fn on_help_key(&mut self, code: KeyCode) {
-        let Some(h) = &mut self.help else { return };
-        if h.typing {
-            match code {
-                KeyCode::Esc | KeyCode::Char('?') | KeyCode::F(1) if h.filter.is_empty() => {
-                    self.help = None;
-                    return;
-                }
-                KeyCode::Enter => h.typing = false,
-                KeyCode::Esc => h.filter.clear(),
-                KeyCode::Backspace => {
-                    h.filter.pop();
-                }
-                KeyCode::Char(c) => h.filter.push(c),
-                KeyCode::Down => h.top += 1,
-                KeyCode::Up => h.top = h.top.saturating_sub(1),
-                KeyCode::PageDown => h.top += 10,
-                KeyCode::PageUp => h.top = h.top.saturating_sub(10),
-                _ => {}
-            }
-            if matches!(code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Esc) {
-                h.top = 0;
-            }
-            return;
-        }
-        match code {
-            KeyCode::Char('j') | KeyCode::Down => h.top += 1,
-            KeyCode::Char('k') | KeyCode::Up => h.top = h.top.saturating_sub(1),
-            KeyCode::PageDown | KeyCode::Char(' ') => h.top += 10,
-            KeyCode::PageUp => h.top = h.top.saturating_sub(10),
-            KeyCode::Home | KeyCode::Char('g') => h.top = 0,
-            KeyCode::Char('/') => h.typing = true,
-            KeyCode::Esc if !h.filter.is_empty() => {
-                h.filter.clear();
-                h.top = 0;
-            }
-            KeyCode::Esc | KeyCode::Char('?' | 'q') | KeyCode::F(1) | KeyCode::Enter => self.help = None,
-            _ => {}
-        }
-    }
-
     // ───────────────────────────── settings dialog ─────────────────────────────
 
     fn open_settings(&mut self) {
@@ -5514,10 +5445,10 @@ impl App {
         {
             return;
         }
-        if let Some(h) = &mut self.help {
+        if self.help.is_some() {
             match m.kind {
-                MouseEventKind::ScrollDown => h.top += WHEEL_ROWS as usize,
-                MouseEventKind::ScrollUp => h.top = h.top.saturating_sub(WHEEL_ROWS as usize),
+                MouseEventKind::ScrollDown => self.help_wheel(true),
+                MouseEventKind::ScrollUp => self.help_wheel(false),
                 MouseEventKind::Down(_) => self.help = None,
                 _ => {}
             }
@@ -6102,7 +6033,7 @@ impl App {
             A::Settings => self.open_settings(),
             A::NextVisualizer => self.next_visualizer(),
             A::NextTheme => self.cycle_theme(),
-            A::Help => self.help = Some(Help { typing: true, ..Help::default() }),
+            A::Help => self.open_help(),
             // Don't cut the music off by accident: ask first if it's playing.
             A::Quit if self.playing => self.confirm_quit = true,
             A::Quit => self.quit = true,
@@ -8188,7 +8119,10 @@ impl App {
         } else {
             keys.iter()
                 .map(|(k, d)| {
-                    let k = if k.contains('@') { self.keys.expand(k, true) } else { i18n::tr(k).to_string() };
+                    // Help with all its keys: there's no F1 on Android's
+                    // keyboard (Termux), so ? shows too.
+                    let short = *k != "@help";
+                    let k = if k.contains('@') { self.keys.expand(k, short) } else { i18n::tr(k).to_string() };
                     (k, i18n::tr(d).to_string())
                 })
                 .collect()
@@ -8321,109 +8255,6 @@ fn draw_confirm_quit(t: &Theme, frame: &mut Frame, area: Rect) {
         .block(block),
         dialog,
     );
-}
-
-/// The F1 cheatsheet, centered over everything. Two columns when there's
-/// room (Normal on the left, the rest on the right), else one that scrolls.
-/// Only rows matching the `/` filter show. The scroll position is clamped
-/// here to what there is to scroll.
-///
-/// Its size and place come from the *whole* cheatsheet, not the filtered
-/// rows, so the box stays put while you type a filter. Matches fill it
-/// from the top left.
-fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &keymap::Keymap) {
-    let section = |(name, keys): &(&str, Vec<(String, &'static str)>)| {
-        let mut lines = vec![Line::from(format!(" {name}").fg(t.accent).bold())];
-        lines.extend(keys.iter().map(|(k, d)| {
-            Line::from(vec![
-                Span::from(format!("  {k:<HELP_KEY_WIDTH$}")).fg(t.search).bold(),
-                Span::from(*d).fg(t.fg),
-            ])
-        }));
-        lines.push(Line::default());
-        lines
-    };
-    let col_width = HELP
-        .iter()
-        .flat_map(|(_, keys)| keys.iter())
-        .map(|(_, d)| 2 + HELP_KEY_WIDTH + Span::from(i18n::tr(d)).width())
-        .max()
-        .unwrap_or(0) as u16
-        + 2;
-    // Lines a section takes: its title, its rows, a blank line.
-    let lines_of = |rows: usize| rows + 2;
-    let two_columns = area.width >= col_width * 2 + 4;
-    let n_columns: u16 = if two_columns { 2 } else { 1 };
-    // The unfiltered layout decides the size: Normal on the left, the
-    // rest on the right (or everything in one column).
-    let full_height = if two_columns {
-        let left = lines_of(HELP[0].1.len());
-        let right: usize = HELP[1..].iter().map(|(_, k)| lines_of(k.len())).sum();
-        left.max(right)
-    } else {
-        HELP.iter().map(|(_, k)| lines_of(k.len())).sum()
-    };
-    // Borders take 2 rows; keep a row free above and below if possible.
-    let height = (full_height as u16 + 2).min(area.height.saturating_sub(2).max(3));
-    let width = (col_width * n_columns + 2).min(area.width);
-    let visible = height.saturating_sub(2) as usize;
-
-    let shown = filter_help(keymap, &h.filter);
-    let mut columns: Vec<Vec<Line>> = vec![Vec::new(); n_columns as usize];
-    if h.filter.is_empty() && two_columns {
-        columns[0] = section(&shown[0]);
-        columns[1] = shown[1..].iter().flat_map(section).collect();
-    } else {
-        // Filtered: one section after another, down the left column first,
-        // moving to the next column when the next section won't fit.
-        let mut col = 0;
-        for sec in &shown {
-            let lines = section(sec);
-            if col + 1 < columns.len() && !columns[col].is_empty() && columns[col].len() + lines.len() > visible {
-                col += 1;
-            }
-            columns[col].extend(lines);
-        }
-    }
-    if shown.is_empty() {
-        columns[0] = vec![Line::from(t!("  No keys match").fg(t.dim))];
-    }
-    let tallest = columns.iter().map(Vec::len).max().unwrap_or(0);
-    let [row] = Layout::vertical([Constraint::Length(height)])
-        .flex(Flex::Center)
-        .areas(area);
-    let [dialog] = Layout::horizontal([Constraint::Length(width)])
-        .flex(Flex::Center)
-        .areas(row);
-    frame.render_widget(Clear, dialog);
-    h.top = h.top.min(tallest.saturating_sub(visible));
-    let hint = if h.typing && h.filter.is_empty() {
-        t!(" type to filter · ↑↓ scroll · Esc close ")
-    } else if h.typing {
-        t!(" Enter keep · Esc clear ")
-    } else if tallest > visible {
-        t!(" / filter · j/k scroll · Esc close ")
-    } else {
-        t!(" / filter · Esc close ")
-    };
-    let title = if h.typing || !h.filter.is_empty() {
-        let cursor = if h.typing { "▏" } else { "" };
-        Line::from(vec![
-            Span::from(t!(" Keys  ")),
-            Span::from(format!("/{}{cursor} ", h.filter)).fg(t.search),
-        ])
-    } else {
-        Line::from(t!(" Keys "))
-    };
-    let block = dialog_box(t, title)
-        .title_bottom(Line::from(format!(" TUInamp Jukebox {} ", env!("CARGO_PKG_VERSION")).fg(t.dim)).left_aligned())
-        .title_bottom(Line::from(hint.fg(t.dim)).right_aligned());
-    let inner = block.inner(dialog);
-    frame.render_widget(block, dialog);
-    let areas = Layout::horizontal(vec![Constraint::Length(col_width); columns.len()]).split(inner);
-    for (lines, &col) in columns.into_iter().zip(areas.iter()) {
-        frame.render_widget(Paragraph::new(lines).scroll((h.top as u16, 0)), col);
-    }
 }
 
 /// Where the Player's centered title is, in its row, for taps.

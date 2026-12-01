@@ -236,7 +236,7 @@ actions! {
     NextVisualizer: Global "next_visualizer" ["Space v"] "visualizer";
     Settings: Global "settings" ["Space ,"] "settings";
     NextTheme: Global "next_theme" ["T"] "theme";
-    Help: Global "help" ["F1"] "help";
+    Help: Global "help" ["F1", "?"] "help";
     Quit: Global "quit" ["q"] "quit";
 
     // Keys that do nothing in a place, so the global ones don't either:
