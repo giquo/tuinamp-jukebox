@@ -40,6 +40,7 @@ mod theme;
 mod theme_edit;
 mod visualizer;
 mod waveform;
+mod which_key;
 mod youtube;
 
 use std::{
@@ -303,6 +304,8 @@ enum Hit {
     NowPlaying,
     /// The sidebar's rows; `first` is the row at the top.
     SideRow { first: usize },
+    /// A key in the panel of what can follow `g`, Space…
+    NextKey(keymap::Key),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -5556,6 +5559,7 @@ impl App {
             Hit::Visualizer => self.next_visualizer(),
             Hit::NowPlaying => self.go_now_playing(),
             Hit::SideRow { first } => self.tap_side(first + (pos.y - rect.y) as usize),
+            Hit::NextKey(k) => self.tap_next_key(k),
             Hit::Prev => self.step(false),
             Hit::PlayPause => self.toggle_play(),
             Hit::Stop => self.stop(),
@@ -6186,6 +6190,10 @@ impl App {
             }
         }
         self.draw_status(frame, status);
+        // After `g`, Space…: what can follow, in a panel over the bottom.
+        if self.pending.is_some() && !self.dialog_open() {
+            self.draw_which_key(frame, body);
+        }
         if self.dialog_open() {
             dim_backdrop(t, frame);
         }
@@ -7913,35 +7921,8 @@ impl App {
         // Keys waiting for the rest of a sequence (Space, g, d d): what can
         // follow, from the keymap, so changed keys show up here too.
         let pending_badge = self.pending.as_ref().map_or("", |p| self.keys.badge(p));
-        let pending_keys: Vec<(String, String)> = match &self.pending {
-            Some(p) => {
-                let next = self.keys.next_keys(p, &self.key_contexts());
-                // The ten seeks in one entry: "0–9 go to 0–90%".
-                let seek = |a: &keymap::Action| keymap::SEEKS.contains(a);
-                let seeks: Vec<keymap::Key> = next
-                    .iter()
-                    .filter(|(_, n)| matches!(n, keymap::Next::Action(a) if seek(a)))
-                    .map(|(k, _)| *k)
-                    .collect();
-                let mut v: Vec<(String, String)> = next
-                    .into_iter()
-                    .filter(|(_, n)| !matches!(n, keymap::Next::Action(a) if seek(a)))
-                    .map(|(k, next)| {
-                        let what = match next {
-                            keymap::Next::Action(a) => i18n::tr(a.def().desc),
-                            keymap::Next::Group(g) => i18n::tr(g),
-                        };
-                        (k.label(true), what.to_string())
-                    })
-                    .collect();
-                if let (Some(first), Some(last)) = (seeks.first(), seeks.last()) {
-                    v.push((format!("{}–{}", first.label(true), last.label(true)), t!("go to 0–90%").into()));
-                }
-                v.push(("Esc".into(), t!("cancel").into()));
-                v
-            }
-            None => Vec::new(),
-        };
+        // The keys that can follow are in the panel (see `which_key`).
+        let pending_keys: Vec<(String, String)> = vec![("Esc".into(), t!("cancel").into())];
         let settings_keys: &[(&str, &str)] = match &self.settings_dialog {
             Some(d) if d.adding.is_some() && d.page() != settings_dialog::LIBRARY => {
                 &[("Tab", n!("complete")), ("⏎", n!("save")), ("^u", n!("clear")), ("Esc", n!("cancel"))]
