@@ -116,7 +116,7 @@ impl App {
     /// What plays, in order: what played already, the current track, the
     /// ones marked to play next (`e`), then the rest. With each, its
     /// number in its list (none for the marked ones) and what it is.
-    fn up_next(&self) -> (Vec<(&Entry, Option<usize>, Kind)>, Option<usize>) {
+    fn up_next(&self) -> (Vec<UpNext<'_>>, Option<usize>) {
         let mut items = Vec::new();
         // The list playback goes on with, and where in it it is.
         let (main, marked_first) = match (&self.play_from, &self.resume_from) {
@@ -207,6 +207,9 @@ impl App {
         frame.render_widget(table, body);
     }
 }
+
+/// A track of Up next: it, its number in its list, and where it is.
+type UpNext<'a> = (&'a Entry, Option<usize>, Kind);
 
 /// Where a track is in what plays; see `App::up_next`.
 #[derive(Clone, Copy, PartialEq)]

@@ -371,8 +371,8 @@ impl App {
             if art {
                 let key = (first.album_artist.clone(), first.album.clone());
                 // The cover's rows on screen: all, or the bottom or top part.
-                let rows = (grp.top..grp.top + ART_ROWS).filter(|&y| visible(y));
-                if let (Some(y0), Some(y1)) = (rows.clone().next(), rows.last()) {
+                let mut rows = (grp.top..grp.top + ART_ROWS).filter(|&y| visible(y));
+                if let (Some(y0), Some(y1)) = (rows.clone().next(), rows.next_back()) {
                     let place = Rect {
                         x: info_col.x + 1,
                         y: info_col.y + (y0 - offset) as u16,

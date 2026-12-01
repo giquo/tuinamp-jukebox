@@ -8579,11 +8579,11 @@ fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: 
     // the middle.
     // (A column short of twice as wide still looks square.)
     let mut rows = area.height.min(area.width.div_ceil(2));
-    if rows % 2 == 0 {
+    if rows.is_multiple_of(2) {
         rows = rows.saturating_sub(1);
     }
     let mut cols = rows * 2;
-    if cols % 2 == 0 {
+    if cols.is_multiple_of(2) {
         cols = if cols < area.width { cols + 1 } else { cols - 1 };
     }
     if cols >= w + 2 && rows >= h + 2 {
