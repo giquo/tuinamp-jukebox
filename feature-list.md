@@ -1,6 +1,6 @@
 # TUInamp Jukebox — Feature List
 
-TUInamp Jukebox is inspired by both Winamp and Musicmatch Jukebox. It aims to bring a modern TUI look to playing local audio and streams from the terminal.
+TUInamp Jukebox is inspired by Winamp, Musicmatch Jukebox and Windows Media Player. It aims to bring a modern TUI look to playing local audio and streams from the terminal.
 
 - Built in **Rust** with **Ratatui** (+ crossterm), as a project to learn the language.
 - AI assisted, for production speed and for explanations during development.
@@ -9,14 +9,18 @@ TUInamp Jukebox is inspired by both Winamp and Musicmatch Jukebox. It aims to br
 
 > Legend: `❓` = open question / decision pending. `(later)` = not MVP.
 
-See [`layout-mockup.md`](layout-mockup.md) for the ASCII layout.
+[`layout-mockup.md`](layout-mockup.md) has the drafts of the tabbed layout up to 0.12.0. The
+layout since 0.13.0 (a sidebar picking the view) is described in [Sidebar and views](#sidebar-and-views-done-0130)
+below and in the [manuals](manuals/player.md).
 
 ---
 
 ## List of features
 
 ### Music Player Panel
-Displays the track currently playing.
+Displays the track currently playing. On a tall screen it runs across the top, the width of
+the screen; on a shorter one it's a transport bar at the bottom (the track, two rows of
+waveform, the controls), and the whole Player is in Now Playing. (done, 0.13.0)
 
 #### Head unit
 - Show the current time of the playing track. Clicking it (or a key) cycles between **elapsed time** and **remaining time** (shown negative, e.g. `-02:47`).
@@ -24,6 +28,8 @@ Displays the track currently playing.
 - Show a bar visualization (spectrum analyzer via FFT), plus other views: peak caps, mirror (up/down and left/right), line, oscilloscope, VU meter, LED, dots, luminance. (done, `␣ v` cycles them)
 - Show the track name (scroll/marquee if too long, Winamp style).
 - Show the album art, square and as tall as the visualizer: real pixels in kitty / Ghostty (kitty graphics protocol), half blocks elsewhere. (done)
+- Larry, the sheep, where a track has no art, centered in a square frame. (done, 0.10.1; centered in 0.13.0)
+- Shuffle, repeat and EQ in the column right of the visualizer, under the quality and speed.
 
 #### Control Buttons
 - **Previous track**, disabled if there isn't one.
@@ -33,7 +39,8 @@ Displays the track currently playing.
 - **Play/Pause**, toggles icon and action depending on whether the track is playing or paused.
 - **Stop**. Resets the position to 0; Play afterwards starts the same track from the beginning.
 - **Next track**, disabled if there isn't one.
-- **Position seek bar**: a waveform two rows tall (both channels combined, played part highlighted), computed once per track in the background and cached in the library DB. Plain bar while it computes and on the radio.
+- **Position seek bar**: a waveform the width of the Player, three rows tall on top and two in the bar (both channels combined, played part highlighted), computed once per track in the background and cached in the library DB. Plain bar while it computes and on the radio.
+- The transport buttons and the volume in one row under the seek bar. (0.13.0)
 - **Volume bar**, with a clickable speaker button to mute/unmute.
 - **Shuffle** button.
 - **Repeat** button, cycles through: `repeat playlist` → `repeat single track` → `off`.
@@ -50,77 +57,85 @@ Displays the track currently playing.
 
 ---
 
-### Current Playlist Panel
-A panel with 3 tabs: **Playlist | Saved Playlists | Queue**.
+### Playlists
+In the sidebar (since 0.13.0): **Current** (the playlist) and every saved playlist as an entry
+of its own, showing its tracks. Until 0.12.0 a panel with 3 tabs: Playlist | Manage | Queue.
 
-- *Playlist* plays a list of tracks and can be edited live.
-- *Queue* plays songs and removes each one from the list after playing (FIFO).
-
-**Queue vs Playlist priority:** queued tracks play first; when the queue is empty, playback
-resumes the playlist where it left off (Winamp/foobar style).
+**Play next vs Playlist priority:** tracks marked to play next play first, after the current
+one; then playback resumes the playlist (or what the library started) where it left off
+(Winamp/foobar style).
 
 **Shuffle and repeat** (decided 2026-11-12, library added 2026-11-13): on the playlist,
 shuffle is a shuffled order where every track plays once before any repeats. Playing from
-the library's Tracks pane, it shuffles the tracks after the one started (a whole album when
-the album is played). The queue never shuffles. Of the repeat modes only
-repeat-one works on the queue (it repeats the queued track); the queue is never looped.
+the library, it shuffles the tracks after the one started. Tracks marked to play next never
+shuffle; of the repeat modes only repeat-one works on them, and they're never looped.
 
 #### Playlist
 Holds the list of tracks being played. The user can save those tracks as a new playlist or overwrite a saved one.
 
 - Display the list of tracks to be played, highlighting the current one.
 - The current playlist is **always editable** (reorder, remove, add).
-- If it was loaded from a saved playlist, display its name. If it has been modified since loading, mark it dirty with `*` (e.g. `Discovery*`).
+- If it was loaded from a saved playlist, display its name. If it has been modified since loading, mark it dirty with `*` (e.g. `Current · Discovery*` in the sidebar).
 - **Save** button: overwrites the saved playlist it came from. Disabled if it isn't a saved playlist or there are no changes.
 - **Save as** button: saves the tracks as a new playlist.
 - Clear playlist.
 - Info: total time and track count.
 
 #### Saved Playlists
-A list of saved playlists. When focusing a single element, show:
-- Load (replace current playlist) / append to current playlist.
+Each one is an entry in the sidebar, under Playlists, showing its tracks; the Playlists heading
+lists them all with their total time and track count. On one:
+- Load (replace current playlist) / append to current playlist / play it next.
 - Edit (rename).
 - Delete (with confirmation).
-- Total time and track count of this playlist.
 
 Storage: `.m3u8` files in `~/.local/share/tuinamp/playlists/`, so other players can open them. (done)
-Keys: `Ctrl+s` / `␣ p s` save, `␣ p a` save as; on Manage `Enter` load, `a` append, `R` rename, `d` delete.
+Keys: `Ctrl+s` / `␣ p s` save, `␣ p a` save as; on a saved playlist `Enter` load, `a` append, `e` play next, `R` rename, `d` delete.
 
-#### Queue
-A list of its own, like Rhythmbox's Play Queue, separate from the playlist. (done)
-- `e` adds a track, an album or artist (all its tracks), a VISUAL selection, a playlist row or a
-  saved playlist to the end.
-- Queued tracks play before the playlist goes on; each one leaves the queue once played or
-  skipped. When the queue runs out, playback goes back to the playlist (or library) on the
-  track after the one the queue interrupted.
-- The Queue tab lists them, the playing one first with ▶. Enter plays one now, `d` takes one
-  out (the playing one: skips it), `J`/`K` reorder, `␣ q c` / Clear empties it.
-- Total time of the queued songs.
-- Later maybe: a history of what it played.
-- The queue survives a restart, with the session: a queued track that was playing comes
-  back loaded at the same spot.
+#### Play next (done, 0.13.0; the Queue until 0.12.0)
+- `e` marks a track, an artist (all its tracks), a VISUAL selection, a playlist row, a saved
+  playlist or a YouTube song to play right after the current track, in the order marked.
+- Each one goes once played or skipped; then playback goes back to the playlist (or library)
+  on the track after the one they interrupted.
+- Now Playing's Up next shows them after the current track.
+- They survive a restart, with the session.
+- Until 0.12.0 this was the Queue, a tab of its own (Enter, `d`, `J`/`K`, `␣ q c`); it was
+  retired for being little used.
 
----
+### Now Playing (done, 0.13.0)
+The sidebar's first entry (`1`, `g n`, or a tap on the bar's track; `Esc` or `g n` again goes
+back): the whole Player and **Up next**, what plays in order: what played (dimmed), the
+current track, the tracks marked to play next, then the rest.
+- Later: a full-screen Now Playing for phones, like SoundCloud's Android app.
 
-### Main Panel
-Holds the following tabs: **Library | Radio | YouTube Music**.
+### Sidebar and views (done, 0.13.0)
+A sidebar on the left, like Winamp's media library and Windows Media Player, picks what the
+view on its right shows: Now Playing; Library (Artist, Album Artist, Album, Recently Added,
+Recently Played, Never Played); Radio; Playlists; YouTube. Moving over a local view shows it
+at once; YouTube's lists open with Enter. `h` / `l` close and open its branches.
+- Below 90 columns it's a drawer over the view (Ctrl+h or ☰ opens it, picking a view closes it).
+- `1`-`5` go to its views top to bottom; `g` + an initial to each.
 
-#### Music Library
-Displays the user's local music in 3 sub-panes (Musicmatch style):
+### Library
+Until 0.12.0 the Main Panel had tabs (Library | Radio | YouTube) and the library 3 sub-panes,
+Musicmatch style (Album Artist, Album, Tracks). Since 0.13.0, like Windows Media Player's:
 
-1. **Album Artist** (switchable to **Artist**)
-2. **Album**
-3. **Tracks**
-
-Each sub-pane lists its category, including an **All** entry.
-
+- **Artist** / **Album Artist** list the artists, with **All**; Enter opens one: its albums.
+- **Album** shows every album. Each album is a block: its cover (loaded on a thread of its
+  own, only for the albums on screen), title, album artist, year and genre, tracks and
+  length, format and quality, plays and when last; its tracks on the right, a "Disc n" row
+  over each disc on albums with more than one.
+- **Recently Added**, **Recently Played**, **Never Played**: lists of tracks with the table's
+  columns.
+- A details panel under the albums and lists: the selected track's file, quality, size,
+  plays, dates and path.
+- `}` / `{` next album / this one's start; `f` / `F` + a letter jump to an artist or album.
 - Tracks with no Album Artist tag fall back to Artist. Compilations are grouped under "Various Artists".
 - Playing order for "All": album artist → year → album → disc → track number. (done)
-- Enter / double tap on a track plays it and the rest of the Tracks pane after it, without
-  touching the playlist (on an album: the whole album), and stops there: the playlist doesn't
-  follow on. Enter in the playlist plays the playlist. `p` appends to the playlist, `e` queues. (done)
+- Enter / double tap on a track plays it and the rest of what the view shows after it, without
+  touching the playlist, and stops there: the playlist doesn't follow on. Enter in the
+  playlist plays the playlist. `p` appends to the playlist, `e` plays next. (done)
 - **Search / filter** (`/`, vim style) across artist/album/title.
-- Sorting options: albums by name and year (done); tracks by any column, `o` / `O` (done, 0.8.0); date added (later).
+- Sorting options: albums by name and year (done); tracks by any column, `o` / `O` (done, 0.8.0; in the albums, within each one); date added (the Recently Added view, 0.13.0).
 - Library management:
   - Configurable music folders.
   - Initial scan plus rescan (later: file watching for changes).
@@ -136,22 +151,22 @@ and fix them here.
   track number/total, disc number/total, compilation flag. Read-only info below it:
   path, format, duration, bitrate, sample rate.
 - **Bulk editing:** edit several tracks at once. The selection comes from:
-  - an entry in the Artist or Album pane (all its tracks), or
-  - a visual selection (`v`) in the Tracks pane.
+  - an artist in the artist list (all its tracks), or
+  - a visual selection (`v`) in the albums or the track lists (`v`, `}`, `k`: an album).
   Fields with the same value on every selected track show that value; fields that differ
   show `<multiple values>` and are left untouched unless the user types something.
   Typical uses: fix the album artist or year of a whole album, mark an album as a compilation.
 - Bulk helpers: auto-number tracks in the current order (done, 0.2.0); fill tags from the
   file name (`%track% - %title%`) and vice versa (done, 0.6.0: the "From filename" and
   "Rename files" rows, for one track or many). Renamed files keep their play counts and
-  waveforms, and the playlist, queue, session and saved playlists follow them.
+  waveforms, and the playlist, the tracks marked to play next, the session and saved
+  playlists follow them.
 - Before saving, show a summary ("Change album artist on 14 files?") and ask to confirm.
 - Writing uses `lofty` (it writes ID3v2, Vorbis comments, MP4 atoms...). After a save, update
   the SQLite row straight away so the library refreshes without a rescan.
 - Files that can't be written (WMA, unreadable tags, read-only folders) are listed with the reason.
 - Keys: `i` (or `␣ t i`) opens the editor on the selection; `␣ t b` starts a VISUAL
-  selection in the Tracks pane; `Space` picks single tracks in VISUAL. `e` is kept
-  for enqueue, as in cmus. (done)
+  selection; `Space` picks single tracks in VISUAL. `e` is kept for play next. (done)
 
 #### Radio Station
 - Play Icecast/Shoutcast HTTP streams (MP3, AAC-LC, Ogg Vorbis), also through `.m3u` / `.pls` links. (done)
@@ -168,17 +183,18 @@ and fix them here.
 - No official API: would rely on yt-dlp or an unofficial client (like a port of `ytmusicapi`).
 - These break often and are in a terms-of-service gray area, so keep this as the last, optional feature.
 - Draft (done): search YouTube's public catalogue through `yt-dlp` (`ytsearch`), play a
-  song, add it to the playlist or queue. A song plays while it downloads to
+  song, add it to the playlist or play it next. A song plays while it downloads to
   `~/.cache/tuinamp/youtube/<id>.m4a` (seeking once it's all there), then
   plays like a file.
-  The Playlist and Queue mark YouTube songs with the YouTube logo.
+  The Playlist and Up next mark YouTube songs with the YouTube logo.
 - Done: play a YouTube link from the clipboard (`Ctrl+v`, or a terminal paste), copy a
-  song's link (`y`) from the results, Playlist, Queue or Player.
+  song's link (`y`) from the results, Playlist or Player.
 - Done: Settings → YouTube shows the cache (each song, its size and when it last played,
   and the total), deletes one song or all of them, and cleans up at startup the songs
   not played in a number of days (off by default).
 - Done: sign in with a profile (a browser's cookies or a cookies.txt, through yt-dlp):
-  My YouTube lists your Liked videos, Liked music, Watch later and playlists.
+  your Liked videos, Liked music, Watch later and playlists, in the sidebar under YouTube
+  since 0.13.0 (the My YouTube pane before).
 - Later: YouTube Music's own song search (real artist / album, not the channel),
   seeking before the download is done, clearing the cache.
 
@@ -193,18 +209,27 @@ and fix them here.
   - The editor shows the theme file's path in a read-only field. In it, vim `v` selects
     and `y` yanks (copies) the path, or a part of it.
 - Nerd Font glyphs with a Unicode or ASCII fallback (done, 0.7.0: Settings → Theme `i`, `--glyphs`).
-- Help overlay listing keybindings (done; on `F1` since 0.8.0).
-- Status bar: current mode, key hints, messages. (done; since 0.8.0 normal mode shows only `F1 help`, dialogs and key sequences still list their keys)
+- Help overlay listing keybindings (done; on `F1` since 0.8.0, also `?` since 0.13.0 for
+  keyboards without F1, like Android's in Termux). Since 0.13.0 in datarig's style: sections
+  that fold, the one for where it was opened first, a search over every key, and Enter does
+  what a key does.
+- Status bar: current mode, key hints, messages. (done; normal mode shows only `F1 ? help`,
+  dialogs still list their keys)
+- After a key that waits for more (`g`, Space…), a panel at the bottom lists what can
+  follow, like Neovim's which-key; a tap on one does it. (done, 0.13.0)
+- Small screens: the Player as a bar, the sidebar as a drawer, covers and the details panel
+  only where they fit. (done, 0.13.0; later: below 60 columns, for phones)
 - Mouse support: click buttons, seek/volume bars, select list items, scroll.
   - Ratatui has no built-in click handling: store each widget's `Rect` and hit-test mouse events manually.
 
 ### Vim motions
-- `j`/`k` move, `Ctrl-h/j/k/l` move focus between panels (Player, Playlist, Artist, Album, Tracks), `gg`/`G` top/bottom, `Ctrl-d`/`Ctrl-u` half page.
-- Search mode (`/`) recolors the library panel (thick border + search color with the Terminal theme; elsewhere the SEARCH badge on the tab bar) and the status badge, so it's obvious where keys go.
+- `j`/`k` move, `Ctrl-h/j/k/l` move focus between the Player, the sidebar and the view, `gg`/`G` top/bottom, `Ctrl-d`/`Ctrl-u` half page.
+- Search mode (`/`) recolors the library panel (thick border + search color with the Terminal theme; elsewhere the SEARCH badge on the title row) and the status badge, so it's obvious where keys go.
 - `/` search, `n`/`N` next/previous match.
-- Number keys switch tabs, like cmus views: `1`-`3` Library / Radio / Youtube, `7`-`9` Playlist / Manage / Queue. `Tab` is free.
-- `Space` play/pause; `<`/`>` previous/next; `-`/`+` volume; `m` mute.
-- `dd` remove from playlist/queue, `p` paste (move tracks), `v` visual selection for multiple tracks.
+- Number keys go to the sidebar's views, like cmus views: `1`-`5` Now Playing / Library / Radio / Playlists / YouTube (until 0.12.0 tabs: `1`-`3` Library / Radio / Youtube, `7`-`9` Playlist / Manage / Queue). `Tab` is free.
+- `g` + an initial goes to a view: `g n` Now Playing, `g a` artists, `g l` albums, `g w` / `g h` / `g u` recently added / played / never played, `g r` radio, `g p` playlist, `g s` saved playlists, `g y` YouTube, `g c` the current track.
+- `c` play/pause (Space is the leader key); `<`/`>` previous/next; `-`/`+` volume; `m` mute.
+- `dd` remove from the playlist, `p` paste (move tracks), `v` visual selection for multiple tracks.
 - Keybindings remappable via config (done, 0.7.0: `[keys]` in config.toml, `tuinamp --keys` lists them).
 - ❓ Modes: just Normal + Search, or also Visual/Command (`:save name`, `:q`)?
 
@@ -278,4 +303,5 @@ Proposed: hide the backend behind a `Player` trait so it can be swapped later.
 9. YouTube Music. (done for 0.4.0: search, links, cache, My YouTube; YouTube Music's own search later)
 10. Layout: the Player on top, the Playlist beside or under the library, steps for every terminal size, album art in kitty. (done, 0.9.0)
 11. Release candidate: polish, a license, the repository made public. (0.12.0)
-12. Distribution: deb, rpm, Linux binaries, Termux, Windows, macOS (for 1.0.0).
+12. A new look, after Winamp's media library and Windows Media Player, that fits small screens: the sidebar, the artist and album views, Now Playing, play next instead of the Queue, the datarig-style help, the which-key panel; and the documentation (README, manuals). (done, 0.13.0)
+13. Distribution: deb, rpm, Linux binaries, Termux, Windows, macOS (for 1.0.0).

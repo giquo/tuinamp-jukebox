@@ -10,7 +10,18 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-01
+
+The documentation catches up with the new look.
+
 ### Changed
+- Shuffle, repeat and EQ are back in the column right of the
+  visualizer, under the bitrate, sample rate and speed, as before 0.13.0;
+  the row under the seek bar keeps the buttons and the volume. The
+  transport bar at the bottom still has them in its row.
+- `feature-list.md` describes the new look and its decisions (the
+  sidebar, the library's views, Now Playing, play next in place of the
+  Queue, the help, the keys), and the roadmap gets 0.13.0.
 - The README, the manuals and `shortcuts.md` describe the new look: the
   sidebar, the artist and album views, Now Playing and Up next, play next
   instead of the Queue, the Player on top or as a bar, the drawer on
@@ -785,7 +796,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.10.1...v0.11.0
