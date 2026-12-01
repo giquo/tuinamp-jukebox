@@ -396,7 +396,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@top @bottom", n!("top / bottom")),
             ("@focus_left @focus_down @focus_up @focus_right", n!("move between panels")),
             ("@tab_library @tab_radio @tab_youtube", n!("Library · Radio · Youtube")),
-            ("@tab_playlist @tab_manage @tab_queue", n!("Playlist · Manage · Queue")),
+            ("@tab_playlist @tab_manage", n!("Playlist · Manage")),
             ("@enter", n!("play selected track or album (else play/pause)")),
             ("@play_pause", n!("play / pause")),
             ("@stop", n!("stop")),
@@ -413,7 +413,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@repeat", n!("repeat: all / one / off")),
             ("@equalizer", n!("equalizer: 10 bands, presets, on / off")),
             ("@add_to_playlist", n!("add to playlist")),
-            ("@enqueue", n!("add to the queue (plays next)")),
+            ("@play_next", n!("play next (right after the current track)")),
             ("@edit_tags", n!("track info · edit tags")),
             ("@visual @visual_all", n!("select tracks · all (Tracks)")),
             ("@search", n!("search the library (playlist: find in it)")),
@@ -433,7 +433,6 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@go_current", n!("current track")),
             ("@go_playlist", n!("playlist")),
             ("@go_manage", n!("manage")),
-            ("@go_queue", n!("queue")),
             ("@go_artist", n!("artists")),
             ("@go_album", n!("albums")),
             ("@go_tracks", n!("tracks")),
@@ -447,7 +446,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@playlist.paste_after @playlist.paste_before", n!("paste after / before the cursor")),
             ("@playlist.move_down @playlist.move_up", n!("move the track down / up")),
             ("@visual @visual_all", n!("select tracks · all")),
-            ("", n!("VISUAL: d cut, J K move them, e queue")),
+            ("", n!("VISUAL: d cut, J K move them, e play next")),
             ("@playlist.find", n!("find a track: jumps as you type")),
             ("@next_match @prev_match", n!("next / previous match")),
             ("@playlist.clear_find", n!("clear the match colors")),
@@ -466,15 +465,11 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        n!("Queue   tab 9"),
+        n!("Play next"),
         &[
-            ("@enqueue", n!("queue a track, album, artist or playlist")),
-            ("", n!("queued tracks play before the playlist")),
-            ("", n!("goes on, and leave once played")),
-            ("@queue.play", n!("play this one now")),
-            ("@queue.remove", n!("take it out (the playing one: skip)")),
-            ("@queue.move_down @queue.move_up", n!("move it down / up")),
-            ("@clear_queue", n!("clear the queue")),
+            ("@play_next", n!("play a track, album, artist or playlist next")),
+            ("", n!("they play before the rest goes on, then leave;")),
+            ("", n!("Now Playing shows them in Up next")),
         ],
     ),
     (
@@ -486,7 +481,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("V", n!("select all")),
             ("i Enter", n!("edit their tags")),
             ("p", n!("add them to the playlist")),
-            ("e", n!("add them to the queue")),
+            ("e", n!("play them next")),
             ("Esc", n!("cancel")),
         ],
     ),
@@ -510,8 +505,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@youtube.filter", n!("search YouTube (Enter runs it)")),
             ("@youtube.play", n!("play the song now")),
             ("@youtube.add", n!("add it to the playlist")),
-            ("@enqueue", n!("add it to the queue")),
-            ("@copy_link", n!("copy its link (also in Playlist, Queue)")),
+            ("@play_next", n!("play it next")),
+            ("@copy_link", n!("copy its link (also in Playlist)")),
             ("@play_clipboard", n!("play the link on the clipboard")),
             ("", n!("pasting a link plays it too")),
             ("", n!("plays while it downloads (yt-dlp);")),
@@ -583,7 +578,6 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("@save_as", n!("save playlist as…")),
             ("@clear_playlist", n!("clear playlist")),
             ("@close_playlist", n!("close playlist (back to Untitled)")),
-            ("@clear_queue", n!("clear the queue")),
             ("@edit_tags", n!("edit tags")),
             ("@bulk_tags", n!("bulk edit: select tracks")),
             ("@sort_title", n!("sort albums by title")),
@@ -4436,10 +4430,11 @@ impl App {
                 Some(e) => e.path.clone(),
                 None => return,
             },
+            // Playing a track marked to play next: Now Playing shows it.
             PlayFrom::Queue => {
-                self.focus = Focus::Playlist;
-                self.playlist_tab = 2;
-                self.queue_state.select(Some(0));
+                self.side.now_playing = true;
+                self.side.playlists = false;
+                self.focus = Focus::Player;
                 return;
             }
         };
@@ -4687,28 +4682,28 @@ impl App {
                 }
             }
             _ => {
-                self.status = t!("Nothing to queue here").into();
+                self.status = t!("Nothing to play next here").into();
                 return;
             }
         };
+        // revamp-ui: "play next". The queue is no longer shown; it's what
+        // plays before the rest goes on. These go after the ones marked
+        // already, so marking tracks one after the other keeps their
+        // order; ones marked already stay where they are.
         let total = entries.len();
         let first = entries.first().map(|e| e.title.clone());
-        // `add` makes the first track "current"; in the queue only the
-        // track playing from it is.
+        // `add` makes the first track "current" in an empty list; in the
+        // queue only the track playing from it is.
         let current = self.play_queue.current;
         self.prefetch(&entries);
         let n = self.play_queue.add(entries);
         self.play_queue.current = current;
-        if self.queue_state.selected().is_none() && !self.play_queue.is_empty() {
-            self.queue_state.select(Some(0));
-        }
         self.status = match (total, n, first) {
-            (0, _, _) => t!("Nothing to queue").into(),
-            (1, 1, Some(t)) => t!("Queued “{t}” · {total} in the queue", t = t, total = self.play_queue.len()),
-            (1, _, Some(t)) => t!("“{t}” is already in the queue", t = t),
-            (_, 0, _) => t!("All of them are already in the queue").into(),
-            (t, n, _) if n < t => t!("Queued {n} tracks ({already} already there)", n = n, already = t - n),
-            (_, n, _) => t!("Queued {n} tracks · {total} in the queue", n = n, total = self.play_queue.len()),
+            (0, _, _) => t!("Nothing to play next").into(),
+            (1, 0, Some(t)) => t!("“{t}” is marked to play next already", t = t),
+            (_, 0, _) => t!("All of them are marked to play next already").into(),
+            (1, _, Some(t)) => t!("Plays next: “{t}”", t = t),
+            (_, n, _) => t!("{n} tracks play next", n = n),
         };
         self.visual = None;
         self.pl_visual = None;
@@ -4743,31 +4738,6 @@ impl App {
         }
         self.queue_state.select(Some(0));
         self.play_queued_first(true);
-    }
-
-    /// `d` on the Queue tab. Taking out the track that's playing skips it.
-    fn remove_queued(&mut self, i: usize) {
-        let Some(title) = self.play_queue.entries.get(i).map(|e| e.title.clone()) else { return };
-        if i == 0 && self.queue_playing() {
-            self.step(true);
-        } else {
-            self.play_queue.entries.remove(i);
-        }
-        let n = self.play_queue.len();
-        self.queue_state.select((n > 0).then(|| i.min(n - 1)));
-        self.status = t!("Took “{title}” out of the queue", title = title);
-    }
-
-    /// `J` / `K` on the Queue tab. The track playing stays first.
-    fn move_queued(&mut self, delta: isize) {
-        let Some(i) = self.queue_state.selected() else { return };
-        let top = self.queue_playing() as usize;
-        let j = i as isize + delta;
-        if i < top || j < top as isize || j as usize >= self.play_queue.len() {
-            return;
-        }
-        self.play_queue.entries.swap(i, j as usize);
-        self.queue_state.select(Some(j as usize));
     }
 
     /// `␣ q c` / Clear: empty the queue. A queued track that's playing
@@ -5933,7 +5903,7 @@ impl App {
         let in_lib = matches!(self.focus, Focus::Library(_));
         let mut ctxs = Vec::with_capacity(3);
         match self.focus {
-            Focus::Playlist => ctxs.push([Ctx::Playlist, Ctx::Manage, Ctx::Queue][self.playlist_tab.min(2)]),
+            Focus::Playlist => ctxs.push([Ctx::Playlist, Ctx::Manage][self.playlist_tab.min(1)]),
             _ if in_lib && self.main_tab == 1 => ctxs.push(Ctx::Radio),
             _ if in_lib && self.main_tab == 2 && self.yt_side => ctxs.push(Ctx::MyYoutube),
             _ if in_lib && self.main_tab == 2 => ctxs.push(Ctx::Youtube),
@@ -5970,18 +5940,13 @@ impl App {
             // / Queue (the panel on the right). Focus goes there too.
             A::TabPlaylist => self.go_to_tab(0),
             A::TabManage => self.go_to_tab(1),
-            A::TabQueue => self.go_to_tab(2),
             A::TabLibrary => self.go_to_tab(3),
             A::TabRadio => self.go_to_tab(4),
             A::TabYoutube => self.go_to_tab(5),
             A::GoCurrent => self.go_to_current(),
-            A::GoPlaylist | A::GoManage | A::GoQueue => {
+            A::GoPlaylist | A::GoManage => {
                 self.focus = Focus::Playlist;
-                self.playlist_tab = match action {
-                    A::GoPlaylist => 0,
-                    A::GoManage => 1,
-                    _ => 2,
-                };
+                self.playlist_tab = if action == A::GoPlaylist { 0 } else { 1 };
             }
             A::GoArtist | A::GoAlbum | A::GoTracks => {
                 self.main_tab = 0;
@@ -6033,7 +5998,7 @@ impl App {
                     self.add_to_playlist(pane)
                 }
             }
-            A::Enqueue => self.enqueue(),
+            A::PlayNext => self.enqueue(),
             A::EditTags => self.open_tags(),
             A::BulkTags => self.bulk_tags(),
             A::Visual => self.start_visual(false),
@@ -6071,7 +6036,6 @@ impl App {
             A::SaveAs => self.open_save_as(),
             A::ClearPlaylist => self.clear_playlist(),
             A::ClosePlaylist => self.close_playlist(false),
-            A::ClearQueue => self.clear_queue(),
             A::PlaylistCut => self.cut_playlist(),
             A::PlaylistPasteAfter => self.paste_playlist(true),
             A::PlaylistPasteBefore => self.paste_playlist(false),
@@ -6085,18 +6049,6 @@ impl App {
             A::ManageAppend => self.load_saved(true, false),
             A::ManageRename => self.open_rename(),
             A::ManageDelete => self.ask_delete_saved(),
-            A::QueuePlay => {
-                if let Some(i) = self.queue_state.selected() {
-                    self.play_queued(i)
-                }
-            }
-            A::QueueRemove => {
-                if let Some(i) = self.queue_state.selected() {
-                    self.remove_queued(i)
-                }
-            }
-            A::QueueMoveDown => self.move_queued(1),
-            A::QueueMoveUp => self.move_queued(-1),
 
             A::RadioPlay => self.enter_in_radio(),
             A::RadioAdd => self.open_station_edit(None),

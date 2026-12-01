@@ -51,26 +51,60 @@ impl App {
         self.draw_player(frame, area);
     }
 
-    /// Where what's playing comes from, for Up next's title.
+    /// Where what's playing comes from, for Up next's title: while a
+    /// track marked "play next" plays, where playback goes back to.
     fn playing_from(&self) -> String {
         if let Some(st) = &self.radio_resume {
             return t!("Radio · {name}", name = st.name);
         }
-        match &self.play_from {
+        let from = match (&self.play_from, &self.resume_from) {
+            (PlayFrom::Queue, Some(f)) => f,
+            (f, _) => f,
+        };
+        match from {
             PlayFrom::Playlist => match &self.playlist_name {
                 Some(name) => t!("Playlist · {name}", name = name),
                 None => t!("Playlist").to_string(),
             },
             PlayFrom::Library(_) => t!("Library").to_string(),
-            PlayFrom::Queue => t!("Queue").to_string(),
+            PlayFrom::Queue => t!("Play next").to_string(),
         }
+    }
+
+    /// What plays, in order: what played already, the current track, the
+    /// ones marked to play next (`e`), then the rest. With each, its
+    /// number in its list (none for the marked ones) and what it is.
+    fn up_next(&self) -> (Vec<(&Entry, Option<usize>, Kind)>, Option<usize>) {
+        let mut items = Vec::new();
+        // The list playback goes on with, and where in it it is.
+        let (main, marked_first) = match (&self.play_from, &self.resume_from) {
+            (PlayFrom::Queue, Some(PlayFrom::Library(q))) => (q, true),
+            (PlayFrom::Queue, _) => (&self.playlist, true),
+            _ => (self.queue(), false),
+        };
+        let cur = main.current;
+        let split = cur.map_or(0, |c| c + 1).min(main.len());
+        for (i, e) in main.entries[..split].iter().enumerate() {
+            let kind = if !marked_first && Some(i) == cur { Kind::Current } else { Kind::Played };
+            items.push((e, Some(i), kind));
+        }
+        for (i, e) in self.play_queue.entries.iter().enumerate() {
+            let kind = if marked_first && i == 0 { Kind::Current } else { Kind::Next };
+            items.push((e, None, kind));
+        }
+        for (i, e) in main.entries[split..].iter().enumerate() {
+            items.push((e, Some(split + i), Kind::Later));
+        }
+        let at = items.iter().position(|(_, _, k)| *k == Kind::Current);
+        (items, at)
     }
 
     fn draw_up_next(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
-        let q = self.queue();
-        let current = q.current;
-        let len = q.len();
+        let (len, current) = {
+            let (items, at) = self.up_next();
+            (items.len(), at)
+        };
         let right = current.map_or(String::new(), |c| position(c + 1, len));
         let title = format!("{} · {}", t!("Up next"), self.playing_from());
         let body = titled_pane(t, frame, area, self.body, false, panel(t, "", false), &title, &right);
@@ -85,28 +119,32 @@ impl App {
         // Keep the current track in view, a couple of rows from the top so
         // the one before shows too.
         let h = body.height as usize;
-        if let Some(c) = current {
-            let want = c.saturating_sub(2);
-            if c < self.np_offset || c >= self.np_offset + h {
-                self.np_offset = want;
-            }
+        if let Some(c) = current
+            && (c < self.np_offset || c >= self.np_offset + h)
+        {
+            self.np_offset = c.saturating_sub(2);
         }
         let shown = visible_rows(&mut self.np_offset, None, len, h);
-        let q = self.queue();
-        let rows = q.entries[shown.clone()].iter().zip(shown.clone()).map(|(e, i)| {
-            let mark = if Some(i) == current { "▶" } else { "" };
+        let marked = if self.g().t_queue.is_empty() { "»" } else { self.g().t_queue };
+        let (items, _) = self.up_next();
+        let rows = items[shown.clone()].iter().zip(shown.clone()).map(|(&(e, n, kind), i)| {
+            let (mark, number) = match kind {
+                Kind::Current => ("▶", n.map(|n| format!("{:>3}", n + 1)).unwrap_or_default()),
+                Kind::Next => (marked, String::new()),
+                _ => ("", n.map(|n| format!("{:>3}", n + 1)).unwrap_or_default()),
+            };
             let row = Row::new(vec![
                 Cell::from(mark),
-                Cell::from(format!("{:>3}", i + 1)),
+                Cell::from(number),
                 Cell::from(e.title.clone()),
                 Cell::from(e.artist.clone()),
                 Cell::from(mmss(e.secs())),
             ]);
-            match current {
-                Some(c) if i == c => row.fg(t.playing).bold(),
-                // Already played: dimmer.
-                Some(c) if i < c => row.fg(t.dim),
-                _ => row.style(stripe(t, i)),
+            match kind {
+                Kind::Current => row.fg(t.playing).bold(),
+                Kind::Played => row.fg(t.dim),
+                Kind::Next => row.fg(t.accent),
+                Kind::Later => row.style(stripe(t, i)),
             }
         });
         let table = Table::new(
@@ -122,4 +160,14 @@ impl App {
         .column_spacing(1);
         frame.render_widget(table, body);
     }
+}
+
+/// Where a track is in what plays; see `App::up_next`.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Played,
+    Current,
+    /// Marked to play next (`e`).
+    Next,
+    Later,
 }

@@ -37,8 +37,6 @@ pub enum Ctx {
     Playlist,
     /// Saved playlists (2).
     Manage,
-    /// The play queue (3).
-    Queue,
     /// The Radio tab (5).
     Radio,
     /// The Youtube tab's results (6).
@@ -48,13 +46,12 @@ pub enum Ctx {
 }
 
 impl Ctx {
-    pub const ALL: [Ctx; 9] = [
+    pub const ALL: [Ctx; 8] = [
         Ctx::Global,
         Ctx::Player,
         Ctx::Tracks,
         Ctx::Playlist,
         Ctx::Manage,
-        Ctx::Queue,
         Ctx::Radio,
         Ctx::Youtube,
         Ctx::MyYoutube,
@@ -69,7 +66,6 @@ impl Ctx {
             Ctx::Tracks => "tracks",
             Ctx::Playlist => "playlist",
             Ctx::Manage => "manage",
-            Ctx::Queue => "queue",
             Ctx::Radio => "radio",
             Ctx::Youtube => "youtube",
             Ctx::MyYoutube => "my_youtube",
@@ -128,11 +124,9 @@ actions! {
     TabYoutube: Global "tab_youtube" ["3"] "Youtube";
     TabPlaylist: Global "tab_playlist" ["7"] "Playlist";
     TabManage: Global "tab_manage" ["8"] "Manage";
-    TabQueue: Global "tab_queue" ["9"] "Queue";
     GoCurrent: Global "go_current" ["g c"] "current track";
     GoPlaylist: Global "go_playlist" ["g p"] "playlist";
     GoManage: Global "go_manage" ["g m"] "manage";
-    GoQueue: Global "go_queue" ["g q"] "queue";
     GoArtist: Global "go_artist" ["g r"] "artist";
     GoAlbum: Global "go_album" ["g l"] "album";
     GoTracks: Global "go_tracks" ["g t"] "tracks";
@@ -171,7 +165,7 @@ actions! {
 
     // The library and lists.
     AddToPlaylist: Global "add_to_playlist" ["p"] "add to playlist";
-    Enqueue: Global "enqueue" ["e"] "queue";
+    PlayNext: Global "play_next" ["e"] "play next";
     EditTags: Global "edit_tags" ["i", "Space t i"] "edit tags";
     BulkTags: Global "bulk_tags" ["Space t b"] "bulk: select tracks";
     Visual: Global "visual" ["v"] "select tracks";
@@ -198,7 +192,6 @@ actions! {
     SaveAs: Global "save_as" ["Space p a"] "save as";
     ClearPlaylist: Global "clear_playlist" ["Space p c"] "clear";
     ClosePlaylist: Global "close_playlist" ["Space p x"] "close";
-    ClearQueue: Global "clear_queue" ["Space q c"] "clear";
     PlaylistCut: Playlist "cut" ["d d", "Delete"] "cut (p pastes)";
     PlaylistPasteAfter: Playlist "paste_after" ["p"] "paste after";
     PlaylistPasteBefore: Playlist "paste_before" ["P"] "paste before";
@@ -210,10 +203,6 @@ actions! {
     ManageAppend: Manage "append" ["a"] "append";
     ManageRename: Manage "rename" ["R"] "rename";
     ManageDelete: Manage "delete" ["d", "Delete"] "delete";
-    QueuePlay: Queue "play" ["Enter"] "play now";
-    QueueRemove: Queue "remove" ["d d", "Delete"] "take out of the queue";
-    QueueMoveDown: Queue "move_down" ["J"] "move down";
-    QueueMoveUp: Queue "move_up" ["K"] "move up";
 
     // Radio.
     RadioPlay: Radio "play" ["Enter"] "play · stop";
@@ -815,7 +804,7 @@ mod tests {
         assert!(matches!(p.1, Next::Group("playlist…")));
         assert!(next.iter().any(|(k, n)| *k == Key::parse(",").unwrap() && matches!(n, Next::Action(Action::Settings))));
         let order: Vec<String> = next.iter().map(|(k, _)| k.label(true)).collect();
-        assert_eq!(order, ["p", "q", "s", "t", "y", "v", ","]);
+        assert_eq!(order, ["p", "s", "t", "y", "v", ","]);
         assert_eq!(map.badge(&seq("Space y")), " YOUTUBE ");
         assert_eq!(map.badge(&seq("z")), " KEYS ");
     }
