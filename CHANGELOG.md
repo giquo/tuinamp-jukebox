@@ -10,6 +10,51 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-01
+
+Phones, more of YouTube, and names that don't get lost.
+
+### Added
+- Now Playing on a phone held upright (narrow and tall): the album art
+  big on top, the track centered under it, the seek bar, the buttons with
+  shuffle and repeat either side, and EQ, quality and volume; Up next
+  under it all when there's room.
+- YouTube: `Tab` while typing a search switches it to playlists. Enter
+  opens a playlist's songs, which play and add like your own lists'; Esc
+  comes back to the playlists found.
+- YouTube: Subscriptions (the latest 100 videos of the channels you
+  follow) and History (your last 100), in the sidebar under YouTube.
+- YouTube: a heart next to `>|` while a YouTube song plays: red on the
+  usual background, or white on red if you've liked it. Your likes come
+  from Liked videos, loaded in the background once a run (and with
+  `␣ y u`) and kept for the next start. It only shows: liking is done on
+  YouTube.
+- Long names slide: on the selected row of the focused list, a name too
+  long for its column goes back and forth like the Player's track line
+  (sidebar, artists, tracks, album blocks, playlists, YouTube results,
+  stations, help; in Up next, the track playing).
+
+### Changed
+- Down to 40 columns (60 before), for phones. On narrow screens the album
+  view puts each album's details over its tracks, the stations hide their
+  addresses, Up next its artists, the EQ puts its sliders closer with
+  their names in two rows, and the help's keys column gets at most 2/5 of
+  the width.
+- Larry's box is as tall as album art would be.
+- Names that don't fit end in `…`, measured by display width (Chinese,
+  Japanese and Korean names no longer run over).
+- The sidebar is 30 columns wide from 140 columns of screen (24 below).
+  Rows inside a branch take one column for the arrow they don't have, and
+  your YouTube playlists go without an icon.
+- About 20% less memory with the library loaded: tracks of the same
+  artist or album share its name. A search phrase in quotes no longer
+  matches across fields (artist and album together).
+- The help and messages about switching YouTube profiles say `␣ y n`.
+
+### Removed
+- The My YouTube pane's leftovers: `[keys.my_youtube]` in config.toml
+  (now reported as unknown) and its keys in `tuinamp --keys`.
+
 ## [0.13.1] - 2026-12-01
 
 The documentation catches up with the new look.
@@ -796,7 +841,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.1...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.11.0...v0.12.0
