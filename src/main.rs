@@ -7,6 +7,7 @@
 
 #[macro_use]
 mod i18n;
+mod album_view;
 mod art;
 mod clipboard;
 mod eq;
@@ -356,6 +357,7 @@ fn matches_words(words: &[String], text: &str) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq)]
+#[allow(dead_code)] // revamp-ui: Albums has no pane
 enum RowList {
     Playlist,
     Saved,
@@ -847,6 +849,8 @@ struct App {
 
     /// The left sidebar.
     side: Sidebar,
+    /// How far the album view is scrolled, in rows.
+    album_offset: usize,
 
     // ── saved playlists ──
     playlists_dir: PathBuf,
@@ -1261,6 +1265,7 @@ impl App {
             pl_query: String::new(),
             pl_searching: None,
             side: Sidebar::new(),
+            album_offset: 0,
             playlists_dir: saved::default_dir(&db_path),
             saved: saved::list(&saved::default_dir(&db_path)),
             playlist_name: None,
@@ -3693,18 +3698,12 @@ impl App {
     /// counts as under Artist and Album, even where it takes their place.
     fn move_focus(&mut self, dir: char) {
         use Focus::*;
-        use library::browse::LibView;
         // revamp-ui: the sidebar left of the view, the Player above both.
-        let browse = self.main_tab == 0 && !self.side.playlists;
-        let view = self.browser.view;
+        // The view is a single pane.
         self.focus = match (self.focus, dir) {
             (Player, 'j') => self.content_focus(),
             (Sidebar, 'l') => self.content_focus(),
             (Sidebar, 'k') => Player,
-            (Library(0), 'l') if browse && view == LibView::Browse => Library(1),
-            (Library(1), 'h') if browse && view == LibView::Browse => Library(0),
-            (Library(0 | 1), 'j') if browse && self.tracks_under() => Library(2),
-            (Library(2), 'k') if browse && self.tracks_under() && !view.is_list() => Library(1),
             (Library(_) | Playlist, 'h') => Sidebar,
             (Library(_) | Playlist, 'k') => Player,
             (f, _) => f,
@@ -5730,6 +5729,8 @@ impl App {
                     self.browser.move_selection(&self.lib, pane, delta);
                 } else if pane == 2 {
                     self.enter_in_tracks();
+                } else if pane == 0 {
+                    self.open_artist();
                 } else {
                     self.focus = Focus::Library(pane + 1);
                 }
@@ -5874,6 +5875,9 @@ impl App {
                 if self.focus == Focus::Sidebar && self.on_side_key(key) {
                     return;
                 }
+                if self.visual.is_none() && self.on_library_key(key) {
+                    return;
+                }
                 vec![k]
             }
         };
@@ -5952,6 +5956,7 @@ impl App {
 
             A::Enter => match self.focus {
                 Focus::Sidebar => self.side_enter(),
+                Focus::Library(0) if self.main_tab == 0 => self.open_artist(),
                 Focus::Library(1) => self.play_album(),
                 Focus::Library(2) => self.enter_in_tracks(),
                 Focus::Playlist if self.playlist_tab == 0 => self.play_selected(),
@@ -7650,43 +7655,19 @@ impl App {
             2 => return self.draw_yt_results(frame, inner),
             _ => {}
         }
+        // Like Windows Media Player: the artists, then an artist's albums
+        // (Enter); Album straight to every album.
+        use library::browse::LibView;
         match self.browser.view {
-            library::browse::LibView::Browse => {}
-            library::browse::LibView::Album => {
-                if self.last_lib_pane == 2 && !self.tracks_under() {
-                    return self.draw_tracks(frame, inner);
-                }
-                if !self.tracks_under() {
-                    return self.draw_albums(frame, inner);
-                }
-                let [albums, tracks] =
-                    Layout::vertical([Constraint::Length(LIBRARY_TOP_ROWS), Constraint::Fill(1)]).areas(inner);
-                self.draw_albums(frame, albums);
-                return self.draw_tracks(frame, tracks);
-            }
-            _ => return self.draw_tracks(frame, inner),
+            LibView::Browse if !self.browser.artist_open => self.draw_artists(frame, inner),
+            LibView::Browse | LibView::Album => self.draw_album_view(frame, inner),
+            _ => self.draw_tracks(frame, inner),
         }
-
-        // Artist and Album side by side, with Tracks under them when
-        // there's room; otherwise Tracks takes their place while it's the
-        // pane used last (`g t`, Ctrl+j; Ctrl+k goes back).
-        let top = if self.tracks_under() {
-            let [top, tracks] =
-                Layout::vertical([Constraint::Length(LIBRARY_TOP_ROWS), Constraint::Fill(1)]).areas(inner);
-            self.draw_tracks(frame, tracks);
-            top
-        } else if self.last_lib_pane == 2 {
-            return self.draw_tracks(frame, inner);
-        } else {
-            inner
-        };
-        let [artists, albums] = Layout::horizontal([Constraint::Percentage(50); 2]).areas(top);
-        self.draw_artists(frame, artists);
-        self.draw_albums(frame, albums);
     }
 
     /// Whether Tracks shows under Artist and Album, rather than in their
     /// place.
+    #[allow(dead_code)] // revamp-ui: no album pane
     fn tracks_under(&self) -> bool {
         self.tier == Tier::Full
     }
@@ -7751,6 +7732,7 @@ impl App {
         ));
     }
 
+    #[allow(dead_code)] // revamp-ui: no album pane
     fn draw_albums(&mut self, frame: &mut Frame, album_area: Rect) {
         let t = self.t();
         let b = &self.browser;

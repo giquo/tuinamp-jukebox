@@ -174,6 +174,9 @@ impl Key<'_> {
 
 pub struct Browser {
     pub view: LibView,
+    /// In `Browse`: an artist was opened (Enter), so the album view of the
+    /// selected artist shows instead of the artist list.
+    pub artist_open: bool,
     pub mode: ArtistMode,
     pub album_sort: AlbumSort,
     pub track_sort: TrackSort,
@@ -195,6 +198,7 @@ impl Browser {
     pub fn new() -> Self {
         Self {
             view: LibView::Browse,
+            artist_open: false,
             mode: ArtistMode::AlbumArtist,
             album_sort: AlbumSort::Title,
             track_sort: TrackSort::Order,
@@ -262,6 +266,7 @@ impl Browser {
             ArtistMode::Artist => ArtistMode::AlbumArtist,
         };
         self.sel = [0; 3];
+        self.artist_open = false;
         self.rebuild(lib);
     }
 
@@ -273,6 +278,7 @@ impl Browser {
         }
         self.view = view;
         self.mode = mode;
+        self.artist_open = false;
         self.sel = [0; 3];
         self.rebuild(lib);
     }
@@ -307,20 +313,44 @@ impl Browser {
 
     /// Put the Track pane in the chosen order. The sort is stable and
     /// `tracks` comes in play order, so ties stay in play order.
+    ///
+    /// With every album shown (no album picked, outside the list views)
+    /// the tracks stay grouped by album, the albums in the album pane's
+    /// order, and the chosen order applies inside each album: that's what
+    /// the album view draws.
     fn sort_tracks(&mut self, lib: &Library) {
         let (by, desc) = (self.track_sort, self.track_desc);
-        if by == TrackSort::Order {
+        let group: Option<HashMap<(&str, &str), usize>> = (!self.view.is_list() && self.sel[1] == 0).then(|| {
+            self.albums
+                .iter()
+                .enumerate()
+                .map(|(n, a)| ((a.album_artist.as_str(), a.name.as_str()), n))
+                .collect()
+        });
+        let group_of = |i: usize| {
+            group.as_ref().map(|g| {
+                let it = &lib.items[i];
+                g.get(&(it.album_artist.as_str(), it.album.as_str())).copied().unwrap_or(usize::MAX)
+            })
+        };
+        if group.is_none() && by == TrackSort::Order {
             if desc {
                 self.tracks.reverse();
             }
             return;
         }
         self.tracks.sort_by(|&a, &b| {
-            let (a, b) = (by.key(&lib.items[a]), by.key(&lib.items[b]));
-            // No value goes last, whichever way it sorts.
-            a.is_none().cmp(&b.is_none()).then_with(|| {
-                let o = a.cmp(&b);
-                if desc { o.reverse() } else { o }
+            group_of(a).cmp(&group_of(b)).then_with(|| {
+                if by == TrackSort::Order {
+                    let o = a.cmp(&b);
+                    return if desc { o.reverse() } else { o };
+                }
+                let (ka, kb) = (by.key(&lib.items[a]), by.key(&lib.items[b]));
+                // No value goes last, whichever way it sorts.
+                ka.is_none().cmp(&kb.is_none()).then_with(|| {
+                    let o = ka.cmp(&kb);
+                    if desc { o.reverse() } else { o }
+                })
             })
         });
     }
@@ -378,6 +408,7 @@ impl Browser {
     pub fn reveal(&mut self, lib: &Library, item: usize) -> Option<bool> {
         if let Some(i) = self.tracks.iter().position(|&t| t == item) {
             self.sel[2] = i;
+            self.artist_open = self.view == LibView::Browse;
             return Some(false);
         }
         // Not in this list: look for it in the browser instead.
@@ -402,16 +433,10 @@ impl Browser {
                 self.sel[0] = i + 1;
                 self.rebuild(lib);
             }
-            if let Some(i) = self
-                .albums
-                .iter()
-                .position(|a| a.album_artist == it.album_artist && a.name == it.album)
-            {
-                self.sel[1] = i + 1;
-                self.rebuild(lib);
-            }
+            // No album picked: the album view shows them all.
             if let Some(i) = self.tracks.iter().position(|&t| t == item) {
                 self.sel[2] = i;
+                self.artist_open = true;
                 return Some(drop_query);
             }
         }
@@ -646,9 +671,32 @@ mod tests {
     /// Sorting the Track pane by a column: either way, tracks without a
     /// value go last, ties keep play order, and the selection follows.
     #[test]
+    fn grouped_by_album() {
+        let lib = library();
+        let mut b = Browser::new();
+        b.rebuild(&lib);
+        for _ in 0..4 {
+            b.next_track_sort(&lib);
+        }
+        // Every album's tracks together, the albums in the album pane's order.
+        let album = |i: usize| (lib.items[i].album_artist.clone(), lib.items[i].album.clone());
+        let mut seen: Vec<(String, String)> = Vec::new();
+        for &i in &b.tracks {
+            if seen.last() != Some(&album(i)) {
+                assert!(!seen.contains(&album(i)), "an album split in two");
+                seen.push(album(i));
+            }
+        }
+        let panes: Vec<_> = b.albums.iter().map(|a| (a.album_artist.clone(), a.name.clone())).collect();
+        assert_eq!(seen, panes);
+    }
+
+    #[test]
     fn track_sort() {
         let lib = library();
         let mut b = Browser::new();
+        // A list view: the whole list sorts as one (see `grouped_by_album`).
+        b.view = LibView::NeverPlayed;
         b.rebuild(&lib);
         let order = b.tracks.clone();
         b.sel[2] = 5;

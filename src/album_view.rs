@@ -1,0 +1,243 @@
+//! The album view (revamp-ui), like Windows Media Player's: every album
+//! as a block, its details on the left and its tracks on the right, one
+//! album under the other.
+//!
+//! ```text
+//!   Discovery                │  1  One More Time            5:20
+//!   Daft Punk                │  2  Aerodynamic              3:27
+//!   2001 · Electronic        │  3  Digital Love             4:58
+//!   14 tracks · 61:00        │  …
+//!   ─────────────────────────┼──────────────────────────────────
+//!   Homework                 │  1  Daftendirekt             2:45
+//! ```
+//!
+//! The cursor is the Tracks pane's (`browser.sel[2]` over
+//! `browser.tracks`), so playing, queueing, tags and VISUAL work as they
+//! do there. `Browser::sort_tracks` keeps the tracks grouped by album.
+
+use super::*;
+
+/// Rows an album's details take; a shorter album still takes them.
+const INFO_ROWS: usize = 4;
+
+/// One album's block: its first track (index into `browser.tracks`), how
+/// many, and its first row in the whole view.
+struct Group {
+    start: usize,
+    len: usize,
+    top: usize,
+}
+
+impl Group {
+    fn height(&self) -> usize {
+        self.len.max(INFO_ROWS)
+    }
+}
+
+impl App {
+    /// The albums' blocks, in order. A separator row goes under each.
+    fn album_groups(&self) -> (Vec<Group>, usize) {
+        let b = &self.browser;
+        let mut groups: Vec<Group> = Vec::new();
+        let mut top = 0;
+        for (n, &i) in b.tracks.iter().enumerate() {
+            let it = &self.lib.items[i];
+            let same = groups.last().is_some_and(|g| {
+                let first = &self.lib.items[b.tracks[g.start]];
+                first.album_artist == it.album_artist && first.album == it.album
+            });
+            match groups.last_mut() {
+                Some(g) if same => g.len += 1,
+                _ => {
+                    if let Some(g) = groups.last() {
+                        top += g.height() + 1;
+                    }
+                    groups.push(Group { start: n, len: 1, top });
+                }
+            }
+        }
+        let total = groups.last().map_or(0, |g| g.top + g.height());
+        (groups, total)
+    }
+
+    /// Enter on an artist: its albums.
+    pub fn open_artist(&mut self) {
+        self.browser.artist_open = true;
+        self.browser.sel[2] = 0;
+        self.album_offset = 0;
+        self.last_lib_pane = 2;
+        self.focus = Focus::Library(2);
+    }
+
+    /// Back from an artist's albums to the artist list.
+    pub fn close_artist(&mut self) {
+        self.browser.artist_open = false;
+        self.last_lib_pane = 0;
+        self.focus = Focus::Library(0);
+    }
+
+    /// The artist list's and the album view's own keys, before the
+    /// keymap: `l` / → opens an artist, `h` / ← / Backspace goes back.
+    /// Returns whether it took the key.
+    pub fn on_library_key(&mut self, key: KeyEvent) -> bool {
+        use library::browse::LibView;
+        if !key.modifiers.is_empty() || self.main_tab != 0 || self.side.playlists {
+            return false;
+        }
+        let b = &self.browser;
+        match (self.focus, key.code) {
+            (Focus::Library(0), KeyCode::Char('l') | KeyCode::Right) if b.view == LibView::Browse => {
+                self.open_artist()
+            }
+            (Focus::Library(2), KeyCode::Char('h') | KeyCode::Left | KeyCode::Backspace)
+                if b.view == LibView::Browse && b.artist_open =>
+            {
+                self.close_artist()
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn draw_album_view(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let focused = self.focus == Focus::Library(2);
+        let b = &self.browser;
+        let title = if b.artist_open {
+            b.selected_artist().map_or_else(|| t!("All albums").to_string(), str::to_owned)
+        } else {
+            Glyphs::title(self.g().t_album, t!("Albums"))
+        };
+        let (groups, total) = self.album_groups();
+        let n_tracks = self.browser.tracks.len();
+        let body = titled_pane(
+            t,
+            frame,
+            area,
+            self.body,
+            focused,
+            panel(t, "", focused),
+            &title,
+            &t!("{n} albums", n = groups.len()),
+        );
+        self.hits.push((area, Hit::Panel(Focus::Library(2))));
+        let b = &self.browser;
+        let total_ms: u64 = b.tracks.iter().map(|&i| self.lib.items[i].track.duration_ms as u64).sum();
+        let picked = self.visual.as_ref().map(|v| v.rows(b.sel[2])).unwrap_or_default();
+        let [body, footer] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(body);
+        bar(
+            frame,
+            footer,
+            match &self.visual {
+                Some(_) => Line::from(t!(" {n} selected", n = picked.len()).fg(t.search).bold()),
+                None => Line::default(),
+            },
+            None,
+            Line::from(t!("{n} tracks · {time} ", n = n_tracks, time = hmmss((total_ms / 1000) as u32)).fg(t.dim)),
+        );
+        if n_tracks == 0 {
+            let msg = if self.scan_rx.is_some() && self.lib.len() == 0 {
+                t!("Scanning your music for the first time…")
+            } else if !b.query.is_empty() {
+                t!("No matches")
+            } else {
+                t!("No tracks found")
+            };
+            return centered_message(t, frame, body, msg);
+        }
+
+        // Scroll so the cursor's row shows; at an album's first track,
+        // its details too.
+        let sel = b.sel[2].min(n_tracks - 1);
+        let height = body.height as usize;
+        let g = groups.iter().rposition(|g| g.start <= sel).unwrap_or(0);
+        let row = groups[g].top + sel - groups[g].start;
+        if row < self.album_offset {
+            self.album_offset = row;
+        } else if row >= self.album_offset + height {
+            self.album_offset = row + 1 - height;
+        }
+        self.album_offset = self.album_offset.min(total.saturating_sub(height));
+        let offset = self.album_offset;
+
+        let info_w = (body.width / 3).clamp(16, 32);
+        let [info_col, _, track_col] =
+            Layout::horizontal([Constraint::Length(info_w), Constraint::Length(1), Constraint::Fill(1)]).areas(body);
+        let loaded = self.loaded.clone();
+        let b = &self.browser;
+        let line_at = |col: Rect, y: usize| Rect { y: col.y + (y - offset) as u16, height: 1, ..col };
+        let visible = |y: usize| y >= offset && y < offset + height;
+        for grp in &groups {
+            if grp.top + grp.height() < offset || grp.top >= offset + height {
+                continue;
+            }
+            let first = &self.lib.items[b.tracks[grp.start]];
+            let tracks = &b.tracks[grp.start..grp.start + grp.len];
+            let ms: u64 = tracks.iter().map(|&i| self.lib.items[i].track.duration_ms as u64).sum();
+            let year_genre = [
+                first.track.year.map(|y| y.to_string()),
+                first.track.genre.clone().filter(|g| !g.is_empty()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+            let info = [
+                Span::from(first.album.clone()).fg(t.accent).bold(),
+                Span::from(first.album_artist.clone()).fg(t.fg),
+                Span::from(year_genre).fg(t.dim),
+                Span::from(t!("{n} tracks · {time}", n = grp.len, time = mmss(ms as f64 / 1000.0))).fg(t.dim),
+            ];
+            for (r, span) in info.into_iter().enumerate() {
+                let y = grp.top + r;
+                if visible(y) {
+                    frame.render_widget(Paragraph::new(Line::from(span)), line_at(info_col, y).inner(Margin::new(1, 0)));
+                }
+            }
+            // Show each track's artist only where it isn't the album's.
+            let various = tracks.iter().any(|&i| self.lib.items[i].artist != first.album_artist);
+            for (r, &i) in tracks.iter().enumerate() {
+                let y = grp.top + r;
+                if !visible(y) {
+                    continue;
+                }
+                let n = grp.start + r;
+                let it = &self.lib.items[i];
+                let area = line_at(track_col, y);
+                let mut style = if picked.contains(&n) {
+                    Style::new().bg(t.surface).fg(t.search).bold()
+                } else {
+                    Style::new().fg(t.fg)
+                };
+                if Some(&it.track.path) == loaded.as_ref() {
+                    style = style.fg(t.playing).bold();
+                }
+                if n == sel {
+                    style = style.patch(selection(t, focused));
+                }
+                frame.buffer_mut().set_style(area, style);
+                let cols = if various {
+                    vec![Constraint::Length(4), Constraint::Fill(3), Constraint::Fill(2), Constraint::Length(7)]
+                } else {
+                    vec![Constraint::Length(4), Constraint::Fill(1), Constraint::Length(7)]
+                };
+                let cells = Layout::horizontal(cols).spacing(1).split(area);
+                let no = it.track.track_no.map(|n| format!("{n:>3}")).unwrap_or_default();
+                frame.render_widget(Paragraph::new(no).fg(t.dim), cells[0]);
+                frame.render_widget(Paragraph::new(it.track.display_title()), cells[1]);
+                if various {
+                    frame.render_widget(Paragraph::new(it.artist.clone()).fg(t.dim), cells[2]);
+                }
+                let time = mmss(it.track.duration_ms as f64 / 1000.0);
+                frame.render_widget(Paragraph::new(time).right_aligned().fg(t.dim), cells[cells.len() - 1]);
+                self.hits.push((area, Hit::Rows { list: RowList::Tracks, first: n }));
+            }
+            // The separator under the album.
+            let y = grp.top + grp.height();
+            if visible(y) {
+                let rule = "─".repeat(body.width as usize);
+                frame.render_widget(Paragraph::new(rule).fg(t.border), line_at(body, y));
+            }
+        }
+    }
+}

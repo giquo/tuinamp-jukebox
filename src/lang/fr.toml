@@ -979,3 +979,7 @@
 "Playlists (loading…)" = "Playlists (chargement…)"
 "Recently Added" = "Ajoutés récemment"
 "Recently Played" = "Écoutés récemment"
+"Albums" = "Albums"
+"All albums" = "Tous les albums"
+"{n} albums" = "{n} albums"
+"{n} tracks · {time}" = "{n} pistes · {time}"

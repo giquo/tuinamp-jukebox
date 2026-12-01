@@ -199,8 +199,7 @@ impl App {
             return Focus::Library(self.last_lib_pane);
         }
         match self.browser.view {
-            LibView::Browse => Focus::Library(self.last_lib_pane),
-            LibView::Album => Focus::Library(self.last_lib_pane.max(1)),
+            LibView::Browse if !self.browser.artist_open => Focus::Library(0),
             _ => Focus::Library(2),
         }
     }
@@ -208,18 +207,23 @@ impl App {
     /// Show a node's view on the right, if it has one that's local (no
     /// network): the library's, Radio, Playlists, YouTube's results.
     /// Returns whether it did.
-    fn side_show(&mut self, node: &Node) -> bool {
+    ///
+    /// `back`: an artist's albums go back to the artist list even if it's
+    /// the entry shown (Enter, a tap), not only when it changes.
+    fn side_show(&mut self, node: &Node, back: bool) -> bool {
         match node {
             Node::Lib(e) => {
                 let (view, mode) = e.view(self.browser.mode);
+                if back || LibEntry::of(&self.browser) != *e || self.main_tab != 0 || self.side.playlists {
+                    self.browser.artist_open = false;
+                }
                 self.browser.set_view(&self.lib, view, mode);
                 self.side.playlists = false;
                 self.main_tab = 0;
-                // The panes it has.
-                self.last_lib_pane = match view {
-                    LibView::Browse => self.last_lib_pane,
-                    LibView::Album => self.last_lib_pane.max(1),
-                    _ => 2,
+                self.album_offset = 0;
+                self.last_lib_pane = match self.content_focus() {
+                    Focus::Library(p) => p,
+                    _ => 0,
                 };
             }
             Node::Radio => {
@@ -248,7 +252,7 @@ impl App {
         }
         self.side.sel = (self.side.sel as isize + delta).clamp(0, rows.len() as isize - 1) as usize;
         let node = rows[self.side.sel].node.clone();
-        self.side_show(&node);
+        self.side_show(&node, false);
     }
 
     /// Enter (or `l`) in the sidebar.
@@ -260,20 +264,20 @@ impl App {
             Node::Library => self.side.lib_open = !self.side.lib_open,
             Node::Youtube if !self.side.yt_open => self.side_expand(),
             Node::Youtube => {
-                self.side_show(&node);
+                self.side_show(&node, true);
                 self.focus = self.content_focus();
             }
             Node::YtProfile => self.quick_yt_profile(),
             Node::YtPlaylists => self.load_yt_lists(),
             Node::YtList(id) => {
                 if let Some(list) = self.yt_lists_all.iter().find(|l| &l.id == id).cloned() {
-                    self.side_show(&Node::Youtube);
+                    self.side_show(&Node::Youtube, true);
                     self.open_list(list);
                     self.focus = self.content_focus();
                 }
             }
             _ => {
-                self.side_show(&node);
+                self.side_show(&node, true);
                 self.focus = self.content_focus();
             }
         }
@@ -407,7 +411,14 @@ impl App {
     pub fn content_title(&self) -> String {
         let g = self.g();
         match self.side_active() {
-            Node::Lib(e) => format!("{} › {}", Glyphs::title(g.t_library, t!("Library")), e.label()),
+            Node::Lib(e) => {
+                let mut title = format!("{} › {}", Glyphs::title(g.t_library, t!("Library")), e.label());
+                if self.browser.view == LibView::Browse && self.browser.artist_open {
+                    title.push_str(" › ");
+                    title.push_str(self.browser.selected_artist().unwrap_or(t!("All albums")));
+                }
+                title
+            }
             Node::Radio => Glyphs::title(g.t_radio, t!("Radio")),
             Node::Playlists => Glyphs::title(g.t_manage, t!("Playlists")),
             Node::YtList(_) => format!(
