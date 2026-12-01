@@ -60,6 +60,13 @@ a block, one under the other:
   isn't the album's. An album on more than one disc has a **Disc n** row
   over each disc's tracks.
 
+On a narrow screen (a view under 56 columns, a phone) the details go over
+the tracks instead, in two rows: the title, then the album artist, year,
+tracks and length.
+
+A name too long for its column ends in `…`; the one under the cursor
+slides back and forth so you can read it.
+
 Covers are read in the background, only for the albums on screen.
 
 ## Recently added, recently played, never played

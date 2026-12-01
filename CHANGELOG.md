@@ -10,6 +10,15 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Changed
+- Up next and a saved playlist's tracks show each track's source (a
+  file of yours, or YouTube), like the playlist.
+- In YouTube's results, a floppy disk (▣ / # with plain icons) marks the
+  songs downloaded and kept, instead of a dot.
+- The README, the manuals and `shortcuts.md` describe 0.14.0: the phone
+  layout, playlist search, Subscriptions and History, the heart, long
+  names.
+
 ## [0.14.0] - 2026-12-01
 
 Phones, more of YouTube, and names that don't get lost.

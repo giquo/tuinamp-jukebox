@@ -137,7 +137,18 @@ What already played is dimmed, the current track is marked ▶, then come
 the tracks marked to play next (`e`, marked with the queue icon), then
 the rest. Its title says where it all comes from: the library, the
 playlist (with its name), or the radio. With the Player already on top
-of the screen, Now Playing is Up next alone.
+of the screen, Now Playing is Up next alone. Each track shows where it
+comes from: a note for a file of yours, YouTube's logo for a YouTube song.
+
+On a phone held upright (a narrow screen taller than it is wide), Now
+Playing looks like a phone's music app: the album art (or Larry) big on
+top, the title and the artist centered under it, the seek bar, the
+buttons with shuffle and repeat either side, and a row with EQ, the
+quality and the volume. Up next goes under all that when there's room.
+
+While a YouTube song plays, a heart sits next to `>|`: red if you
+haven't liked the song on YouTube, white on red if you have. It only
+shows; liking is done on YouTube. See [Youtube](youtube.md#the-heart).
 
 ## The screen, by size
 
@@ -151,8 +162,14 @@ TUInamp fits itself to the terminal:
 - **Width:** from 90 columns the sidebar is always on the left. Under
   90, the view takes the whole width, with ☰ before its name; `Ctrl+h`
   (or a tap on ☰) opens the sidebar over it, and picking a view, `Esc` or
-  `Ctrl+l` closes it. Album covers show from a 70-column view. Under 60
-  columns, a note says what's needed.
+  `Ctrl+l` closes it. Album covers show from a 70-column view; under 56
+  columns an album's details go over its tracks instead of beside them.
+  From 140 columns the sidebar is wider (30 columns instead of 24). It
+  works down to 40 columns, for phones; narrower, a note says what's
+  needed.
+- **Long names:** a name that doesn't fit ends in `…`. On the row the
+  cursor is on, it slides back and forth instead, so you can read it
+  whole (in Up next, the track playing does).
 
 `Ctrl+h` `j` `k` `l` (or `Ctrl` and the arrows) move between the Player,
 the sidebar and the view.

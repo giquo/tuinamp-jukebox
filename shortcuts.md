@@ -143,7 +143,9 @@ marked. Now Playing's Up next shows them.
 | Keys | Does | Notes |
 |---|---|---|
 | `/` | Search YouTube | On an open list: filter its songs |
-| `Enter` | Play the song | On a list's song: the rest of the list follows |
+| `Tab` (typing the search) | Songs or playlists | The label says SEARCH or PLAYLISTS |
+| `Enter` | Play the song | On a list's song: the rest of the list follows. On a playlist found: open it |
+| `Esc` | Clear the filter | Then, on a playlist found: back to the playlists |
 | `Enter` (sidebar) | Open one of your lists | On the profile: choose another |
 | `p` | Add to the playlist | |
 | `e` | Play next | |

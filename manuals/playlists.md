@@ -30,6 +30,10 @@ What plays next, in order:
 [Now Playing](player.md#now-playing) shows it all in that order, in Up
 next.
 
+Every list of tracks (the playlist, a saved playlist's tracks, Up next)
+shows where each one comes from: a note for a file of yours, YouTube's
+logo for a YouTube song.
+
 ## Playlist
 
 The list of tracks you're playing, always editable while it plays. The

@@ -16,7 +16,8 @@ Media Player's, artists and then their albums, each with its cover. A
 sidebar, like Winamp's media library, picks what you see. A Winamp-style
 player sits on top: the spectrum analyzer, the track's waveform as the
 seek bar, the album art, a 10-band equalizer. On a small screen it
-shrinks to a bar at the bottom, and the sidebar becomes a drawer. It
+shrinks to a bar at the bottom, and the sidebar becomes a drawer; on a
+phone held upright, Now Playing looks like a phone's music app. It
 plays internet radio in every common format and records it, and, with
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) installed, searches and plays
 YouTube. It runs in any terminal on Linux, on Android through
@@ -34,7 +35,8 @@ doesn't.
   A 10-band equalizer with presets and your own. Nine visualizer looks,
   from the spectrum to an oscilloscope and a VU meter. Album art in real
   pixels in kitty and Ghostty, in blocks everywhere else. Now Playing
-  shows the whole player and what comes up next.
+  shows the whole player and what comes up next, and on a phone the art
+  big on top, like a phone's music app.
   → [Player manual](manuals/player.md)
 - **Library:** your music folders, scanned once and kept in a database,
   so it opens at once even with thousands of tracks. Artists (or album
@@ -49,9 +51,10 @@ doesn't.
   Record what plays to a file, from now or from minutes back. A station
   list you edit, with an example of each format to start with.
   → [Radio manual](manuals/radio.md)
-- **YouTube** (optional, needs yt-dlp): search, paste links, play while
-  it downloads, and, signed in through your browser, your likes, Watch
-  later and playlists.
+- **YouTube** (optional, needs yt-dlp): search songs or playlists, paste
+  links, play while it downloads. Signed in through your browser: your
+  likes, Watch later, playlists, your subscriptions' latest videos and
+  your history, and a heart in the Player for the songs you've liked.
   → [Youtube manual](manuals/youtube.md)
 - **Playlists:** the playlist, saved playlists (`.m3u8`, so other players
   open them too), each one's tracks a click away in the sidebar, and play
@@ -84,6 +87,9 @@ view it picks is on its right.
   Its search finds any of them, and `Enter` on one does it.
 - With the mouse or a touch screen, tap anything: rows, buttons, the
   sidebar, ☰ on a narrow screen, the keys in the bottom panel.
+- A name too long for its column ends in `…`; on the row the cursor is
+  on, it slides so you can read it whole. It all fits down to 40 columns,
+  for phones.
 
 Every key is also in the [shortcuts cheat sheet](shortcuts.md).
 

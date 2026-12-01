@@ -3,7 +3,10 @@
 **Contents**
 
 - [Searching and playing](#searching-and-playing)
+  - [Playlists](#playlists)
 - [Your likes and playlists](#your-likes-and-playlists)
+  - [Subscriptions and History](#subscriptions-and-history)
+  - [The heart](#the-heart)
   - [Signing in](#signing-in)
 - [The cache](#the-cache)
 
@@ -22,6 +25,7 @@ fixes it.
 | Keys | Does |
 |---|---|
 | `/` | Search YouTube (on an open list: filter its songs) · `␣ y s` searches from anywhere |
+| `Tab` (while typing) | Search playlists instead of songs, and back |
 | `Enter` | Play the song |
 | `p` | Add it to the playlist |
 | `e` | Play it next |
@@ -37,14 +41,32 @@ there. While it loads, `c` says whether it should start playing when it's
 ready. After that it plays from the copy on disk, like a file, even
 offline.
 
-The Playlist and Up next mark YouTube songs with YouTube's logo. They
-can be saved in playlists like any track.
+The Playlist, saved playlists and Up next mark YouTube songs with
+YouTube's logo. They can be saved in playlists like any track. In the
+results, a floppy disk marks the songs already downloaded and kept, and
+`…` the ones downloading.
+
+### Playlists
+
+`Tab` while typing a search switches it to playlists (the label says
+**PLAYLISTS**). The results are playlists, with whose they are:
+
+| Keys | Does |
+|---|---|
+| `Enter` | Open the playlist: its songs show, as your lists' do |
+| `Esc` | From its songs, back to the playlists found |
+| `/` | On its songs, filter them |
+
+Its songs play, add (`p`) and play next (`e`) like any others, and
+`Enter` on one plays the rest of the playlist after it. No sign-in is
+needed for a public playlist.
 
 ## Your likes and playlists
 
 Signed in, YouTube opens in the sidebar to the profile in use, your
-**Liked videos**, **Liked music**, **Watch later** and, under
-**Playlists**, yours (asked for the first time the branch opens).
+**Liked videos**, **Liked music**, **Watch later**, **Subscriptions**,
+**History** and, under **Playlists**, yours (asked for the first time the
+branch opens).
 
 | Keys | Does |
 |---|---|
@@ -57,6 +79,26 @@ Signed in, YouTube opens in the sidebar to the profile in use, your
 Lists load from the internet, so moving over them in the sidebar doesn't
 open them: `Enter` does. `Enter` on a song of a list plays it, and the
 rest of the list follows.
+
+### Subscriptions and History
+
+**Subscriptions** lists the latest videos of the channels you're
+subscribed to, the newest first; **History**, what you last watched or
+listened to. Each shows its latest 100. Live streams are left out, since
+they can't be played.
+
+### The heart
+
+While a YouTube song plays, a heart sits next to `>|` in the Player:
+red on the usual background if you haven't liked the song on YouTube,
+white on red if you have. It only shows: liking is done on YouTube
+itself.
+
+To know your likes, TUInamp reads all of your **Liked videos** in the
+background once each time it starts, and again with `␣ y u` (some 15
+seconds for 1,500 likes). It keeps them in
+`~/.cache/tuinamp/youtube-liked.txt`, so the heart is right as soon as
+TUInamp opens. Opening Liked videos brings in the newest likes at once.
 
 ### Signing in
 
@@ -78,8 +120,9 @@ TUInamp never asks for your password. Settings → YouTube → Profile
      file…" (`Tab` completes the path).
 
 Several accounts: one browser profile each; `␣ y n` switches between
-the last ones used. Only your lists use the sign-in: searches and
-downloads stay signed out, so private videos in a list are left out.
+the last ones used. Only your lists (and your likes, for the heart) use
+the sign-in: searches and downloads stay signed out, so private videos in
+a list are left out.
 
 ## The cache
 
