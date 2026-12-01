@@ -86,6 +86,67 @@ impl App {
         }
     }
 
+    /// `f` / `F`: wait for the letter.
+    pub fn start_find_letter(&mut self, forward: bool) {
+        use library::browse::LibView;
+        let b = &self.browser;
+        let artists = self.focus == Focus::Library(0);
+        let albums = self.focus == Focus::Library(2) && (b.view != LibView::Browse || b.artist_open);
+        if self.main_tab != 0 || self.side.playlists || !(artists || albums) || b.view.is_list() {
+            self.status = t!("f jumps by letter in the artist list and the album view").into();
+            return;
+        }
+        self.find_letter = Some(forward);
+        self.status = if forward { t!("f: type a letter").into() } else { t!("F: type a letter").into() };
+    }
+
+    /// The letter after `f` / `F`: the next (or previous) artist or album
+    /// starting with it, round and round. Accents and case don't count;
+    /// leading signs (¡, ", …) are skipped.
+    pub fn find_letter_key(&mut self, forward: bool, key: KeyEvent) {
+        self.status.clear();
+        let KeyCode::Char(c) = key.code else { return };
+        let want = library::normalize(&c.to_string());
+        let starts = |name: &str| {
+            library::normalize(name)
+                .chars()
+                .find(|c| c.is_alphanumeric())
+                .is_some_and(|f| want.starts_with(f))
+        };
+        // The names in order, the one the cursor is on, and (albums) each
+        // one's first track.
+        let mut firsts = Vec::new();
+        let (names, at): (Vec<String>, usize) = if self.focus == Focus::Library(0) {
+            // Row 0 is "All".
+            (self.browser.artists.clone(), self.browser.sel[0].saturating_sub(1))
+        } else {
+            let (groups, _) = self.album_groups(INFO_ROWS);
+            let b = &self.browser;
+            let at = groups.iter().rposition(|g| g.start <= b.sel[2]).unwrap_or(0);
+            firsts = groups.iter().map(|g| g.start).collect();
+            (groups.iter().map(|g| self.lib.items[b.tracks[g.start]].album.clone()).collect(), at)
+        };
+        let n = names.len();
+        if n == 0 {
+            return;
+        }
+        let order: Vec<usize> = if forward {
+            (1..=n).map(|d| (at + d) % n).collect()
+        } else {
+            (1..=n).map(|d| (at + n - d) % n).collect()
+        };
+        let Some(hit) = order.into_iter().find(|&i| starts(&names[i])) else {
+            self.status = t!("Nothing starts with “{c}”", c = c);
+            return;
+        };
+        if self.focus == Focus::Library(0) {
+            self.browser.select(&self.lib, 0, hit + 1);
+        } else {
+            self.browser.sel[2] = firsts[hit];
+            self.album_snap = true;
+        }
+    }
+
     /// Enter on an artist: its albums.
     pub fn open_artist(&mut self) {
         self.browser.artist_open = true;

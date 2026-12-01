@@ -190,6 +190,8 @@ actions! {
     ReverseTracks: Tracks "reverse_tracks" ["O"] "sort tracks the other way";
     AlbumNext: Tracks "album_next" ["}"] "next album";
     AlbumPrev: Tracks "album_prev" ["{"] "previous album (or this one's start)";
+    FindLetter: Global "find_letter" ["f"] "jump to a letter (artist, album)";
+    FindLetterBack: Global "find_letter_back" ["F"] "jump to a letter, backwards";
 
     // Playlists and the queue.
     SavePlaylist: Global "save_playlist" ["Ctrl+s", "Space p s"] "save";

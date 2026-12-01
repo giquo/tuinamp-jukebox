@@ -853,6 +853,9 @@ struct App {
     album_offset: usize,
     /// `{` / `}` jumped to an album: the next frame puts it at the top.
     album_snap: bool,
+    /// `f` / `F` was typed (forward / backward): the next key is the
+    /// letter to jump to.
+    find_letter: Option<bool>,
     /// The album view's covers.
     album_art: art::AlbumArt,
 
@@ -1271,6 +1274,7 @@ impl App {
             side: Sidebar::new(),
             album_offset: 0,
             album_snap: false,
+            find_letter: None,
             album_art: art::AlbumArt::new(),
             playlists_dir: saved::default_dir(&db_path),
             saved: saved::list(&saved::default_dir(&db_path)),
@@ -5869,6 +5873,9 @@ impl App {
         if self.pl_searching.is_some() {
             return self.on_pl_search_key(key.code);
         }
+        if let Some(forward) = self.find_letter.take() {
+            return self.find_letter_key(forward, key);
+        }
         let k = keymap::Key::from(key);
         let seq = match self.pending.take() {
             Some(mut seq) => {
@@ -6037,6 +6044,8 @@ impl App {
             A::ReverseTracks => self.browser.flip_track_sort(&self.lib),
             A::AlbumNext => self.jump_album(true),
             A::AlbumPrev => self.jump_album(false),
+            A::FindLetter => self.start_find_letter(true),
+            A::FindLetterBack => self.start_find_letter(false),
 
             A::SavePlaylist => self.save_playlist(),
             A::SaveAs => self.open_save_as(),
