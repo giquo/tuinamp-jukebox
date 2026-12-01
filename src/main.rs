@@ -6934,9 +6934,9 @@ impl App {
             moving |= m1 || m2;
             let path = youtube::path_for(&song.id);
             let here = playing.as_ref() == Some(&path);
-            // Downloaded already, or on its way.
+            // Downloaded and kept already, or on its way.
             let state = if path.exists() {
-                "●"
+                self.g().stored
             } else if self.yt.is_fetching(&song.id) {
                 "…"
             } else {

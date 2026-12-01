@@ -594,18 +594,21 @@ impl App {
         }
         let sel = self.preview_state.selected();
         let shown = visible_rows(self.preview_state.offset_mut(), sel, entries.len(), list.height as usize);
-        let cols = [Constraint::Length(3), Constraint::Fill(3), Constraint::Fill(2), Constraint::Length(6)];
+        // Each track's source: a file of yours, or YouTube.
+        let cols =
+            [Constraint::Length(3), Constraint::Length(1), Constraint::Fill(3), Constraint::Fill(2), Constraint::Length(6)];
         let w = table_widths(list.width, &cols, 1, 0);
         let scroll = self.scroll_for("preview", sel, focused);
         let mut moving = false;
         let entries = &self.saved_preview.as_ref().expect("just read").1;
         let rows: Vec<Row> = entries[shown.clone()].iter().zip(shown.clone()).map(|(e, i)| {
             let sc = scroll.filter(|_| sel == Some(i));
-            let (title, m1) = fit(&e.title, w[1], sc);
-            let (artist, m2) = fit(&e.artist, w[2], sc);
+            let (title, m1) = fit(&e.title, w[2], sc);
+            let (artist, m2) = fit(&e.artist, w[3], sc);
             moving |= m1 || m2;
             Row::new(vec![
                 Cell::from(format!("{:>3}", i + 1)),
+                Cell::from(track_icon(self.g(), &e.path)).fg(t.dim),
                 Cell::from(title),
                 Cell::from(artist),
                 Cell::from(mmss(e.secs())),

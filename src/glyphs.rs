@@ -98,6 +98,8 @@ pub struct Glyphs {
     pub history: &'static str,
     /// The Player's heart: a YouTube song you've liked.
     pub heart: &'static str,
+    /// A YouTube song downloaded and kept (in the cache).
+    pub stored: &'static str,
 }
 
 impl Glyphs {
@@ -144,6 +146,7 @@ pub const NERD: Glyphs = Glyphs {
     subscriptions: "\u{f05c4}", // md-youtube_subscription
     history: "\u{f02da}",      // md-history
     heart: "\u{f02d1}",        // md-heart
+    stored: "\u{f0193}",       // md-content_save (a floppy disk)
 };
 
 /// Symbols from the Geometric Shapes, Arrows and Miscellaneous blocks,
@@ -183,6 +186,7 @@ pub const UNICODE: Glyphs = Glyphs {
     subscriptions: "▶",
     history: "↺",
     heart: "♥",
+    stored: "▣",
 };
 
 /// Only ASCII.
@@ -221,6 +225,7 @@ pub const ASCII: Glyphs = Glyphs {
     subscriptions: ">",
     history: "<",
     heart: "<3",
+    stored: "#",
 };
 
 #[cfg(test)]
@@ -252,7 +257,7 @@ mod tests {
         let fields = |g: &Glyphs| {
             [g.prev, g.play, g.pause, g.stop, g.next, g.shuffle, g.repeat, g.vol, g.mute, g.eq, g.music,
              g.radio, g.youtube, g.liked, g.liked_music, g.watch_later, g.yt_playlist, g.subscriptions,
-             g.history, g.heart]
+             g.history, g.heart, g.stored]
         };
         // Nothing from the Private Use Area, where Nerd Font glyphs are.
         let private = |c: char| ('\u{e000}'..='\u{f8ff}').contains(&c) || c >= '\u{f0000}';

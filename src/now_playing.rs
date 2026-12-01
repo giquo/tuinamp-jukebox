@@ -356,9 +356,12 @@ impl App {
         let marked = if self.g().t_queue.is_empty() { "»" } else { self.g().t_queue };
         // Narrow (a phone): the titles alone, with room to read them.
         let artist_width = if body.width < 50 { Constraint::Length(0) } else { Constraint::Fill(2) };
+        // The mark, the number, each track's source (a file of yours, or
+        // YouTube), title, artist, length.
         let cols = [
             Constraint::Length(1),
             Constraint::Length(3),
+            Constraint::Length(1),
             Constraint::Fill(3),
             artist_width,
             Constraint::Length(6),
@@ -370,8 +373,8 @@ impl App {
         let (items, _) = self.up_next();
         let rows: Vec<Row> = items[shown.clone()].iter().zip(shown.clone()).map(|(&(e, n, kind), i)| {
             let sc = scroll.filter(|_| kind == Kind::Current);
-            let (title, m1) = fit(&e.title, w[2], sc);
-            let (artist, m2) = fit(&e.artist, w[3], sc);
+            let (title, m1) = fit(&e.title, w[3], sc);
+            let (artist, m2) = fit(&e.artist, w[4], sc);
             moving |= m1 || m2;
             let (mark, number) = match kind {
                 Kind::Current => ("▶", n.map(|n| format!("{:>3}", n + 1)).unwrap_or_default()),
@@ -381,6 +384,7 @@ impl App {
             let row = Row::new(vec![
                 Cell::from(mark),
                 Cell::from(number),
+                Cell::from(track_icon(self.g(), &e.path)).fg(t.dim),
                 Cell::from(title),
                 Cell::from(artist),
                 Cell::from(mmss(e.secs())),
