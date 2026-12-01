@@ -201,7 +201,7 @@ const ALBUM_SOURCE: u32 = 128;
 const ALBUM_KEEP: usize = 120;
 
 /// An album, as the album view tells them apart: album artist and title.
-pub type AlbumKey = (String, String);
+pub type AlbumKey = (std::sync::Arc<str>, std::sync::Arc<str>);
 
 /// The album view's covers: read one at a time on a thread of their own,
 /// only for the albums on screen, and only so many kept.

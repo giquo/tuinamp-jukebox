@@ -10,8 +10,8 @@
 //! what can follow (`Keymap::next_keys`).
 //!
 //! In config.toml, `[keys]` changes global actions and `[keys.playlist]`
-//! (`player`, `tracks`, `manage`, `queue`, `radio`, `youtube`,
-//! `my_youtube`) the others, by name: `play_pause = "z"`, or a list
+//! (`player`, `tracks`, `manage`, `queue`, `radio`, `youtube`) the
+//! others, by name: `play_pause = "z"`, or a list
 //! (`next = [">", "Space n"]`), or `""` for no key. A changed key that
 //! clashes with another action's in the same place is ignored (that
 //! action keeps its own keys), with a message. `tuinamp --keys` prints
@@ -41,12 +41,10 @@ pub enum Ctx {
     Radio,
     /// The Youtube tab's results (6).
     Youtube,
-    /// The Youtube tab's My YouTube pane.
-    MyYoutube,
 }
 
 impl Ctx {
-    pub const ALL: [Ctx; 8] = [
+    pub const ALL: [Ctx; 7] = [
         Ctx::Global,
         Ctx::Player,
         Ctx::Tracks,
@@ -54,7 +52,6 @@ impl Ctx {
         Ctx::Manage,
         Ctx::Radio,
         Ctx::Youtube,
-        Ctx::MyYoutube,
     ];
 
     /// Its table in config.toml: `[keys.<name>]`; global ones are in
@@ -68,7 +65,6 @@ impl Ctx {
             Ctx::Manage => "manage",
             Ctx::Radio => "radio",
             Ctx::Youtube => "youtube",
-            Ctx::MyYoutube => "my_youtube",
         }
     }
 }
@@ -231,11 +227,6 @@ actions! {
     YoutubeAdd: Youtube "add" ["p"] "add to playlist";
     YoutubeFilter: Youtube "filter" ["/"] "filter";
     YoutubeClearFilter: Youtube "clear_filter" ["Esc"] "clear filter";
-    MyYoutubeOpen: MyYoutube "open" ["Enter"] "open the list";
-    MyYoutubeReload: MyYoutube "reload" ["u"] "reload lists";
-    MyYoutubeNextProfile: MyYoutube "next_profile" ["P"] "next profile";
-    MyYoutubeFilter: MyYoutube "filter" ["/"] "filter";
-    MyYoutubeClearFilter: MyYoutube "clear_filter" ["Esc"] "clear filter";
 
     // The rest.
     NextVisualizer: Global "next_visualizer" ["Space v"] "visualizer";
@@ -248,7 +239,6 @@ actions! {
     // the library's keys, where there's no library.
     RadioNothing: Radio "nothing" ["i"] "nothing";
     YoutubeNothing: Youtube "nothing" ["i", "v", "V", "a"] "nothing";
-    MyYoutubeNothing: MyYoutube "nothing" ["p", "e", "i", "v", "V", "a"] "nothing";
 }
 
 /// Names for the start of a sequence, shown while it waits for the rest.

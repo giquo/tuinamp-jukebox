@@ -31,6 +31,15 @@ use library::browse::LibView;
 
 /// Width of the sidebar, borders included.
 pub const SIDEBAR_WIDTH: u16 = 24;
+/// On a wide screen (from `WIDE_FROM` columns) it's wider, so playlists'
+/// names fit better.
+pub const SIDEBAR_WIDE_WIDTH: u16 = 30;
+pub const WIDE_FROM: u16 = 140;
+
+/// The sidebar's width on a screen `width` columns wide.
+pub fn width_for(width: u16) -> u16 {
+    if width >= WIDE_FROM { SIDEBAR_WIDE_WIDTH } else { SIDEBAR_WIDTH }
+}
 /// Below this width the sidebar is a drawer, over the view while it has
 /// focus (Ctrl+h, or ☰ left of the view's name).
 pub const DRAWER_BELOW: u16 = 90;
@@ -192,6 +201,8 @@ impl App {
                 youtube::ListKind::Liked => g.liked,
                 youtube::ListKind::MusicLiked => g.liked_music,
                 youtube::ListKind::WatchLater => g.watch_later,
+                youtube::ListKind::Subscriptions => g.subscriptions,
+                youtube::ListKind::History => g.history,
                 youtube::ListKind::Playlist => g.yt_playlist,
             };
             for l in fixed {
@@ -206,8 +217,10 @@ impl App {
                     t!("Playlists").to_string()
                 };
                 rows.push(SideRow { node: Node::YtPlaylists, depth: 1, label: heading });
+                // No icon: the heading over them says what they are, and
+                // the names need the room.
                 for l in mine {
-                    rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 2, label: Glyphs::title(icon(l.kind), &l.title) });
+                    rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 2, label: l.title.clone() });
                 }
             }
         }
@@ -315,7 +328,6 @@ impl App {
             Node::Youtube => {
                 self.side.playlists = false;
                 self.main_tab = 2;
-                self.yt_side = false;
             }
             _ => return false,
         }
@@ -469,9 +481,12 @@ impl App {
                 Node::Playlists => Some(self.side.pl_open),
                 _ => None,
             };
+            // Rows inside a branch that aren't one themselves take one
+            // column for the arrow they don't have, not two.
             let arrow = match branch {
                 Some(true) => "▾ ",
                 Some(false) => "▸ ",
+                None if r.depth > 0 => " ",
                 None => "  ",
             };
             // A closed branch shows the marker of the view inside it.
@@ -498,10 +513,16 @@ impl App {
             }
             let indent = " ".repeat(r.depth as usize * 2);
             let mark = if is_active { "●" } else { " " };
-            let text = format!("{indent}{arrow}{}", r.label);
+            let lead = format!("{indent}{arrow}");
             let width = inner.width as usize;
-            let mut line: String = text.chars().take(width.saturating_sub(2)).collect();
-            let pad = width.saturating_sub(line.chars().count() + 1);
+            // The name in what's left (the last column is for ●): cut
+            // with …, or sliding while the cursor is on it.
+            let room = width.saturating_sub(Span::raw(lead.as_str()).width() + 2);
+            let scroll = if i == self.side.sel { self.scroll_for("sidebar", Some(i), focused) } else { None };
+            let (label, moving) = fit(&r.label, room, scroll);
+            self.animating |= moving;
+            let mut line = format!("{lead}{label}");
+            let pad = width.saturating_sub(Span::raw(line.as_str()).width() + 1);
             line.push_str(&" ".repeat(pad));
             line.push_str(mark);
             frame.render_widget(Paragraph::new(Line::from(Span::styled(line, style))), line_area);
@@ -573,22 +594,26 @@ impl App {
         }
         let sel = self.preview_state.selected();
         let shown = visible_rows(self.preview_state.offset_mut(), sel, entries.len(), list.height as usize);
+        let cols = [Constraint::Length(3), Constraint::Fill(3), Constraint::Fill(2), Constraint::Length(6)];
+        let w = table_widths(list.width, &cols, 1, 0);
+        let scroll = self.scroll_for("preview", sel, focused);
+        let mut moving = false;
         let entries = &self.saved_preview.as_ref().expect("just read").1;
-        let rows = entries[shown.clone()].iter().zip(shown.clone()).map(|(e, i)| {
+        let rows: Vec<Row> = entries[shown.clone()].iter().zip(shown.clone()).map(|(e, i)| {
+            let sc = scroll.filter(|_| sel == Some(i));
+            let (title, m1) = fit(&e.title, w[1], sc);
+            let (artist, m2) = fit(&e.artist, w[2], sc);
+            moving |= m1 || m2;
             Row::new(vec![
                 Cell::from(format!("{:>3}", i + 1)),
-                Cell::from(e.title.clone()),
-                Cell::from(e.artist.clone()),
+                Cell::from(title),
+                Cell::from(artist),
                 Cell::from(mmss(e.secs())),
             ])
             .style(stripe(t, i))
-        });
-        let table = Table::new(
-            rows,
-            [Constraint::Length(3), Constraint::Fill(3), Constraint::Fill(2), Constraint::Length(6)],
-        )
-        .column_spacing(1)
-        .row_highlight_style(selection(t, focused));
+        }).collect();
+        self.animating |= moving;
+        let table = Table::new(rows, cols).column_spacing(1).row_highlight_style(selection(t, focused));
         let mut state = TableState::default().with_selected(slice_state(sel, &shown));
         frame.render_stateful_widget(table, list, &mut state);
     }

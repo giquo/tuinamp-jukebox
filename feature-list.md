@@ -195,6 +195,12 @@ and fix them here.
 - Done: sign in with a profile (a browser's cookies or a cookies.txt, through yt-dlp):
   your Liked videos, Liked music, Watch later and playlists, in the sidebar under YouTube
   since 0.13.0 (the My YouTube pane before).
+- Done: search playlists too (`Tab` while typing the search); Enter opens one's songs, Esc
+  comes back to the playlists found. Subscriptions (their latest 100 videos) and History in
+  the sidebar with the other lists. A heart next to `>|` while a YouTube song plays: red on
+  the usual background, white on red if you've liked it (from Liked videos, loaded in the
+  background and kept in `~/.cache/tuinamp/youtube-liked.txt`). Liking from the app: not
+  done (yt-dlp only reads; YouTube's web API didn't report likes reliably when tried).
 - Later: YouTube Music's own song search (real artist / album, not the channel),
   seeking before the download is done, clearing the cache.
 
@@ -218,7 +224,14 @@ and fix them here.
 - After a key that waits for more (`g`, Space…), a panel at the bottom lists what can
   follow, like Neovim's which-key; a tap on one does it. (done, 0.13.0)
 - Small screens: the Player as a bar, the sidebar as a drawer, covers and the details panel
-  only where they fit. (done, 0.13.0; later: below 60 columns, for phones)
+  only where they fit. (done, 0.13.0; down to 40 columns for phones, with a phone-style Now
+  Playing: the art big on top, the track centered under it, then the seek bar and the buttons)
+- Long names: cut with `…` (measured by display width, so CJK fits), and the selected row of
+  the focused list slides back and forth like the Player's track line: sidebar, artists,
+  tracks, album blocks, playlists, Up next (the track playing), YouTube results, stations,
+  help. The sidebar is 30 columns from 140 columns of screen (24 below), and rows inside a
+  branch use one column for the arrow they don't have; your YouTube playlists go without an
+  icon (the heading says what they are).
 - Mouse support: click buttons, seek/volume bars, select list items, scroll.
   - Ratatui has no built-in click handling: store each widget's `Rect` and hit-test mouse events manually.
 

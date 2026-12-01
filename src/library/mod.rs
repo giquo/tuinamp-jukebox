@@ -16,7 +16,7 @@ pub mod model;
 pub mod query;
 pub mod scan;
 
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use model::Track;
 
@@ -26,24 +26,46 @@ pub const VARIOUS_ARTISTS: &str = "Various Artists";
 
 /// A track plus values computed once at load time, so browsing and
 /// searching don't redo string work on every keypress.
+///
+/// The artist and album texts are shared (`Arc<str>`) between the tracks
+/// that have the same one, so an album's twelve tracks hold one copy of
+/// its name, not twelve.
 pub struct Item {
     pub track: Track,
     /// Album Artist, falling back to "Various Artists" (compilations),
     /// then Artist, then "Unknown Artist".
-    pub album_artist: String,
+    pub album_artist: Arc<str>,
     /// Track Artist, falling back to "Unknown Artist".
-    pub artist: String,
-    pub album: String,
+    pub artist: Arc<str>,
+    pub album: Arc<str>,
     pub title: String,
-    /// Lowercase, accent-free "title artist album artist album" for search.
-    /// "Sigur Rós" is stored as "sigur ros", so typing either matches.
-    pub haystack: String,
     /// Lowercase, accent-free versions for sorting ("Ólafur" next to "Olafur")
-    /// and for searching one field (`a:`, `aa:`, `al:`, `t:`).
-    album_artist_key: String,
-    album_key: String,
-    artist_key: String,
+    /// and for searching (`a:`, `aa:`, `al:`, `t:`, or any of them).
+    /// "Sigur Rós" is stored as "sigur ros", so typing either matches.
+    album_artist_key: Arc<str>,
+    album_key: Arc<str>,
+    artist_key: Arc<str>,
     title_key: String,
+}
+
+/// One shared copy of each artist and album text (and of its key) while
+/// the library is built.
+#[derive(Default)]
+struct Shared {
+    texts: HashMap<String, (Arc<str>, Arc<str>)>,
+}
+
+impl Shared {
+    /// The shared text and its sort/search key.
+    fn get(&mut self, s: String) -> (Arc<str>, Arc<str>) {
+        if let Some(pair) = self.texts.get(&s) {
+            return pair.clone();
+        }
+        let key: Arc<str> = normalize(&s).into();
+        let pair = (Arc::<str>::from(s.as_str()), key);
+        self.texts.insert(s, pair.clone());
+        pair
+    }
 }
 
 pub struct Library {
@@ -53,7 +75,8 @@ pub struct Library {
 
 impl Library {
     pub fn new(tracks: Vec<Track>) -> Self {
-        let mut items: Vec<Item> = tracks.into_iter().map(Item::new).collect();
+        let mut shared = Shared::default();
+        let mut items: Vec<Item> = tracks.into_iter().map(|t| Item::with(t, &mut shared)).collect();
         items.sort_by(|a, b| {
             (
                 &a.album_artist_key,
@@ -80,30 +103,30 @@ impl Library {
 }
 
 impl Item {
+    #[cfg(test)]
     fn new(track: Track) -> Self {
-        let artist = track
-            .artist
-            .clone()
-            .unwrap_or_else(|| UNKNOWN_ARTIST.into());
-        let album_artist = match (&track.album_artist, track.compilation) {
-            (Some(a), _) => a.clone(),
-            (None, true) => VARIOUS_ARTISTS.into(),
-            (None, false) => artist.clone(),
+        Self::with(track, &mut Shared::default())
+    }
+
+    fn with(track: Track, shared: &mut Shared) -> Self {
+        let (artist, artist_key) = shared.get(track.artist.clone().unwrap_or_else(|| UNKNOWN_ARTIST.into()));
+        let (album_artist, album_artist_key) = match (&track.album_artist, track.compilation) {
+            (Some(a), _) => shared.get(a.clone()),
+            (None, true) => shared.get(VARIOUS_ARTISTS.into()),
+            (None, false) => (artist.clone(), artist_key.clone()),
         };
-        let album = track.album.clone().unwrap_or_else(|| UNKNOWN_ALBUM.into());
+        let (album, album_key) = shared.get(track.album.clone().unwrap_or_else(|| UNKNOWN_ALBUM.into()));
         let title = track.display_title();
-        let haystack = normalize(&format!("{title} {artist} {album_artist} {album}"));
         Self {
-            album_artist_key: normalize(&album_artist),
-            album_key: normalize(&album),
-            artist_key: normalize(&artist),
             title_key: normalize(&title),
+            album_artist_key,
+            album_key,
+            artist_key,
             track,
             album_artist,
             artist,
             album,
             title,
-            haystack,
         }
     }
 }

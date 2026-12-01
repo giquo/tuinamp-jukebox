@@ -14,6 +14,22 @@
 //!   ┌ Up next ────────┐               └─────────────────┘└─────────┘
 //!   │▶2 …             │
 //! ```
+//!
+//! On a phone held upright (narrow and tall), the art goes big on top,
+//! like a phone's music app, with the track centered under it, the seek
+//! bar and the buttons; Up next under all that if there's room:
+//!
+//! ```text
+//!   ☰   TUInamp Jukebox
+//!     ┌──────────────┐
+//!     │     art      │
+//!     └──────────────┘
+//!      Preciosa Gracia
+//!    Danilo Montero · Eres Tú
+//!   02:52 ⣠⣴⣿⣿⣿⣿⣶⣤ 03:08
+//!    ⇄  ⏮  ⏸  ⏭  ↻
+//!   EQ 128 kbps   70% ███░
+//! ```
 
 use super::*;
 
@@ -23,6 +39,12 @@ const SIDE_BY_SIDE_MIN_WIDTH: u16 = 120;
 const UP_NEXT_MIN_ROWS: u16 = 6;
 /// The tallest the Player gets over Up next.
 const PLAYER_MAX_ROWS: u16 = 26;
+/// Rows the phone layout needs besides the art and the panel's own: a
+/// free row, the title, the artist, a free row, the seek bar, a free row,
+/// the buttons, a free row and the last row (EQ, quality, volume).
+const MOBILE_FIXED_ROWS: u16 = 8 + SEEK_ROWS;
+/// The smallest the art gets on a phone: Larry's box.
+const MOBILE_MIN_ART_ROWS: u16 = 7;
 
 impl App {
     /// The transport bar's height: the track, the seek bar and the
@@ -69,7 +91,26 @@ impl App {
         self.focus = self.content_focus();
     }
 
+    /// Whether Now Playing in `area` gets the phone layout: narrow, and
+    /// taller than wide (cells are about twice as tall as wide), with
+    /// room for the art at least as big as Larry's box.
+    pub fn np_mobile(&self, area: Rect) -> bool {
+        area.width < sidebar::DRAWER_BELOW
+            && area.height * 2 >= area.width + 20
+            && area.height >= self.np_mobile_chrome() + MOBILE_FIXED_ROWS + MOBILE_MIN_ART_ROWS
+    }
+
+    /// The phone layout's rows around its content: a free row on top (☰
+    /// goes there), the name, a free row at the bottom, and the borders
+    /// if the theme has them.
+    fn np_mobile_chrome(&self) -> u16 {
+        3 + if self.t().base.is_none() { 2 } else { 0 }
+    }
+
     pub fn draw_now_playing(&mut self, frame: &mut Frame, area: Rect) {
+        if self.side.narrow && self.np_mobile(area) {
+            return self.draw_np_mobile(frame, area);
+        }
         // The Player is on top already: Up next the whole view.
         if self.player_top {
             return self.draw_up_next(frame, area);
@@ -91,6 +132,147 @@ impl App {
             return self.draw_up_next(frame, next);
         }
         self.draw_player(frame, area);
+    }
+
+    /// Now Playing on a phone: see the module's notes.
+    fn draw_np_mobile(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let bordered = t.base.is_none();
+        let chrome = self.np_mobile_chrome();
+        // The art as big as the width allows (a column free each side);
+        // Up next under the Player if that leaves it room, else the art
+        // shrinks to what's left.
+        let inner_w = area.width.saturating_sub(if bordered { 2 } else { 0 });
+        let full = chrome + MOBILE_FIXED_ROWS + inner_w.saturating_sub(2) / 2;
+        let (player, next) = if area.height >= full + UP_NEXT_MIN_ROWS {
+            let [p, n] = Layout::vertical([Constraint::Length(full), Constraint::Fill(1)]).areas(area);
+            (p, Some(n))
+        } else {
+            (area, None)
+        };
+        let focused = self.focus == Focus::Player;
+        let inner = draw_panel(t, frame, player, self.body, focused, panel(t, "", focused));
+        self.hits.push((player, Hit::Panel(Focus::Player)));
+        let one = Constraint::Length(1);
+        let [_, title_bar, art, _, title, artist, _, seek, _, controls, _, extras, _] = Layout::vertical([
+            one,
+            one,
+            Constraint::Fill(1),
+            one,
+            one,
+            one,
+            one,
+            Constraint::Length(SEEK_ROWS),
+            one,
+            one,
+            one,
+            one,
+            one,
+        ])
+        .areas(inner);
+        frame.render_widget(Line::from(t!("TUInamp Jukebox").fg(t.accent).bold()).centered(), title_bar);
+        self.hits.push((title_hit(title_bar), Hit::About));
+
+        // The art, square (twice as wide as tall), in the middle. Larry
+        // gets a column more: see `draw_placeholder`.
+        let rows = art.height.min(art.width.saturating_sub(2) / 2);
+        let larry = self.radio_resume.is_some() || self.cover.is_none();
+        let cols = (rows * 2 + u16::from(larry)).min(art.width);
+        let [_, cover, _] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(cols), Constraint::Fill(1)]).areas(art);
+        let cover = Rect { y: cover.y + (art.height - rows) / 2, height: rows, ..cover };
+        self.draw_art(frame, cover);
+
+        // The track, centered: the title, then the artist and album.
+        let radio = self.radio_resume.is_some();
+        let (top, under) = match if radio { None } else { self.queue().current_entry() } {
+            _ if radio => (self.radio_track_line(), Line::from(self.radio_state().fg(t.dim))),
+            Some(e) => {
+                let by: Vec<&str> =
+                    [e.artist.as_str(), e.album.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+                (Line::from(e.title.clone().bold()), Line::from(by.join(" · ").fg(t.muted)))
+            }
+            None => (Line::from(t!("Nothing loaded: add tracks from the library with p").fg(t.dim)), Line::default()),
+        };
+        self.draw_centered(frame, title, top);
+        self.draw_centered(frame, artist, under);
+        self.draw_seek_or_live(frame, seek);
+
+        // The buttons in the middle, shuffle and repeat either side, if
+        // they fit; else those go in the last row with EQ.
+        let g = self.g();
+        let play_pause = if self.playing { g.pause } else { g.play };
+        let shuffle = (toggle(t, g.shuffle.to_string(), self.shuffle), Hit::Shuffle);
+        let repeat = (toggle(t, self.repeat_label(), self.repeat != Repeat::Off), Hit::Repeat);
+        let mut row: Vec<(Span, Option<Hit>)> = Vec::new();
+        for (icon, primary, hit) in [(g.prev, false, Hit::Prev), (play_pause, true, Hit::PlayPause), (g.next, false, Hit::Next)] {
+            if !row.is_empty() {
+                row.push((Span::raw(" "), None));
+            }
+            row.push((button(t, icon, primary), Some(hit)));
+        }
+        if let Some(heart) = self.heart() {
+            row.extend([(Span::raw(" "), None), (heart, None)]);
+        }
+        let buttons_w: usize = row.iter().map(|(s, _)| s.width()).sum();
+        let toggles_fit = buttons_w + shuffle.0.width() + repeat.0.width() + 2 <= controls.width as usize;
+        let mut last: Vec<(Span, Option<Hit>)> = Vec::new();
+        if toggles_fit {
+            row.insert(0, (Span::raw(" "), None));
+            row.insert(0, (shuffle.0, Some(shuffle.1)));
+            row.extend([(Span::raw(" "), None), (repeat.0, Some(repeat.1))]);
+        } else {
+            last.extend([(shuffle.0, Some(shuffle.1)), (repeat.0, Some(repeat.1))]);
+        }
+        self.draw_hit_line(frame, controls, row, true);
+
+        // Last row: EQ, the quality if there's room, the volume right.
+        last.push((toggle(t, self.eq_label(), self.eq.on), Some(Hit::Eq)));
+        let (bitrate, rate) = self.bitrate_rate();
+        let mut quality: Vec<String> = [bitrate, rate].into_iter().filter(|s| !s.is_empty()).collect();
+        if !radio && self.speed != 1.0 {
+            quality.push(format!("{}x", self.speed));
+        }
+        if !radio && self.ab.is_some() {
+            quality.push("A-B".into());
+        }
+        let quality = format!(" {}", quality.join(" · "));
+        let vol_min = Span::raw(format!("{} ", self.volume_label())).width() + 5;
+        let left_w: usize = last.iter().map(|(s, _)| s.width()).sum();
+        if left_w + Span::raw(quality.as_str()).width() + vol_min <= extras.width as usize {
+            last.push((quality.fg(t.dim), None));
+        }
+        let used = self.draw_hit_line(frame, extras, last, false);
+        self.draw_volume_right(frame, extras, used);
+
+        if let Some(next) = next {
+            self.draw_up_next(frame, next);
+        }
+    }
+
+    /// `line` in `area`, centered; sliding back and forth when it's too
+    /// long, like the Player's track line.
+    fn draw_centered(&mut self, frame: &mut Frame, area: Rect, line: Line<'static>) {
+        let overflow = line.width().saturating_sub(area.width as usize);
+        if overflow == 0 {
+            return frame.render_widget(line.centered(), area);
+        }
+        let offset = marquee_offset(overflow, self.marquee_start.elapsed());
+        frame.render_widget(Paragraph::new(line).scroll((0, offset)), area);
+        self.animating = true;
+    }
+
+    /// Spans with what a tap on each does, in `area` (centered or from
+    /// the left). Returns how wide they are.
+    fn draw_hit_line(&mut self, frame: &mut Frame, area: Rect, spans: Vec<(Span<'static>, Option<Hit>)>, center: bool) -> u16 {
+        let (spans, hits): (Vec<Span>, Vec<Option<Hit>>) = spans.into_iter().unzip();
+        let line = Line::from(spans);
+        let width = (line.width() as u16).min(area.width);
+        let x = if center { area.x + (area.width - width) / 2 } else { area.x };
+        let at = Rect { x, width, ..area };
+        line_hits(&mut self.hits, at, &line, hits);
+        frame.render_widget(line, at);
+        width
     }
 
     /// Where what's playing comes from, for Up next's title: while a
@@ -172,8 +354,25 @@ impl App {
         }
         let shown = visible_rows(&mut self.np_offset, None, len, h);
         let marked = if self.g().t_queue.is_empty() { "»" } else { self.g().t_queue };
+        // Narrow (a phone): the titles alone, with room to read them.
+        let artist_width = if body.width < 50 { Constraint::Length(0) } else { Constraint::Fill(2) };
+        let cols = [
+            Constraint::Length(1),
+            Constraint::Length(3),
+            Constraint::Fill(3),
+            artist_width,
+            Constraint::Length(6),
+        ];
+        let w = table_widths(body.width, &cols, 1, 0);
+        // Up next has no cursor: the track playing slides instead.
+        let scroll = current.map(|_| self.marquee_start.elapsed());
+        let mut moving = false;
         let (items, _) = self.up_next();
-        let rows = items[shown.clone()].iter().zip(shown.clone()).map(|(&(e, n, kind), i)| {
+        let rows: Vec<Row> = items[shown.clone()].iter().zip(shown.clone()).map(|(&(e, n, kind), i)| {
+            let sc = scroll.filter(|_| kind == Kind::Current);
+            let (title, m1) = fit(&e.title, w[2], sc);
+            let (artist, m2) = fit(&e.artist, w[3], sc);
+            moving |= m1 || m2;
             let (mark, number) = match kind {
                 Kind::Current => ("▶", n.map(|n| format!("{:>3}", n + 1)).unwrap_or_default()),
                 Kind::Next => (marked, String::new()),
@@ -182,8 +381,8 @@ impl App {
             let row = Row::new(vec![
                 Cell::from(mark),
                 Cell::from(number),
-                Cell::from(e.title.clone()),
-                Cell::from(e.artist.clone()),
+                Cell::from(title),
+                Cell::from(artist),
                 Cell::from(mmss(e.secs())),
             ]);
             match kind {
@@ -192,18 +391,9 @@ impl App {
                 Kind::Next => row.fg(t.accent),
                 Kind::Later => row.style(stripe(t, i)),
             }
-        });
-        let table = Table::new(
-            rows,
-            [
-                Constraint::Length(1),
-                Constraint::Length(3),
-                Constraint::Fill(3),
-                Constraint::Fill(2),
-                Constraint::Length(6),
-            ],
-        )
-        .column_spacing(1);
+        }).collect();
+        self.animating |= moving;
+        let table = Table::new(rows, cols).column_spacing(1);
         frame.render_widget(table, body);
     }
 }

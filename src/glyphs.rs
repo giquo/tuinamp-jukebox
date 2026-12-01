@@ -73,7 +73,6 @@ pub struct Glyphs {
     pub t_tracks: &'static str,
     pub t_stations: &'static str,
     pub t_on_air: &'static str,
-    pub t_my_youtube: &'static str,
 
     // Player buttons.
     pub prev: &'static str,
@@ -95,6 +94,10 @@ pub struct Glyphs {
     pub liked_music: &'static str,
     pub watch_later: &'static str,
     pub yt_playlist: &'static str,
+    pub subscriptions: &'static str,
+    pub history: &'static str,
+    /// The Player's heart: a YouTube song you've liked.
+    pub heart: &'static str,
 }
 
 impl Glyphs {
@@ -119,7 +122,6 @@ pub const NERD: Glyphs = Glyphs {
     t_tracks: "\u{f0387}",      // md-music_note
     t_stations: "\u{f0439}",    // md-radio
     t_on_air: "\u{f0bbb}",      // md-access_point
-    t_my_youtube: "\u{f0004}",  // md-account
 
     prev: "\u{f048}",
     play: "\u{f04b}",
@@ -139,6 +141,9 @@ pub const NERD: Glyphs = Glyphs {
     liked_music: "\u{f02d1}", // md-heart
     watch_later: "\u{f0150}", // md-clock_outline
     yt_playlist: "\u{f0cb8}", // md-playlist_music
+    subscriptions: "\u{f05c4}", // md-youtube_subscription
+    history: "\u{f02da}",      // md-history
+    heart: "\u{f02d1}",        // md-heart
 };
 
 /// Symbols from the Geometric Shapes, Arrows and Miscellaneous blocks,
@@ -156,7 +161,6 @@ pub const UNICODE: Glyphs = Glyphs {
     t_tracks: "",
     t_stations: "",
     t_on_air: "",
-    t_my_youtube: "",
 
     prev: "|◀",
     play: "▶",
@@ -176,6 +180,9 @@ pub const UNICODE: Glyphs = Glyphs {
     liked_music: "♥",
     watch_later: "◷",
     yt_playlist: "≡",
+    subscriptions: "▶",
+    history: "↺",
+    heart: "♥",
 };
 
 /// Only ASCII.
@@ -192,7 +199,6 @@ pub const ASCII: Glyphs = Glyphs {
     t_tracks: "",
     t_stations: "",
     t_on_air: "",
-    t_my_youtube: "",
 
     prev: "|<",
     play: ">",
@@ -212,6 +218,9 @@ pub const ASCII: Glyphs = Glyphs {
     liked_music: "<3",
     watch_later: "@",
     yt_playlist: "=",
+    subscriptions: ">",
+    history: "<",
+    heart: "<3",
 };
 
 #[cfg(test)]
@@ -242,7 +251,8 @@ mod tests {
     fn plain_sets_are_plain() {
         let fields = |g: &Glyphs| {
             [g.prev, g.play, g.pause, g.stop, g.next, g.shuffle, g.repeat, g.vol, g.mute, g.eq, g.music,
-             g.radio, g.youtube, g.liked, g.liked_music, g.watch_later, g.yt_playlist]
+             g.radio, g.youtube, g.liked, g.liked_music, g.watch_later, g.yt_playlist, g.subscriptions,
+             g.history, g.heart]
         };
         // Nothing from the Private Use Area, where Nerd Font glyphs are.
         let private = |c: char| ('\u{e000}'..='\u{f8ff}').contains(&c) || c >= '\u{f0000}';

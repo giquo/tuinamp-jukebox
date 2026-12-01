@@ -338,16 +338,23 @@ fn save(eq: &mut Eq, name: String) {
     eq.preset = Some(name);
 }
 
-/// Each slider's column: two cells of bar and a gap.
+/// Each slider's column: two cells of bar and a gap of two; narrow (a
+/// phone), of one.
 const COL: u16 = 4;
+const NARROW_COL: u16 = 3;
 
 pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, d: &EqDialog, eq: &Eq, hits: &mut Vec<(Rect, Hit)>) {
     // Rows of bar above and below the 0 dB line: 6 (2 dB each) when
     // there's room, else 3 (4 dB each).
     let half: u16 = if area.height >= 22 { 6 } else { 3 };
     // Borders, the top line and a gap, the bars, labels and keys.
-    let height = 2 + 2 + (2 * half + 1) + 2;
-    let width = (4 + COL + 1 + 10 * COL + 3).min(area.width);
+    // Narrow, the sliders closer, and their names in two rows so they
+    // don't run into each other.
+    let narrow = 4 + COL + 1 + 10 * COL + 3 > area.width;
+    let step = if narrow { NARROW_COL } else { COL };
+    let label_rows: u16 = if narrow { 2 } else { 1 };
+    let height = 2 + 2 + (2 * half + 1) + label_rows + 1;
+    let width = (4 + step + 1 + 10 * step + 3).min(area.width);
     let [row] = Layout::vertical([Constraint::Length(height.min(area.height))]).flex(Flex::Center).areas(area);
     let [dialog] = Layout::horizontal([Constraint::Length(width)]).flex(Flex::Center).areas(row);
     frame.render_widget(Clear, dialog);
@@ -367,7 +374,7 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, d: &EqDialog, eq: &Eq, hit
         Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(2 * half + 1),
-        Constraint::Length(1),
+        Constraint::Length(label_rows),
         Constraint::Length(1),
     ])
     .areas(inner);
@@ -409,12 +416,12 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, d: &EqDialog, eq: &Eq, hit
     let bar_color = if eq.on { t.fg } else { t.dim };
     for i in 0..11 {
         // The preamp, a gap, then the bands.
-        let x = inner_x + 4 + i as u16 * COL + if i > 0 { 1 } else { 0 };
+        let x = inner_x + 4 + i as u16 * step + if i > 0 { 1 } else { 0 };
         if x + 2 > inner.right() {
             break;
         }
         let col = Rect::new(x, body.y, 2, body.height);
-        hits.push((Rect { width: COL - 1, ..col }, Hit::EqSlider(i)));
+        hits.push((Rect { width: 2, ..col }, Hit::EqSlider(i)));
         let picked = i == d.slider;
         let color = if picked { t.accent } else { bar_color };
         let db = eq.get(i);
@@ -443,7 +450,9 @@ pub fn draw(t: &Theme, frame: &mut Frame, area: Rect, d: &EqDialog, eq: &Eq, hit
         let label = if i == 0 { t!("pre") } else { eq::LABELS[i - 1] };
         let style = if picked { Style::new().fg(t.accent).bold() } else { Style::new().fg(t.muted) };
         let lx = x.saturating_sub(if label.chars().count() > 2 { 1 } else { 0 });
-        frame.render_widget(Span::styled(label, style), Rect::new(lx, labels.y, 4, 1));
+        // Narrow: every other name a row lower.
+        let ly = labels.y + if narrow { (i % 2) as u16 } else { 0 };
+        frame.render_widget(Span::styled(label, style), Rect::new(lx, ly, 4, 1));
     }
 
     match &d.naming {

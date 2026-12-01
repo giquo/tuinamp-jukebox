@@ -33,6 +33,10 @@ pub struct Help {
     pub closed: HashSet<usize>,
     /// The section for where it was opened: first, and named in the title.
     pub first: usize,
+    /// The row the cursor was on last drawn, and since when: a line too
+    /// long for the box slides from its start (see `crate::fit`).
+    since_row: usize,
+    since: Option<std::time::Instant>,
 }
 
 /// A row of the list.
@@ -210,7 +214,14 @@ impl App {
     }
 }
 
-pub fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &keymap::Keymap) {
+/// Returns whether a line slides (so the screen has to keep being drawn).
+pub fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &keymap::Keymap) -> bool {
+    let mut moving = false;
+    draw_help_box(t, frame, area, h, keymap, &mut moving);
+    moving
+}
+
+fn draw_help_box(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap: &keymap::Keymap, moving: &mut bool) {
     let rows = help_rows(keymap, h);
     // Most of the screen: datarig's is a big box over the panels.
     let width = area.width.saturating_sub(4).clamp(40.min(area.width), 100);
@@ -247,6 +258,11 @@ pub fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap:
         return frame.render_widget(Line::from(t!("  No keys match").fg(t.dim)), list);
     }
     h.cursor = h.cursor.min(rows.len() - 1);
+    if h.since.is_none() || h.since_row != h.cursor {
+        h.since = Some(std::time::Instant::now());
+        h.since_row = h.cursor;
+    }
+    let since = h.since.expect("just set");
     let shown = visible_rows(&mut h.top, Some(h.cursor), rows.len(), list.height as usize);
     // The keys column: as wide as the widest keys, within reason.
     let keys_w = rows
@@ -258,6 +274,9 @@ pub fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap:
         .max()
         .unwrap_or(0)
         .clamp(6, 24) as u16;
+    // Narrow (a phone): no more than 2/5 of the width, so the
+    // descriptions still read.
+    let keys_w = keys_w.min((list.width * 2 / 5).saturating_sub(2)).max(6);
     for (y, i) in shown.enumerate() {
         let area = Rect { y: list.y + y as u16, height: 1, ..list };
         let selected = i == h.cursor;
@@ -265,7 +284,7 @@ pub fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap:
             frame.buffer_mut().set_style(area, selection(t, true));
         }
         let [desc_area, keys_area] =
-            Layout::horizontal([Constraint::Fill(1), Constraint::Length(keys_w + 2)]).areas(area);
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(keys_w + 2)]).spacing(1).areas(area);
         match &rows[i] {
             HelpRow::Head { name, count, open, .. } => {
                 let arrow = if *open { "▾" } else { "▸" };
@@ -275,8 +294,13 @@ pub fn draw_help(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap:
                 }
             }
             HelpRow::Key { keys, desc, .. } => {
+                // Cut with …, or sliding on the cursor's row.
+                let scroll = selected.then(|| since.elapsed());
+                let (desc, m1) = crate::fit(desc, desc_area.width.saturating_sub(3) as usize, scroll);
+                let (keys, m2) = crate::fit(keys, keys_area.width as usize, scroll);
+                *moving |= m1 || m2;
                 frame.render_widget(Line::from(format!("   {desc}").fg(t.fg)), desc_area);
-                frame.render_widget(Line::from(keys.clone().fg(t.search).bold()), keys_area);
+                frame.render_widget(Line::from(keys.fg(t.search).bold()), keys_area);
             }
         }
     }

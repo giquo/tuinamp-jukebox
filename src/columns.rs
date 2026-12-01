@@ -103,6 +103,27 @@ impl Col {
         }
     }
 
+    /// The cell in a column `width` wide: the text columns cut with `…`,
+    /// or sliding on the selected row (`scroll`, see `crate::fit`). The
+    /// second value: it slides.
+    pub fn cell_fit<'a>(self, it: &'a Item, t: &Theme, width: usize, scroll: Option<std::time::Duration>) -> (Cell<'a>, bool) {
+        let text = match self {
+            Col::Title => it.title.as_str(),
+            Col::Artist => &*it.artist,
+            Col::Album => &*it.album,
+            Col::Genre => it.track.genre.as_deref().unwrap_or(""),
+            _ => return (self.cell(it, t), false),
+        };
+        let (text, moving) = crate::fit(text, width, scroll);
+        let cell = Cell::from(text);
+        let cell = match self {
+            Col::Artist => cell.fg(t.muted),
+            Col::Album | Col::Genre => cell.fg(t.dim),
+            _ => cell,
+        };
+        (cell, moving)
+    }
+
     pub fn cell<'a>(self, it: &'a Item, t: &Theme) -> Cell<'a> {
         let tr = &it.track;
         match self {
@@ -115,8 +136,8 @@ impl Col {
                 Cell::from(num).fg(t.dim)
             }
             Col::Title => Cell::from(it.title.as_str()),
-            Col::Artist => Cell::from(it.artist.as_str()).fg(t.muted),
-            Col::Album => Cell::from(it.album.as_str()).fg(t.dim),
+            Col::Artist => Cell::from(&*it.artist).fg(t.muted),
+            Col::Album => Cell::from(&*it.album).fg(t.dim),
             Col::Year => Cell::from(tr.year.map(|y| y.to_string()).unwrap_or_default()).fg(t.dim),
             Col::Genre => Cell::from(tr.genre.as_deref().unwrap_or("")).fg(t.dim),
             // Blank instead of 0, so the tracks you do play stand out.

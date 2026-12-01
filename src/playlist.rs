@@ -36,8 +36,8 @@ impl Entry {
         Self {
             path: it.track.path.clone(),
             title: it.title.clone(),
-            artist: it.artist.clone(),
-            album: it.album.clone(),
+            artist: it.artist.to_string(),
+            album: it.album.to_string(),
             duration_ms: it.track.duration_ms,
             bitrate: it.track.bitrate,
             sample_rate: it.track.sample_rate,

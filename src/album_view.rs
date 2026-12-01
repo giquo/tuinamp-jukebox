@@ -11,6 +11,14 @@
 //!   Homework                 │  1  Daftendirekt             2:45
 //! ```
 //!
+//! Narrow (a phone), the details go over the tracks, in two rows:
+//!
+//! ```text
+//!   Discovery
+//!   Daft Punk · 2001 · 14 tracks · 61:00
+//!     1  One More Time            5:20
+//! ```
+//!
 //! The cursor is the Tracks pane's (`browser.sel[2]` over
 //! `browser.tracks`), so playing, queueing, tags and VISUAL work as they
 //! do there. `Browser::sort_tracks` keeps the tracks grouped by album.
@@ -25,9 +33,14 @@ const ART_COLS: u16 = 12;
 const ART_ROWS: usize = 6;
 /// The view's width from which covers show.
 const ART_MIN_WIDTH: u16 = 70;
+/// Below this width the details go over the tracks.
+const STACK_BELOW: u16 = 56;
+/// Rows the details take over the tracks, narrow.
+const STACKED_HEAD: usize = 2;
 
 /// One album's block: its first track (index into `browser.tracks`), how
-/// many, its first row in the whole view, and the fewest rows it takes.
+/// many, its first row in the whole view, the fewest rows it takes, and
+/// the rows over its tracks (the details, narrow; else none).
 /// An album on more than one disc has a "Disc n" row over each disc's
 /// tracks: `discs` holds where each starts (a track's place in the album)
 /// and its number.
@@ -36,24 +49,28 @@ struct Group {
     len: usize,
     top: usize,
     min: usize,
+    head: usize,
     discs: Vec<(usize, u32)>,
 }
 
 impl Group {
     fn height(&self) -> usize {
-        (self.len + self.discs.len()).max(self.min)
+        self.head + (self.len + self.discs.len()).max(self.min)
     }
 
-    /// The row (from the block's top) of its `r`th track: the disc rows
-    /// above it push it down.
+    /// The row (from the block's top) of its `r`th track: the details
+    /// (narrow) and the disc rows above it push it down.
     fn row_of(&self, r: usize) -> usize {
-        r + self.discs.iter().filter(|(at, _)| *at <= r).count()
+        self.head + r + self.discs.iter().filter(|(at, _)| *at <= r).count()
     }
 }
 
 impl App {
     /// The albums' blocks, in order. A separator row goes under each.
+    /// `min`: the rows the details beside the tracks take (narrow, they
+    /// go over them instead).
     fn album_groups(&self, min: usize) -> (Vec<Group>, usize) {
+        let (min, head) = if self.album_stacked { (0, STACKED_HEAD) } else { (min, 0) };
         let b = &self.browser;
         let mut groups: Vec<Group> = Vec::new();
         let mut top = 0;
@@ -66,7 +83,7 @@ impl App {
             match groups.last_mut() {
                 Some(g) if same => g.len += 1,
                 _ => {
-                    groups.push(Group { start: n, len: 1, top: 0, min, discs: Vec::new() });
+                    groups.push(Group { start: n, len: 1, top: 0, min, head, discs: Vec::new() });
                 }
             }
         }
@@ -142,7 +159,7 @@ impl App {
         // The names in order, the one the cursor is on, and (albums) each
         // one's first track.
         let mut firsts = Vec::new();
-        let (names, at): (Vec<String>, usize) = if self.focus == Focus::Library(0) {
+        let (names, at): (Vec<std::sync::Arc<str>>, usize) = if self.focus == Focus::Library(0) {
             // Row 0 is "All".
             (self.browser.artists.clone(), self.browser.sel[0].saturating_sub(1))
         } else {
@@ -265,6 +282,8 @@ impl App {
         };
         // `area` less the borders and title, near enough to decide.
         let art = area.width >= ART_MIN_WIDTH;
+        self.album_stacked = area.width < STACK_BELOW;
+        let stacked = self.album_stacked;
         let (groups, total) = self.album_groups(if art { ART_ROWS } else { INFO_ROWS });
         let n_tracks = self.browser.tracks.len();
         let body = titled_pane(
@@ -320,8 +339,11 @@ impl App {
         let offset = self.album_offset;
 
         let info_w = if art { (body.width / 3).clamp(ART_COLS + 18, ART_COLS + 34) } else { (body.width / 3).clamp(16, 32) };
-        let [info_col, _, track_col] =
-            Layout::horizontal([Constraint::Length(info_w), Constraint::Length(1), Constraint::Fill(1)]).areas(body);
+        let [info_col, _, track_col] = if stacked {
+            [body, Rect::default(), body]
+        } else {
+            Layout::horizontal([Constraint::Length(info_w), Constraint::Length(1), Constraint::Fill(1)]).areas(body)
+        };
         let loaded = self.loaded.clone();
         let b = &self.browser;
         let line_at = |col: Rect, y: usize| Rect { y: col.y + (y - offset) as u16, height: 1, ..col };
@@ -333,6 +355,8 @@ impl App {
             info_col
         };
         let kitty = self.kitty.as_ref().filter(|_| !self.dialog_open());
+        let scroll = self.scroll_for("albums", Some(sel), focused);
+        let mut moving = false;
         let album_icon = self.g().t_album;
         let mut shown_albums = std::collections::HashSet::new();
         for grp in &groups {
@@ -354,18 +378,34 @@ impl App {
             if !grp.discs.is_empty() {
                 tracks_line = format!("{tracks_line} · {}", t!("{n} discs", n = grp.discs.len()));
             }
-            let info = [
-                Span::from(first.album.clone()).fg(t.accent).bold(),
-                Span::from(first.album_artist.clone()).fg(t.fg),
-                Span::from(year_genre).fg(t.dim),
-                Span::from(tracks_line).fg(t.dim),
-                Span::from(quality(tracks.iter().map(|&i| &self.lib.items[i].track))).fg(t.dim),
-                plays_span(t, tracks.iter().map(|&i| &self.lib.items[i].track)),
-            ];
-            for (r, span) in info.into_iter().enumerate() {
+            // The details' room, less their margins: a long album name
+            // ends in … rather than just stopping.
+            let info_room = text_col.width.saturating_sub(2) as usize;
+            let info: Vec<Line> = if stacked {
+                // The album, then who, when and how long, in a row.
+                let year = first.track.year.map(|y| y.to_string());
+                let rest: Vec<String> = [Some(first.album_artist.to_string()), year, Some(tracks_line)]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                vec![
+                    Line::from(Span::from(fit(&first.album, info_room, None).0).fg(t.accent).bold()),
+                    Line::from(Span::from(rest.join(" · ")).fg(t.dim)),
+                ]
+            } else {
+                vec![
+                    Line::from(Span::from(fit(&first.album, info_room, None).0).fg(t.accent).bold()),
+                    Line::from(Span::from(first.album_artist.to_string()).fg(t.fg)),
+                    Line::from(Span::from(year_genre).fg(t.dim)),
+                    Line::from(Span::from(tracks_line).fg(t.dim)),
+                    Line::from(Span::from(quality(tracks.iter().map(|&i| &self.lib.items[i].track))).fg(t.dim)),
+                    Line::from(plays_span(t, tracks.iter().map(|&i| &self.lib.items[i].track))),
+                ]
+            };
+            for (r, line) in info.into_iter().enumerate() {
                 let y = grp.top + r;
                 if visible(y) {
-                    frame.render_widget(Paragraph::new(Line::from(span)), line_at(text_col, y).inner(Margin::new(1, 0)));
+                    frame.render_widget(Paragraph::new(line), line_at(text_col, y).inner(Margin::new(1, 0)));
                 }
             }
             if art {
@@ -387,7 +427,7 @@ impl App {
             // Show each track's artist only where it isn't the album's.
             let various = tracks.iter().any(|&i| self.lib.items[i].artist != first.album_artist);
             for (k, &(at, disc)) in grp.discs.iter().enumerate() {
-                let y = grp.top + at + k;
+                let y = grp.top + grp.head + at + k;
                 if visible(y) {
                     let label = format!("  {}", t!("Disc {n}", n = disc));
                     frame.render_widget(Paragraph::new(label).fg(t.dim).bold(), line_at(track_col, y));
@@ -421,9 +461,14 @@ impl App {
                 let cells = Layout::horizontal(cols).spacing(1).split(area);
                 let no = it.track.track_no.map(|n| format!("{n:>3}")).unwrap_or_default();
                 frame.render_widget(Paragraph::new(no).fg(t.dim), cells[0]);
-                frame.render_widget(Paragraph::new(it.track.display_title()), cells[1]);
+                let sc = scroll.filter(|_| n == sel);
+                let (title, m) = fit(&it.track.display_title(), cells[1].width as usize, sc);
+                moving |= m;
+                frame.render_widget(Paragraph::new(title), cells[1]);
                 if various {
-                    frame.render_widget(Paragraph::new(it.artist.clone()).fg(t.dim), cells[2]);
+                    let (artist, m) = fit(&it.artist, cells[2].width as usize, sc);
+                    moving |= m;
+                    frame.render_widget(Paragraph::new(artist).fg(t.dim), cells[2]);
                 }
                 let time = mmss(it.track.duration_ms as f64 / 1000.0);
                 frame.render_widget(Paragraph::new(time).right_aligned().fg(t.dim), cells[cells.len() - 1]);
@@ -437,6 +482,7 @@ impl App {
             }
         }
         self.album_art.keep_only(&shown_albums);
+        self.animating |= moving;
     }
 }
 

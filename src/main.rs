@@ -123,16 +123,10 @@ enum Screen {
 
 /// What the screen's height leaves room for, under the Player.
 #[derive(Clone, Copy, PartialEq, Debug)]
-#[allow(dead_code)] // revamp-ui: Single and PlayerOnly no longer come up
 enum Tier {
     /// Everything: Artist and Album over Tracks (wide), or over the
     /// Playlist (narrow).
     Full,
-    /// One area under the Player: Artist and Album, or Tracks in their
-    /// place (and on a narrow screen the Playlist too).
-    Single,
-    /// The Player alone.
-    PlayerOnly,
     /// The Player alone, small: no art, no visualizer.
     Compact,
     /// Not even that fits: a note saying so.
@@ -157,7 +151,7 @@ impl Tier {
 
     /// Whether anything shows under the Player.
     fn has_panels(self) -> bool {
-        matches!(self, Tier::Full | Tier::Single)
+        self == Tier::Full
     }
 }
 
@@ -199,7 +193,7 @@ const WIDE_MIN_WIDTH: u16 = 100;
 const REPO_URL: &str = "github.com/giquo/tuinamp-jukebox";
 /// The narrowest the Player fits in; below it, or below `min_height`, only
 /// a note that the terminal is too small.
-const MIN_WIDTH: u16 = 60;
+const MIN_WIDTH: u16 = 40;
 /// Tracks shown in place of the compact Player (`g t`) must show at least
 /// this many tracks; see `min_height`.
 const MIN_TRACK_ROWS: u16 = 3;
@@ -212,24 +206,6 @@ const fn min_height(bordered: bool) -> u16 {
     let chrome = if bordered { 10 } else { 6 };
     chrome + MIN_TRACK_ROWS
 }
-/// Rows Tracks (wide) or the Playlist (narrow) need under Artist and Album
-/// for both to show; with fewer, Tracks takes Artist and Album's place.
-#[allow(dead_code)]
-const REST_MIN_ROWS: u16 = 10;
-/// Rows the one area under the Player needs; with fewer, only the Player
-/// shows.
-#[allow(dead_code)]
-const ZONE_MIN_ROWS: u16 = 15;
-/// Library width needed for two of Artist / Album / Tracks; below it, one.
-#[allow(dead_code)]
-const TWO_PANES_MIN_WIDTH: u16 = 70;
-/// Below this width a wide Youtube tab splits My YouTube, the results and
-/// the Playlist 30/40/30, so the side panes stay readable; above it,
-/// 20/60/20.
-const YT_EVEN_MAX_WIDTH: u16 = 160;
-/// How tall Artist and Album are, side by side over Tracks (wide) or the
-/// Playlist (narrow).
-const LIBRARY_TOP_ROWS: u16 = 12;
 /// Station rows shown under the radio when the Radio tab isn't side by side.
 const STATION_ROWS: u16 = 4;
 
@@ -257,9 +233,6 @@ enum Focus {
 enum Hit {
     /// Anywhere in a panel not covered by something more specific.
     Panel(Focus),
-    /// Tab chips, numbered like the 1-6 keys (0-2 playlist, 3-5 library).
-    #[allow(dead_code)] // revamp-ui: no tabs
-    Tab(usize),
     Search,
     /// A list's rows; `first` is the item in the area's top row.
     Rows { list: RowList, first: usize },
@@ -332,15 +305,6 @@ fn song_entry(song: &youtube::Song) -> Entry {
     }
 }
 
-/// What a `/` filter in the Youtube tab is typed into.
-#[derive(Clone, Copy, PartialEq)]
-enum YtFilter {
-    /// My YouTube's lists, by name.
-    Lists,
-    /// The songs of the list open in the results.
-    Songs,
-}
-
 /// The line showing a Youtube tab filter: being typed (with a cursor),
 /// or kept (Esc clears it).
 fn filter_line(t: &Theme, filter: &str, typing: bool) -> Vec<Span<'static>> {
@@ -371,18 +335,14 @@ fn matches_words(words: &[String], text: &str) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-#[allow(dead_code)] // revamp-ui: Albums has no pane
 enum RowList {
     Playlist,
     Saved,
     Artists,
-    Albums,
     Tracks,
     Stations,
     Queue,
     Youtube,
-    /// My YouTube: your likes and playlists, beside the results.
-    YtLists,
 }
 
 /// A YouTube song playing while it downloads (see `youtube`).
@@ -537,6 +497,8 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         n!("YouTube   g y"),
         &[
             ("@youtube.filter", n!("search YouTube (Enter runs it)")),
+            ("", n!("Tab while typing: songs or playlists")),
+            ("", n!("a playlist: Enter opens it, Esc comes back")),
             ("@youtube.play", n!("play the song now")),
             ("@youtube.add", n!("add it to the playlist")),
             ("@play_next", n!("play it next")),
@@ -545,15 +507,14 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("", n!("pasting a link plays it too")),
             ("", n!("plays while it downloads (yt-dlp);")),
             ("", n!("seeking works once it's downloaded")),
-            ("@focus_left @focus_right", n!("My YouTube pane · the results")),
-            ("@my_youtube.open", n!("My YouTube: show the list's songs")),
+            ("", n!("your lists: in the sidebar, Enter opens one")),
+            ("", n!("also there: Subscriptions (their latest)")),
+            ("", n!("and History, 100 videos each")),
+            ("", n!("♥ next to ⏭: on red, you've liked it")),
             ("", n!("Enter on one plays the rest after it")),
             ("", n!("(search results: just that one)")),
-            ("@my_youtube.filter", n!("My YouTube: filter your lists")),
-            ("", n!("on a list's songs: filter them")),
+            ("@youtube.filter", n!("on a list's songs: filter them")),
             ("", n!("(Enter keeps it, Esc clears it)")),
-            ("@my_youtube.reload", n!("My YouTube: load the lists again")),
-            ("@my_youtube.next_profile", n!("My YouTube: next profile used")),
         ],
     ),
     (
@@ -561,7 +522,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("@youtube_search", n!("search YouTube (from any tab)")),
             ("@youtube_profile", n!("choose your profile")),
-            ("@youtube_next_profile", n!("next profile used (P)")),
+            ("@youtube_next_profile", n!("next profile used")),
             ("@youtube_reload", n!("load My YouTube again")),
             ("@play_clipboard", n!("play the copied link (Ctrl+v)")),
         ],
@@ -575,9 +536,9 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
             ("", n!("(also in Settings → YouTube)")),
             ("3", n!("pick the browser profile you signed")),
             ("", n!("in with, Enter")),
-            ("4", n!("3: your lists are on the left")),
+            ("4", n!("g y: your lists are in the sidebar")),
             ("", n!("several accounts? one browser profile")),
-            ("", n!("each; P in My YouTube switches")),
+            ("", n!("each; Space y n switches")),
             ("", ""),
             ("Termux", n!("no browser there: use a cookies.txt")),
             ("1", n!("on a computer, add the browser add-on")),
@@ -840,6 +801,9 @@ struct App {
     side: Sidebar,
     /// How far the album view is scrolled, in rows.
     album_offset: usize,
+    /// The album view is narrow: each album's details over its tracks
+    /// instead of beside them (see `album_view`).
+    album_stacked: bool,
     /// How far Now Playing's Up next is scrolled.
     np_offset: usize,
     /// The last frame had the whole Player on top (a tall screen), not
@@ -931,6 +895,10 @@ struct App {
     cover_rx: Option<Receiver<(PathBuf, Option<Cover>)>>,
     /// When the current track came up, to time the title's side scroll.
     marquee_start: Instant,
+    /// Each list's selected row and since when, so a name too long for
+    /// its column slides from the start when the cursor lands on it (see
+    /// `fit` and `App::scroll_for`).
+    sel_since: std::cell::RefCell<HashMap<&'static str, (usize, Instant)>>,
     /// Playback speed (one of `SPEEDS`), kept for every track; live radio
     /// plays at 1× anyway. Shown under the sample rate.
     speed: f32,
@@ -1048,8 +1016,8 @@ struct App {
     yt_results: Vec<youtube::Song>,
     /// `/` on an open list: only its songs with these words show.
     yt_filter: String,
-    /// Typing a filter in the Youtube tab, and into which pane.
-    yt_filtering: Option<YtFilter>,
+    /// Typing a filter for the open list's songs.
+    yt_filtering: bool,
     yt_state: TableState,
     yt_query: String,
     /// Typing a search in the Youtube tab, and what's typed so far.
@@ -1057,6 +1025,21 @@ struct App {
     yt_input: String,
     /// A search is on its way.
     yt_searching: bool,
+    /// The search typed (and `yt_query`) is for playlists, not songs:
+    /// `Tab` while typing switches.
+    yt_search_lists: bool,
+    /// `yt_query` was a playlist search.
+    yt_query_lists: bool,
+    /// The playlists the last such search found, shown while no list is
+    /// open; and which was picked, to come back to it from its songs.
+    yt_found: Vec<youtube::List>,
+    yt_found_sel: Option<usize>,
+    /// The search those playlists came from, while one of them is open.
+    yt_found_query: String,
+    /// The ids of the videos you've liked, for the Player's heart: from
+    /// the last run until Liked videos has loaded again.
+    yt_liked: Option<HashSet<String>>,
+    yt_liked_asked: bool,
     /// A link being looked up (its `yt_query`): play it once it's found.
     yt_play_found: Option<String>,
     /// The YouTube song loaded while it downloads: `load_current` found it
@@ -1090,18 +1073,12 @@ struct App {
     /// Profiles used before, most recent first, for `P`.
     yt_recent: Vec<String>,
     /// My YouTube: the fixed lists, then your playlists once they're in.
-    /// `yt_lists` are the ones shown: those matching `yt_lists_filter`.
     yt_lists_all: Vec<youtube::List>,
-    yt_lists: Vec<youtube::List>,
-    yt_lists_filter: String,
-    yt_lists_state: TableState,
     /// Your playlists were asked for (with this profile), are on their
     /// way, or couldn't be had.
     yt_lists_asked: bool,
     yt_lists_loading: bool,
     yt_lists_error: Option<String>,
-    /// In the Youtube tab, focus is on My YouTube rather than the results.
-    yt_side: bool,
     /// The results are one of your lists (its id), not a search.
     yt_open: Option<String>,
     /// Why the last search or list didn't come, shown in place of results.
@@ -1192,15 +1169,11 @@ impl App {
             yt_clean_days: settings.yt_clean_days,
             yt_profile_label: youtube::profile_label(&yt_profile, &browser_profiles),
             yt_lists_all: if yt_profile.is_empty() { Vec::new() } else { youtube::fixed_lists() },
-            yt_lists: if yt_profile.is_empty() { Vec::new() } else { youtube::fixed_lists() },
-            yt_lists_filter: String::new(),
             yt_profile,
             yt_recent: settings.yt_recent.clone(),
-            yt_lists_state: TableState::default().with_selected(Some(0)),
             yt_lists_asked: false,
             yt_lists_loading: false,
             yt_lists_error: None,
-            yt_side: false,
             yt_open: None,
             yt_failed: None,
             crossfading: false,
@@ -1213,12 +1186,19 @@ impl App {
             yt_all: Vec::new(),
             yt_results: Vec::new(),
             yt_filter: String::new(),
-            yt_filtering: None,
+            yt_filtering: false,
             yt_state: TableState::default(),
             yt_query: String::new(),
             yt_typing: false,
             yt_input: String::new(),
             yt_searching: false,
+            yt_search_lists: false,
+            yt_query_lists: false,
+            yt_found: Vec::new(),
+            yt_found_sel: None,
+            yt_found_query: String::new(),
+            yt_liked: youtube::cached_liked(&settings.yt_profile),
+            yt_liked_asked: false,
             yt_play_found: None,
             yt_stream: None,
             yt_prev: None,
@@ -1271,6 +1251,7 @@ impl App {
             pl_searching: None,
             side: Sidebar::new(),
             album_offset: 0,
+            album_stacked: false,
             np_offset: 0,
             player_top: false,
             saved_preview: None,
@@ -1300,6 +1281,7 @@ impl App {
             cover_for: None,
             cover_rx: None,
             marquee_start: Instant::now(),
+            sel_since: Default::default(),
             started: Instant::now(),
             speed: 1.0,
             ab: None,
@@ -2666,6 +2648,11 @@ impl App {
         if ask {
             self.load_yt_lists();
         }
+        // Which videos you've liked, once a run (and on `␣ y u`).
+        if !self.yt_liked_asked && !self.yt_profile.is_empty() {
+            self.yt_liked_asked = true;
+            self.yt.liked(&self.yt_profile);
+        }
         let events = self.yt.poll();
         let any = ask || !events.is_empty();
         for event in events {
@@ -2687,6 +2674,12 @@ impl App {
                             };
                             self.yt_state.select(None);
                             *self.yt_state.offset_mut() = 0;
+                            // Liked videos, just loaded: the newest likes.
+                            if self.yt_open.as_deref() == Some("LL")
+                                && let Some(liked) = &mut self.yt_liked
+                            {
+                                liked.extend(songs.iter().map(|s| s.id.clone()));
+                            }
                             self.yt_all = songs;
                             self.filter_yt_songs();
                             if self.yt_play_found.take().is_some() {
@@ -2725,7 +2718,40 @@ impl App {
                         Err(e) => self.yt_lists_error = Some(e),
                     }
                     self.yt_lists_all = lists;
-                    self.filter_yt_lists();
+                }
+                youtube::Event::FoundLists { query, result } => {
+                    if !self.yt_query_lists || query != self.yt_query || self.yt_open.is_some() {
+                        continue;
+                    }
+                    self.yt_searching = false;
+                    self.yt_failed = result.as_ref().err().cloned();
+                    match result {
+                        Ok(lists) => {
+                            self.status = if lists.is_empty() {
+                                t!("No playlists found for “{query}”", query = query)
+                            } else {
+                                t!("{n} playlists for “{query}”", n = lists.len(), query = query)
+                            };
+                            self.yt_state.select((!lists.is_empty()).then_some(0));
+                            *self.yt_state.offset_mut() = 0;
+                            self.yt_found = lists;
+                        }
+                        Err(e) => self.status = t!("YouTube search failed: {e}", e = e),
+                    }
+                }
+                youtube::Event::Liked { profile, result } => {
+                    if profile != self.yt_profile {
+                        continue;
+                    }
+                    match result {
+                        Ok(ids) => self.yt_liked = Some(ids),
+                        // Keep last run's, if any: the heart may be a bit
+                        // behind rather than gone.
+                        Err(e) if self.yt_liked.is_none() => {
+                            self.status = t!("Couldn't load your liked videos: {e}", e = e)
+                        }
+                        Err(_) => {}
+                    }
                 }
                 youtube::Event::Fetched { id, result } => match result {
                     // The waveform couldn't be read while the file wasn't
@@ -2940,29 +2966,16 @@ impl App {
     /// The profile changed: start My YouTube over.
     fn reset_yt_lists(&mut self) {
         self.yt_lists_all = if self.yt_profile.is_empty() { Vec::new() } else { youtube::fixed_lists() };
-        self.yt_lists_filter.clear();
-        self.yt_lists_state.select(Some(0));
-        self.filter_yt_lists();
         self.yt_lists_asked = false;
         self.yt_lists_loading = false;
         self.yt_lists_error = None;
     }
 
-    /// The list selected in My YouTube.
-    fn selected_yt_list(&self) -> Option<&youtube::List> {
-        self.yt_lists.get(self.yt_lists_state.selected()?)
-    }
-
     /// The title of the list the results come from, if they do.
     fn open_list_title(&self) -> Option<String> {
         let id = self.yt_open.as_ref()?;
-        Some(self.yt_lists_all.iter().find(|l| &l.id == id).map_or_else(|| id.clone(), |l| l.title.clone()))
-    }
-
-    /// Enter in My YouTube: show the selected list's songs in the results.
-    fn open_yt_list(&mut self) {
-        let Some(list) = self.selected_yt_list().cloned() else { return };
-        self.open_list(list);
+        let list = self.yt_lists_all.iter().chain(&self.yt_found).find(|l| &l.id == id);
+        Some(list.map_or_else(|| id.clone(), |l| l.title.clone()))
     }
 
     /// Show one of your lists' songs in the results.
@@ -3005,11 +3018,11 @@ impl App {
         self.profile_changed(old);
     }
 
-    /// `P` in My YouTube: the next of the profiles used, round and round.
+    /// `␣ y n`: the next of the profiles used, round and round.
     fn next_yt_profile(&mut self) {
         if self.yt_recent.is_empty() {
             self.status = "Only one YouTube profile so far: choose another with ␣ y p \
-                           and P switches between them"
+                           and ␣ y n switches between them"
                 .into();
             return;
         }
@@ -3031,7 +3044,7 @@ impl App {
             t!("YouTube profile: {profile} · your lists are under YouTube in the sidebar (g y)", profile = self.yt_profile_label)
         } else {
             let n = self.yt_recent.len() + 1;
-            t!("YouTube profile: {profile} · P in My YouTube switches ({n} profiles)", profile = self.yt_profile_label, n = n)
+            t!("YouTube profile: {profile} · ␣ y n switches ({n} profiles)", profile = self.yt_profile_label, n = n)
         };
         if old == self.yt_profile {
             return;
@@ -3052,22 +3065,50 @@ impl App {
         self.yt_failed = None;
     }
 
+    /// The playlists a search found are shown (no list open).
+    fn yt_showing_found(&self) -> bool {
+        self.yt_open.is_none() && self.yt_query_lists
+    }
+
+    /// Enter on a playlist a search found: its songs, like one of yours.
+    /// Esc comes back to the playlists (see `back_to_found`).
+    fn open_found(&mut self) {
+        let Some(i) = self.yt_state.selected() else { return };
+        let Some(list) = self.yt_found.get(i).cloned() else { return };
+        self.yt_found_sel = Some(i);
+        // Opened with the profile, if there's one, like your own lists
+        // (signed out is enough for a public one).
+        let query = std::mem::take(&mut self.yt_query);
+        self.open_list(list);
+        self.yt_found_query = query;
+    }
+
+    /// Esc on the songs of a playlist a search found: back to the
+    /// playlists, the same one picked. False if that's not where they
+    /// came from.
+    fn back_to_found(&mut self) -> bool {
+        let Some(sel) = self.yt_found_sel else { return false };
+        if self.yt_open.is_none() || self.yt_found.is_empty() {
+            return false;
+        }
+        self.yt_open = None;
+        self.clear_yt_results();
+        self.yt_searching = false;
+        self.yt_failed = None;
+        self.yt_query = std::mem::take(&mut self.yt_found_query);
+        self.yt_query_lists = true;
+        self.yt_found_sel = None;
+        self.yt_state.select(Some(sel));
+        self.status = t!("{n} playlists for “{query}”", n = self.yt_found.len(), query = self.yt_query);
+        true
+    }
+
     /// No results (and no filter on them).
     fn clear_yt_results(&mut self) {
         self.yt_all.clear();
         self.yt_results.clear();
         self.yt_filter.clear();
         self.yt_state.select(None);
-    }
-
-    /// Show the lists matching the filter, keeping the same one selected
-    /// if it's still there.
-    fn filter_yt_lists(&mut self) {
-        let sel = self.selected_yt_list().map(|l| l.id.clone());
-        let words = filter_words(&self.yt_lists_filter);
-        self.yt_lists = self.yt_lists_all.iter().filter(|l| matches_words(&words, &l.title)).cloned().collect();
-        let at = sel.and_then(|id| self.yt_lists.iter().position(|l| l.id == id)).unwrap_or(0);
-        self.yt_lists_state.select(Some(at));
     }
 
     /// Show the songs matching the filter, keeping the same one selected
@@ -3085,13 +3126,11 @@ impl App {
         self.yt_state.select((!self.yt_results.is_empty()).then_some(at));
     }
 
-    /// `/` in the Youtube tab: in My YouTube, filter your lists; on an
-    /// open list's songs, filter them; otherwise search YouTube.
+    /// `/` in the Youtube tab: on an open list's songs, filter them;
+    /// otherwise search YouTube.
     fn start_yt_filter(&mut self) {
-        if self.yt_side && !self.yt_lists_all.is_empty() {
-            self.yt_filtering = Some(YtFilter::Lists);
-        } else if self.yt_open.is_some() && !self.yt_searching {
-            self.yt_filtering = Some(YtFilter::Songs);
+        if self.yt_open.is_some() && !self.yt_searching {
+            self.yt_filtering = true;
         } else {
             self.start_yt_search();
         }
@@ -3100,15 +3139,14 @@ impl App {
     /// Keys while typing a Youtube tab filter: it filters as you type,
     /// Enter keeps it, Esc clears it.
     fn on_yt_filter_key(&mut self, code: KeyCode) {
-        let Some(pane) = self.yt_filtering else { return };
-        let filter = match pane {
-            YtFilter::Lists => &mut self.yt_lists_filter,
-            YtFilter::Songs => &mut self.yt_filter,
-        };
+        if !self.yt_filtering {
+            return;
+        }
+        let filter = &mut self.yt_filter;
         match code {
-            KeyCode::Enter => self.yt_filtering = None,
+            KeyCode::Enter => self.yt_filtering = false,
             KeyCode::Esc => {
-                self.yt_filtering = None;
+                self.yt_filtering = false;
                 filter.clear();
             }
             KeyCode::Backspace => {
@@ -3117,26 +3155,18 @@ impl App {
             KeyCode::Char(c) => filter.push(c),
             _ => return,
         }
-        self.refilter_yt(pane);
-    }
-
-    fn refilter_yt(&mut self, pane: YtFilter) {
-        match pane {
-            YtFilter::Lists => self.filter_yt_lists(),
-            YtFilter::Songs => self.filter_yt_songs(),
-        }
+        self.filter_yt_songs();
     }
 
     /// Esc in the Youtube tab: drop the focused pane's filter.
+    /// Then, with no filter, back to the playlists a search found, if
+    /// the list came from there.
     fn clear_yt_filter(&mut self) {
-        let (filter, pane) = if self.yt_side {
-            (&mut self.yt_lists_filter, YtFilter::Lists)
+        if !self.yt_filter.is_empty() {
+            self.yt_filter.clear();
+            self.filter_yt_songs();
         } else {
-            (&mut self.yt_filter, YtFilter::Songs)
-        };
-        if !filter.is_empty() {
-            filter.clear();
-            self.refilter_yt(pane);
+            self.back_to_found();
         }
     }
 
@@ -3164,6 +3194,7 @@ impl App {
             return;
         }
         self.load_yt_lists();
+        self.yt_liked_asked = false;
         self.status = t!("Loading your YouTube lists again…").into();
     }
 
@@ -3191,7 +3222,6 @@ impl App {
     fn start_yt_search(&mut self) {
         self.main_tab = 2;
         self.focus = Focus::Library(self.last_lib_pane);
-        self.yt_side = false;
         self.yt_typing = true;
         // A new search, like vim's `/`; Esc keeps the old one.
         self.yt_input.clear();
@@ -3213,9 +3243,19 @@ impl App {
                 self.yt_filter.clear();
                 self.yt_query = q;
                 self.yt_searching = true;
-                self.status = t!("Searching YouTube for “{query}”…", query = self.yt_query);
-                self.yt.search(&self.yt_query);
+                self.yt_found.clear();
+                self.yt_found_sel = None;
+                self.clear_yt_results();
+                self.yt_query_lists = self.yt_search_lists;
+                if self.yt_search_lists {
+                    self.status = t!("Searching YouTube's playlists for “{query}”…", query = self.yt_query);
+                    self.yt.search_lists(&self.yt_query);
+                } else {
+                    self.status = t!("Searching YouTube for “{query}”…", query = self.yt_query);
+                    self.yt.search(&self.yt_query);
+                }
             }
+            KeyCode::Tab => self.yt_search_lists = !self.yt_search_lists,
             KeyCode::Esc => self.yt_typing = false,
             KeyCode::Backspace => {
                 self.yt_input.pop();
@@ -3231,12 +3271,12 @@ impl App {
     fn play_link(&mut self, id: &str) {
         self.main_tab = 2;
         self.focus = Focus::Library(self.last_lib_pane);
-        self.yt_side = false;
         self.yt_typing = false;
-        self.yt_filtering = None;
+        self.yt_filtering = false;
         self.yt_open = None;
         self.yt_filter.clear();
         self.yt_query = youtube::link(id);
+        self.yt_query_lists = false;
         self.yt_searching = true;
         self.yt_play_found = Some(self.yt_query.clone());
         self.status = t!("Looking up the YouTube link…").into();
@@ -3258,15 +3298,6 @@ impl App {
     /// `y`: copy the YouTube link of the selected song (a result, a
     /// playlist or queue row), or of the playing one from the Player.
     fn copy_link(&mut self) {
-        if self.main_tab == 2 && self.yt_side && matches!(self.focus, Focus::Library(_)) {
-            let Some(list) = self.selected_yt_list() else { return };
-            let title = list.title.clone();
-            self.status = match clipboard::copy(&youtube::list_link(&list.id)) {
-                Ok(_) => t!("Copied the link to “{title}”", title = title),
-                Err(e) => t!("Clipboard: {e}", e = e),
-            };
-            return;
-        }
         let (path, title) = match self.focus {
             Focus::Library(_) if self.main_tab == 2 => match self.selected_song_entry() {
                 Some(e) => (e.path, e.title),
@@ -3519,12 +3550,9 @@ impl App {
         if self.yt_typing {
             self.yt_input.push_str(text.trim());
         }
-        if let Some(pane) = self.yt_filtering {
-            match pane {
-                YtFilter::Lists => self.yt_lists_filter.push_str(text.trim()),
-                YtFilter::Songs => self.yt_filter.push_str(text.trim()),
-            }
-            self.refilter_yt(pane);
+        if self.yt_filtering {
+            self.yt_filter.push_str(text.trim());
+            self.filter_yt_songs();
         }
         if let Some(d) = &mut self.eq_dialog {
             d.on_paste(text.trim());
@@ -3741,46 +3769,6 @@ impl App {
         };
     }
 
-    /// The layout before revamp-ui, kept to compare.
-    #[allow(dead_code)]
-    fn move_focus_tabs(&mut self, dir: char) {
-        use Focus::*;
-        // With the Player alone, the panels take turns in its place, laid
-        // out as on a narrow screen.
-        let wide = self.screen == Screen::Wide && self.tier.has_panels();
-        let library = self.main_tab == 0;
-        // Radio has no Playlist.
-        let playlist = self.main_tab != 1;
-        // The Youtube tab: My YouTube on the left, the results beside it.
-        if self.main_tab == 2 {
-            match (self.focus, dir) {
-                (Library(_), 'h') => return self.yt_side = true,
-                (Library(_), 'l') if wide && !self.yt_side => return self.focus = Playlist,
-                (Library(_), 'l') => return self.yt_side = false,
-                (Playlist, 'h') if wide => {
-                    self.focus = Library(self.last_lib_pane);
-                    return self.yt_side = false;
-                }
-                _ => {}
-            }
-        }
-        self.focus = match (self.focus, dir) {
-            (Player, 'j') => Library(self.last_lib_pane),
-            (Library(0), 'l') if library => Library(1),
-            (Library(1), 'h') if library => Library(0),
-            (Library(0 | 1), 'j') if library => Library(2),
-            (Library(2), 'k') if library => Library(1),
-            // Wide: the Playlist on the right.
-            (Library(1 | 2), 'l') if wide && library => Playlist,
-            (Playlist, 'h') if wide => Library(self.last_lib_pane),
-            // Narrow: the Playlist under the main panel.
-            (Library(_), 'j') if !wide && playlist => Playlist,
-            (Playlist, 'k') if !wide => Library(self.last_lib_pane),
-            (Library(_) | Playlist, 'k') => Player,
-            (f, _) => f,
-        };
-    }
-
     /// j/k/PgUp/PgDn/g/G: move the selection in the focused panel.
     fn scroll(&mut self, delta: isize) {
         match self.focus {
@@ -3788,11 +3776,9 @@ impl App {
             Focus::Library(_) if self.main_tab == 1 => {
                 move_table(&mut self.station_state, self.stations.list.len(), delta)
             }
-            Focus::Library(_) if self.main_tab == 2 && self.yt_side => {
-                move_table(&mut self.yt_lists_state, self.yt_lists.len(), delta)
-            }
             Focus::Library(_) if self.main_tab == 2 => {
-                move_table(&mut self.yt_state, self.yt_results.len(), delta)
+                let n = if self.yt_showing_found() { self.yt_found.len() } else { self.yt_results.len() };
+                move_table(&mut self.yt_state, n, delta)
             }
             Focus::Library(pane) => self.browser.move_selection(&self.lib, pane, delta),
             Focus::Playlist if self.side.preview.is_some() => {
@@ -4432,9 +4418,8 @@ impl App {
         let at = self.yt_results.iter().position(|s| s.id == id);
         self.main_tab = 2;
         self.focus = Focus::Library(self.last_lib_pane);
-        self.yt_side = false;
         self.yt_typing = false;
-        self.yt_filtering = None;
+        self.yt_filtering = false;
         self.yt_state.select(at);
     }
 
@@ -5526,7 +5511,7 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 // A tap anywhere ends typing a search, keeping the filter.
                 self.searching = false;
-                self.yt_filtering = None;
+                self.yt_filtering = false;
                 self.on_tap(hit, rect, pos);
             }
             // Dragging along the seek or volume bar.
@@ -5544,9 +5529,7 @@ impl App {
         let frac = (pos.x - rect.x) as f64 / rect.width.max(1) as f64;
         match hit {
             Hit::Panel(f) => self.focus = f,
-            Hit::Tab(n) => self.go_to_tab(n),
             Hit::Search if self.main_tab == 2 => {
-                self.yt_side = false;
                 self.focus = Focus::Library(self.last_lib_pane);
                 self.start_yt_filter()
             }
@@ -5655,34 +5638,24 @@ impl App {
                     self.station_state.select(Some(i));
                 }
             }
-            RowList::YtLists => {
-                self.focus = Focus::Library(self.last_lib_pane);
-                self.yt_side = true;
-                if i >= self.yt_lists.len() {
-                    return;
-                }
-                if self.yt_lists_state.selected() == Some(i) {
-                    self.open_yt_list();
-                } else {
-                    self.yt_lists_state.select(Some(i));
-                }
-            }
             RowList::Youtube => {
                 self.focus = Focus::Library(self.last_lib_pane);
-                self.yt_side = false;
-                if i >= self.yt_results.len() {
+                let found = self.yt_showing_found();
+                if i >= if found { self.yt_found.len() } else { self.yt_results.len() } {
                     return;
                 }
                 if self.yt_state.selected() == Some(i) {
+                    if found {
+                        return self.open_found();
+                    }
                     self.play_song();
                 } else {
                     self.yt_state.select(Some(i));
                 }
             }
-            RowList::Artists | RowList::Albums | RowList::Tracks => {
+            RowList::Artists | RowList::Tracks => {
                 let pane = match list {
                     RowList::Artists => 0,
-                    RowList::Albums => 1,
                     _ => 2,
                 };
                 self.focus = Focus::Library(pane);
@@ -5719,13 +5692,9 @@ impl App {
             Hit::Rows { list, .. } => match list {
                 RowList::Playlist | RowList::Saved | RowList::Queue => Focus::Playlist,
                 RowList::Artists => Focus::Library(0),
-                RowList::Albums => Focus::Library(1),
                 RowList::Tracks => Focus::Library(2),
                 RowList::Stations => Focus::Library(self.last_lib_pane),
-                RowList::Youtube | RowList::YtLists => {
-                    self.yt_side = list == RowList::YtLists;
-                    Focus::Library(self.last_lib_pane)
-                }
+                RowList::Youtube => Focus::Library(self.last_lib_pane),
             },
             Hit::Panel(f) => f,
             _ => return,
@@ -5735,7 +5704,6 @@ impl App {
         // under a highlight that stays put (`draw` keeps both in range).
         let offset = match focus {
             Focus::Library(_) if self.main_tab == 1 => self.station_state.offset_mut(),
-            Focus::Library(_) if self.main_tab == 2 && self.yt_side => self.yt_lists_state.offset_mut(),
             Focus::Library(_) if self.main_tab == 2 => self.yt_state.offset_mut(),
             Focus::Library(p @ (0 | 1)) => self.pane_states[p].offset_mut(),
             Focus::Library(_) => self.track_state.offset_mut(),
@@ -5777,7 +5745,7 @@ impl App {
             || self.confirm_delete.is_some()
             || self.searching
             || self.yt_typing
-            || self.yt_filtering.is_some()
+            || self.yt_filtering
             || self.pl_searching.is_some()
     }
 
@@ -5818,7 +5786,7 @@ impl App {
         if self.yt_typing {
             return self.on_yt_search_key(key.code);
         }
-        if self.yt_filtering.is_some() {
+        if self.yt_filtering {
             return self.on_yt_filter_key(key.code);
         }
         if self.pl_searching.is_some() {
@@ -5874,7 +5842,6 @@ impl App {
         match self.focus {
             Focus::Playlist => ctxs.push([Ctx::Playlist, Ctx::Manage][self.playlist_tab.min(1)]),
             _ if in_lib && self.main_tab == 1 => ctxs.push(Ctx::Radio),
-            _ if in_lib && self.main_tab == 2 && self.yt_side => ctxs.push(Ctx::MyYoutube),
             _ if in_lib && self.main_tab == 2 => ctxs.push(Ctx::Youtube),
             _ => {}
         }
@@ -6037,14 +6004,16 @@ impl App {
             A::PlayClipboard => self.play_clipboard(),
             A::YoutubeSearch => self.start_yt_search(),
             A::YoutubeProfile => self.quick_yt_profile(),
-            A::YoutubeNextProfile | A::MyYoutubeNextProfile => self.next_yt_profile(),
+            A::YoutubeNextProfile => self.next_yt_profile(),
             A::YoutubeReload => self.reload_yt_lists(),
+            A::YoutubePlay if self.yt_showing_found() => self.open_found(),
             A::YoutubePlay => self.play_song(),
+            A::YoutubeAdd if self.yt_showing_found() => {
+                self.status = t!("Open the playlist first (Enter), then add its songs").into()
+            }
             A::YoutubeAdd => self.add_song(),
-            A::YoutubeFilter | A::MyYoutubeFilter => self.start_yt_filter(),
-            A::YoutubeClearFilter | A::MyYoutubeClearFilter => self.clear_yt_filter(),
-            A::MyYoutubeOpen => self.open_yt_list(),
-            A::MyYoutubeReload => self.load_yt_lists(),
+            A::YoutubeFilter => self.start_yt_filter(),
+            A::YoutubeClearFilter => self.clear_yt_filter(),
 
             A::Settings => self.open_settings(),
             A::NextVisualizer => self.next_visualizer(),
@@ -6053,7 +6022,7 @@ impl App {
             // Don't cut the music off by accident: ask first if it's playing.
             A::Quit if self.playing => self.confirm_quit = true,
             A::Quit => self.quit = true,
-            A::RadioNothing | A::YoutubeNothing | A::MyYoutubeNothing => {}
+            A::RadioNothing | A::YoutubeNothing => {}
         }
     }
 
@@ -6162,26 +6131,29 @@ impl App {
                 return centered_message(t, frame, area, &msg);
             }
             // A panel gone to while the Player is alone: it alone instead.
-            Tier::Compact | Tier::PlayerOnly if self.focus == Focus::Playlist => self.draw_playlist(frame, body),
-            Tier::Compact | Tier::PlayerOnly if self.focus != Focus::Player => self.draw_main(frame, body),
+            Tier::Compact if self.focus == Focus::Playlist => self.draw_playlist(frame, body),
+            Tier::Compact if self.focus != Focus::Player => self.draw_main(frame, body),
             Tier::Compact => self.draw_player_compact(frame, body),
-            // The Player gets the height: a taller visualizer.
-            Tier::PlayerOnly => self.draw_player(frame, body),
             // revamp-ui: the sidebar and a view, the transport bar under
             // them (Now Playing has the whole Player instead).
             // Tall enough: the whole Player on top, the width of the screen.
-            Tier::Full | Tier::Single if body.height >= PLAYER_HEIGHT + TOP_CONTENT_MIN_ROWS => {
+            // Now Playing on a phone: the whole screen (see `np_mobile`).
+            Tier::Full if self.side.now_playing && self.np_mobile(body) => {
+                self.player_top = false;
+                self.draw_bottom(frame, body)
+            }
+            Tier::Full if body.height >= PLAYER_HEIGHT + TOP_CONTENT_MIN_ROWS => {
                 self.player_top = true;
                 let [player, rest] =
                     Layout::vertical([Constraint::Length(PLAYER_HEIGHT), Constraint::Fill(1)]).areas(body);
                 self.draw_player(frame, player);
                 self.draw_bottom(frame, rest);
             }
-            Tier::Full | Tier::Single if self.side.now_playing => {
+            Tier::Full if self.side.now_playing => {
                 self.player_top = false;
                 self.draw_bottom(frame, body)
             }
-            Tier::Full | Tier::Single => {
+            Tier::Full => {
                 self.player_top = false;
                 let [main, bar] =
                     Layout::vertical([Constraint::Fill(1), Constraint::Length(self.bar_height())]).areas(body);
@@ -6200,7 +6172,7 @@ impl App {
         if self.confirm_quit {
             draw_confirm_quit(t, frame, area);
         } else if let Some(h) = &mut self.help {
-            draw_help(t, frame, area, h, &self.keys);
+            self.animating |= draw_help(t, frame, area, h, &self.keys);
         } else if self.settings_dialog.is_some() {
             let view = settings_dialog::View {
                 folders: self.folder_info(),
@@ -6287,7 +6259,7 @@ impl App {
             return;
         }
         let [side, content] =
-            Layout::horizontal([Constraint::Length(sidebar::SIDEBAR_WIDTH), Constraint::Fill(1)]).areas(area);
+            Layout::horizontal([Constraint::Length(sidebar::width_for(area.width)), Constraint::Fill(1)]).areas(area);
         self.draw_sidebar(frame, side);
         self.draw_view(frame, content);
     }
@@ -6304,37 +6276,6 @@ impl App {
             return self.draw_playlist(frame, content);
         }
         self.draw_main(frame, content);
-    }
-
-    /// The layout before revamp-ui, kept to compare.
-    #[allow(dead_code)]
-    fn draw_bottom_tabs(&mut self, frame: &mut Frame, area: Rect) {
-        if !self.wide_shows_playlist() {
-            return self.draw_main(frame, area);
-        }
-        match (self.screen, self.tier) {
-            (Screen::Wide, _) => {
-                let share = match self.main_tab {
-                    0 => 30,
-                    2 if self.yt_even() => 30,
-                    _ => 20,
-                };
-                let [main, playlist] =
-                    Layout::horizontal([Constraint::Percentage(100 - share), Constraint::Percentage(share)])
-                        .areas(area);
-                self.draw_main(frame, main);
-                self.draw_playlist(frame, playlist);
-            }
-            (Screen::Narrow, Tier::Full) => {
-                // The tab bar and Artist / Album.
-                let [main, playlist] =
-                    Layout::vertical([Constraint::Length(1 + LIBRARY_TOP_ROWS), Constraint::Fill(1)]).areas(area);
-                self.draw_main(frame, main);
-                self.draw_playlist(frame, playlist);
-            }
-            _ if self.last_was_playlist => self.draw_playlist(frame, area),
-            _ => self.draw_main(frame, area),
-        }
     }
 
     fn draw_player(&mut self, frame: &mut Frame, area: Rect) {
@@ -6396,49 +6337,10 @@ impl App {
         };
         self.animating |= self.vis.draw(vis_theme, frame.buffer_mut(), viz, &bars, &self.samples);
         self.hits.push((viz, Hit::Visualizer));
+        self.draw_art(frame, cover);
         // On the radio, the player shows the station instead of a track.
         let radio = self.radio_resume.is_some();
-        // Larry, when there's no art: asleep without music, else going
-        // round his looks (so the screen keeps being drawn).
-        let eyes = if !self.playing {
-            larry::EYES_ASLEEP
-        } else if !self.larry_animation {
-            larry::EYES_OPEN
-        } else {
-            self.animating |= radio || self.cover.is_none();
-            larry::eyes_at(self.started.elapsed().as_millis() as u64)
-        };
-        let entry = if radio { None } else { self.queue().current_entry() };
-
-        match &self.cover {
-            _ if radio => draw_placeholder(t, frame, cover, self.g().radio, eyes),
-            // Half blocks under a dialog, so the backdrop dims them too.
-            Some(c) => c.render(cover, frame.buffer_mut(), self.kitty.as_ref().filter(|_| !self.dialog_open())),
-            None => {
-                let icon = entry.map_or(self.g().music, |e| track_icon(self.g(), &e.path));
-                draw_placeholder(t, frame, cover, icon, eyes)
-            }
-        }
-
-
-        let (bitrate, rate) = if radio {
-            let info = self.live.as_ref().map(|l| l.stream.info()).unwrap_or_default();
-            (
-                info.bitrate.map(|b| t!("{b} kbps", b = b)).unwrap_or_default(),
-                t!("LIVE").to_string(),
-            )
-        } else {
-            (
-                entry
-                    .and_then(|e| e.bitrate)
-                    .map(|b| t!("{b} kbps", b = b))
-                    .unwrap_or_default(),
-                entry
-                    .and_then(|e| e.sample_rate)
-                    .map(|r| format!("{:.1} kHz", r as f64 / 1000.0))
-                    .unwrap_or_default(),
-            )
-        };
+        let (bitrate, rate) = self.bitrate_rate();
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from(format!(" {bitrate}").bold()),
@@ -6462,6 +6364,58 @@ impl App {
 
         self.draw_track_seek(frame, track, seek);
         self.draw_controls_row(frame, controls, false);
+    }
+
+    /// What's playing's bitrate and sample rate (on the radio, "LIVE"),
+    /// each empty if not known.
+    fn bitrate_rate(&self) -> (String, String) {
+        let radio = self.radio_resume.is_some();
+        let entry = if radio { None } else { self.queue().current_entry() };
+        if radio {
+            let info = self.live.as_ref().map(|l| l.stream.info()).unwrap_or_default();
+            (
+                info.bitrate.map(|b| t!("{b} kbps", b = b)).unwrap_or_default(),
+                t!("LIVE").to_string(),
+            )
+        } else {
+            (
+                entry
+                    .and_then(|e| e.bitrate)
+                    .map(|b| t!("{b} kbps", b = b))
+                    .unwrap_or_default(),
+                entry
+                    .and_then(|e| e.sample_rate)
+                    .map(|r| format!("{:.1} kHz", r as f64 / 1000.0))
+                    .unwrap_or_default(),
+            )
+        }
+    }
+
+    /// The album art filling `cover`; where there's none (or on the
+    /// radio), Larry in a box as big.
+    fn draw_art(&mut self, frame: &mut Frame, cover: Rect) {
+        let t = self.t();
+        let radio = self.radio_resume.is_some();
+        // Larry, when there's no art: asleep without music, else going
+        // round his looks (so the screen keeps being drawn).
+        let eyes = if !self.playing {
+            larry::EYES_ASLEEP
+        } else if !self.larry_animation {
+            larry::EYES_OPEN
+        } else {
+            self.animating |= radio || self.cover.is_none();
+            larry::eyes_at(self.started.elapsed().as_millis() as u64)
+        };
+        let entry = if radio { None } else { self.queue().current_entry() };
+        match &self.cover {
+            _ if radio => draw_placeholder(t, frame, cover, self.g().radio, eyes),
+            // Half blocks under a dialog, so the backdrop dims them too.
+            Some(c) => c.render(cover, frame.buffer_mut(), self.kitty.as_ref().filter(|_| !self.dialog_open())),
+            None => {
+                let icon = entry.map_or(self.g().music, |e| track_icon(self.g(), &e.path));
+                draw_placeholder(t, frame, cover, icon, eyes)
+            }
+        }
     }
 
     /// The Player on a short screen: the title if there's room, the
@@ -6512,6 +6466,10 @@ impl App {
             spans.extend([button(t, icon, primary), Span::raw(" ")]);
             hits.extend([Some(hit), None]);
         }
+        if let Some(heart) = self.heart() {
+            spans.extend([heart, Span::raw(" ")]);
+            hits.extend([None, None]);
+        }
         spans.push(Span::raw(" "));
         hits.push(None);
         let toggles = [
@@ -6527,9 +6485,46 @@ impl App {
         line_hits(&mut self.hits, area, &left, hits);
         let left_width = left.width() as u16;
         frame.render_widget(left, area);
+        self.draw_volume_right(frame, area, left_width);
+    }
 
-        // The volume on the right: its label, then a bar of what's left,
-        // up to 12 cells, in eighths of a cell.
+    /// For the selected row (`sel`) of the list `list`, if that list has
+    /// focus: since when the cursor has been on it, for `fit`.
+    /// (Only drawing calls it, so `&self`, with `sel_since` a RefCell.)
+    fn scroll_for(&self, list: &'static str, sel: Option<usize>, focused: bool) -> Option<Duration> {
+        let sel = sel.filter(|_| focused)?;
+        let now = Instant::now();
+        let mut since = self.sel_since.borrow_mut();
+        let at = since.entry(list).or_insert((sel, now));
+        if at.0 != sel {
+            *at = (sel, now);
+        }
+        Some(now - at.1)
+    }
+
+    /// The heart next to `>|`, for a YouTube song once your likes are
+    /// known: red on the usual background, or white on red if you've
+    /// liked it. It only shows: liking is done on YouTube.
+    fn heart(&self) -> Option<Span<'static>> {
+        let liked = self.yt_liked.as_ref()?;
+        if self.radio_resume.is_some() {
+            return None;
+        }
+        let entry = self.queue().current_entry()?;
+        let id = youtube::id_of(&entry.path)?;
+        let s = Span::from(format!("  {}  ", self.g().heart));
+        Some(if liked.contains(id) {
+            s.bg(radio::art::REC_RED).fg(Color::White).bold()
+        } else {
+            s.fg(radio::art::REC_RED)
+        })
+    }
+
+    /// The volume at the right of `area`, past its first `left_width`
+    /// columns: its label, then a bar of what's left, up to 12 cells, in
+    /// eighths of a cell.
+    fn draw_volume_right(&mut self, frame: &mut Frame, area: Rect, left_width: u16) {
+        let t = self.t();
         let label = format!("{} ", self.volume_label());
         let label_width = Span::raw(label.as_str()).width() as u16;
         let room = area.width.saturating_sub(left_width + 2);
@@ -6564,9 +6559,6 @@ impl App {
         let t = self.t();
         let radio = self.radio_resume.is_some();
         let entry = if radio { None } else { self.queue().current_entry() };
-        let len = entry.map_or(0.0, Entry::secs);
-        // Bars grow up from the bottom row; one-line things sit there too.
-        let seek_bottom = Rect { y: seek.bottom().saturating_sub(1), height: 1, ..seek };
         // Track name
         let track_line = match entry {
             _ if radio => self.radio_track_line(),
@@ -6588,7 +6580,17 @@ impl App {
         let overflow = track_line.width().saturating_sub(track.width as usize);
         let offset = marquee_offset(overflow, self.marquee_start.elapsed());
         frame.render_widget(Paragraph::new(track_line).scroll((0, offset)), track);
+        self.draw_seek_or_live(frame, seek);
+        self.animating |= overflow > 0;
+    }
 
+    /// The seek bar in `seek`; on the radio, how long it's been on air.
+    fn draw_seek_or_live(&mut self, frame: &mut Frame, seek: Rect) {
+        let radio = self.radio_resume.is_some();
+        let entry = if radio { None } else { self.queue().current_entry() };
+        let len = entry.map_or(0.0, Entry::secs);
+        // Bars grow up from the bottom row; one-line things sit there too.
+        let seek_bottom = Rect { y: seek.bottom().saturating_sub(1), height: 1, ..seek };
         let wave = entry.and_then(|e| {
             let (path, w) = self.waveform.as_ref()?;
             (*path == e.path).then_some(w)
@@ -6599,7 +6601,6 @@ impl App {
             let w = wave.cloned();
             self.draw_seek(frame, seek, len, w.as_ref());
         }
-        self.animating |= overflow > 0;
     }
 
     /// The seek bar, SEEK_ROWS rows tall: the track's waveform once it's
@@ -6728,30 +6729,6 @@ impl App {
         (transport, modes, volume)
     }
 
-    /// Previous, play / pause, stop and next, one under the other, a row
-    /// apart while there's room.
-    #[allow(dead_code)] // revamp-ui: the controls are one row
-    fn draw_transport(&mut self, frame: &mut Frame, area: Rect) {
-        let t = self.t();
-        let g = self.g();
-        let play_pause = if self.playing { g.pause } else { g.play };
-        let buttons = [
-            (g.prev, false, Hit::Prev),
-            (play_pause, true, Hit::PlayPause),
-            (g.stop, false, Hit::Stop),
-            (g.next, false, Hit::Next),
-        ];
-        let spacing = u16::from(area.height >= 7);
-        let rows: [Rect; 4] = Layout::vertical([Constraint::Length(1); 4]).spacing(spacing).areas(area);
-        for ((icon, primary, hit), row) in buttons.into_iter().zip(rows) {
-            // As wide as the column, the icon in the middle.
-            let pad = (row.width as usize).saturating_sub(Span::raw(icon).width());
-            let label = format!("{}{icon}{}", " ".repeat(pad / 2), " ".repeat(pad - pad / 2));
-            frame.render_widget(Span::styled(label, button(t, icon, primary).style), row);
-            self.hits.push((row, hit));
-        }
-    }
-
     /// Shuffle, repeat and EQ, one under the other.
     fn draw_modes(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
@@ -6764,33 +6741,6 @@ impl App {
         for (row, text, on, hit) in toggles {
             frame.render_widget(Line::from(toggle(t, text, on)), row);
             self.hits.push((row, hit));
-        }
-    }
-
-    /// The volume: its label, and under it a bar that fills up from the
-    /// bottom.
-    #[allow(dead_code)] // revamp-ui: the controls are one row
-    fn draw_volume(&mut self, frame: &mut Frame, area: Rect) {
-        let t = self.t();
-        let [label, _, bar] =
-            Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(area);
-        frame.render_widget(Line::from(format!(" {}", self.volume_label()).fg(t.fg)), label);
-        self.hits.push((label, Hit::Mute));
-        // Three cells wide, in the middle of the column. Eighths of a
-        // cell, so each row is 8 steps.
-        let [bar] = Layout::horizontal([Constraint::Length(3)]).flex(Flex::Center).areas(bar);
-        self.hits.push((bar, Hit::Volume));
-        let vol = if self.muted { 0 } else { self.volume };
-        let filled = vol as usize * bar.height as usize * 8 / 100;
-        const EIGHTHS: [&str; 9] = [" ", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-        for (k, y) in (bar.y..bar.bottom()).rev().enumerate() {
-            let n = filled.saturating_sub(k * 8).min(8);
-            let cell = match n {
-                0 => "░".fg(t.dim),
-                n => EIGHTHS[n].fg(t.volume),
-            };
-            let row = Line::from(vec![cell; bar.width as usize]);
-            frame.render_widget(row, Rect { y, height: 1, ..bar });
         }
     }
 
@@ -6855,127 +6805,6 @@ impl App {
         ])
     }
 
-    /// The Youtube tab: the search line on top, the results under it.
-    /// The Youtube tab: My YouTube (your likes and playlists) on the
-    /// left, a quarter of the width, and the results beside it. On a
-    /// narrow screen, just the one with focus.
-    #[allow(dead_code)] // revamp-ui: the sidebar has My YouTube
-    fn draw_youtube(&mut self, frame: &mut Frame, area: Rect) {
-        use Constraint::Percentage as P;
-        let (lists, results) = if self.screen == Screen::Wide {
-            // Of the 70% left by the Playlist: 30 and 40 of the whole.
-            let split = if self.yt_even() {
-                [Constraint::Ratio(3, 7), Constraint::Ratio(4, 7)]
-            } else {
-                [P(25), P(75)]
-            };
-            let [l, r] = Layout::horizontal(split).areas(area);
-            (Some(l), Some(r))
-        } else if self.frame_width >= TWO_PANES_MIN_WIDTH {
-            let [l, r] = Layout::horizontal([P(35), P(65)]).areas(area);
-            (Some(l), Some(r))
-        } else if self.yt_side {
-            (Some(area), None)
-        } else {
-            (None, Some(area))
-        };
-        if let Some(area) = lists {
-            self.draw_yt_lists(frame, area);
-        }
-        if let Some(area) = results {
-            self.draw_yt_results(frame, area);
-        }
-    }
-
-    /// My YouTube: Liked videos, Liked music, Watch later, then your
-    /// playlists. Without a profile, how to get one.
-    #[allow(dead_code)] // revamp-ui: the sidebar has My YouTube
-    fn draw_yt_lists(&mut self, frame: &mut Frame, area: Rect) {
-        let t = self.t();
-        let focused = matches!(self.focus, Focus::Library(_)) && self.yt_side;
-        let n = self.yt_lists.len();
-        let sel = self.yt_lists_state.selected().filter(|_| n > 0);
-        let right = if n == 0 { String::new() } else { position(sel.map_or(0, |i| i + 1), n) };
-        let body = titled_pane(t, frame, area, self.body, focused, panel(t, "", focused), &Glyphs::title(self.g().t_my_youtube, t!("My YouTube")), &right);
-        // Whose lists these are, in the row under the title.
-        if !self.yt_profile.is_empty() && body.y > area.y {
-            let row = Rect { y: body.y - 1, height: 1, ..body };
-            let hint = if self.yt_recent.is_empty() { "" } else { t!("P switch ") };
-            let room = (row.width as usize).saturating_sub(hint.len() + 2);
-            let label = settings_dialog::shorten(&self.yt_profile_label, room);
-            frame.render_widget(Line::from(format!(" {label}").fg(t.muted)), row);
-            frame.render_widget(Line::from(hint.fg(t.dim)).right_aligned(), row);
-        }
-        // Anywhere in it focuses it (a tap on a row picks the row too).
-        // (Past the end: no row.)
-        self.hits.push((body, Hit::Rows { list: RowList::YtLists, first: usize::MAX / 2 }));
-        if self.yt_profile.is_empty() {
-            let step = |n: &'static str, text: &'static str| {
-                Line::from(vec![Span::from(n).fg(t.accent).bold(), Span::from(text).fg(t.fg)])
-            };
-            let text = vec![
-                Line::from(t!(" No YouTube profile yet").fg(t.muted).bold()),
-                Line::from(t!(" To see your likes and playlists:").fg(t.dim)),
-                Line::default(),
-                step(" 1 ", t!("Sign in to youtube.com in Firefox (or Chrome, Brave…)")),
-                step(" 2 ", t!("Press Space, then y, then p")),
-                step(" 3 ", t!("Pick your browser's profile, Enter")),
-                step(" 4 ", t!("Your lists show up here")),
-                Line::default(),
-                Line::from(t!(" No browser on this device (Termux)? Type the path").fg(t.dim)),
-                Line::from(t!(" of a cookies.txt instead. ? tells how to get one.").fg(t.dim)),
-            ];
-            let height = wrapped_height(&text, body.width).min(body.height);
-            let para = Paragraph::new(text).wrap(Wrap { trim: false });
-            let [mid] = Layout::vertical([Constraint::Length(height)]).flex(Flex::Center).areas(body);
-            frame.render_widget(para, mid);
-            return;
-        }
-        // Under the lists: loading, or why your playlists aren't there.
-        let note = if self.yt_lists_loading {
-            Some(Line::from(t!(" Loading your playlists…").fg(t.dim)))
-        } else {
-            self.yt_lists_error.as_ref().map(|e| Line::from(format!(" {e}").fg(radio::art::REC_RED)))
-        };
-        let note_height =
-            note.as_ref().map_or(0, |l| (wrapped_height(std::slice::from_ref(l), body.width) + 1).min(body.height / 2));
-        let note = note.map(|l| Paragraph::new(l).wrap(Wrap { trim: true }));
-        let typing = self.yt_filtering == Some(YtFilter::Lists);
-        let filter_height = u16::from(typing || !self.yt_lists_filter.is_empty());
-        let [filter_area, list_area, note_area] = Layout::vertical([
-            Constraint::Length(filter_height),
-            Constraint::Fill(1),
-            Constraint::Length(note_height),
-        ])
-        .areas(body);
-        frame.render_widget(Line::from(filter_line(t, &self.yt_lists_filter, typing)), filter_area);
-        if n == 0 && filter_height > 0 {
-            centered_message(t, frame, list_area, t!("No list matches."));
-        }
-        if let Some(note) = note {
-            let [_, line] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(note_area);
-            frame.render_widget(note, line);
-        }
-        let open = self.yt_open.clone();
-        let shown = visible_rows(self.yt_lists_state.offset_mut(), sel, n, list_area.height as usize);
-        let rows = self.yt_lists[shown.clone()].iter().zip(shown.clone()).map(|(list, i)| {
-            let icon = match list.kind {
-                youtube::ListKind::Liked => self.g().liked,
-                youtube::ListKind::MusicLiked => self.g().liked_music,
-                youtube::ListKind::WatchLater => self.g().watch_later,
-                youtube::ListKind::Playlist => self.g().yt_playlist,
-            };
-            let row = Row::new(vec![Cell::from(icon), Cell::from(list.title.clone())]).style(stripe(t, i));
-            if open.as_ref() == Some(&list.id) { row.fg(t.playing).bold() } else { row }
-        });
-        let table = Table::new(rows, [Constraint::Length(1), Constraint::Fill(1)])
-            .column_spacing(1)
-            .row_highlight_style(selection(t, focused));
-        let mut state = TableState::default().with_selected(slice_state(sel, &shown));
-        frame.render_stateful_widget(table, list_area, &mut state);
-        self.hits.push((list_area, Hit::Rows { list: RowList::YtLists, first: shown.start }));
-    }
-
     /// The search's results, or the songs of the list opened in My YouTube.
     fn draw_yt_results(&mut self, frame: &mut Frame, area: Rect) {
         // A search, typed or its results (where Enter plays one song), is
@@ -6991,8 +6820,9 @@ impl App {
         } else {
             self.t()
         };
-        let focused = matches!(self.focus, Focus::Library(_)) && !self.yt_side;
-        let n = self.yt_results.len();
+        let focused = matches!(self.focus, Focus::Library(_));
+        let found = self.yt_showing_found();
+        let n = if found { self.yt_found.len() } else { self.yt_results.len() };
         let sel = self.yt_state.selected();
         // The border too, focused or not (thick while typing, as in the
         // library).
@@ -7015,23 +6845,32 @@ impl App {
         let [query, _, body] =
             Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(body);
         let line = if self.yt_typing {
+            // What it searches, and Tab to search the other.
+            let (what, other) = if self.yt_search_lists {
+                (t!(" PLAYLISTS "), t!("  Tab: songs"))
+            } else {
+                (t!(" SEARCH "), t!("  Tab: playlists"))
+            };
             Line::from(vec![
-                Span::from(t!(" SEARCH ")).bg(t.search).fg(t.on_accent).bold(),
+                Span::from(what).bg(t.search).fg(t.on_accent).bold(),
                 Span::from(" ").fg(t.search),
                 Span::from(self.yt_input.clone()).fg(t.fg).bold(),
                 Span::from("█").fg(t.search),
+                Span::from(other).fg(t.dim),
             ])
         } else if let Some(list) = self.open_list_title() {
             let mut spans = vec![
                 Span::from(format!(" {} ", self.g().yt_playlist)).fg(t.accent),
                 Span::from(list).fg(t.search).bold(),
             ];
-            let typing = self.yt_filtering == Some(YtFilter::Songs);
+            let typing = self.yt_filtering;
             if self.yt_searching {
                 spans.push(Span::from(t!("  loading…")).fg(t.dim));
             } else if typing || !self.yt_filter.is_empty() {
                 spans.push(Span::raw(" "));
                 spans.extend(filter_line(t, &self.yt_filter, typing));
+            } else if self.yt_found_sel.is_some() {
+                spans.push(Span::from(t!("  / filter · Esc back to the playlists")).fg(t.dim));
             } else {
                 spans.push(Span::from(t!("  / filter · ␣ y s search")).fg(t.dim));
             }
@@ -7039,10 +6878,15 @@ impl App {
         } else if self.yt_query.is_empty() {
             Line::from(t!(" Press / to search YouTube").fg(t.dim))
         } else {
+            let (icon, hint) = match (found, self.yt_searching) {
+                (_, true) => (self.g().youtube, t!("  searching…")),
+                (true, false) => (self.g().yt_playlist, t!("  playlists · Enter opens one · / new search")),
+                (false, false) => (self.g().youtube, t!("  / new search")),
+            };
             Line::from(vec![
-                Span::from(format!(" {} ", self.g().youtube)).fg(t.accent),
+                Span::from(format!(" {icon} ")).fg(t.accent),
                 Span::from(self.yt_query.clone()).fg(t.search).bold(),
-                Span::from(if self.yt_searching { t!("  searching…") } else { t!("  / new search") }).fg(t.dim),
+                Span::from(hint).fg(t.dim),
             ])
         };
         frame.render_widget(line, query);
@@ -7068,9 +6912,26 @@ impl App {
             };
             return centered_message(t, frame, body, msg);
         }
+        if found {
+            return self.draw_found_lists(t, frame, body, focused);
+        }
         let playing = self.loaded.clone().or_else(|| self.yt_stream.as_ref().map(|y| y.path.clone()));
         let shown = visible_rows(self.yt_state.offset_mut(), sel, n, body.height as usize);
-        let rows = self.yt_results[shown.clone()].iter().zip(shown.clone()).map(|(song, i)| {
+        let cols = [
+            Constraint::Length(1),
+            Constraint::Fill(2),
+            Constraint::Fill(1),
+            Constraint::Length(1),
+            Constraint::Length(5),
+        ];
+        let w = table_widths(body.width, &cols, 1, 0);
+        let scroll = self.scroll_for("youtube", sel, focused);
+        let mut moving = false;
+        let rows: Vec<Row> = self.yt_results[shown.clone()].iter().zip(shown.clone()).map(|(song, i)| {
+            let sc = scroll.filter(|_| Some(i) == sel);
+            let (title, m1) = fit(&song.title, w[1], sc);
+            let (channel, m2) = fit(&song.channel, w[2], sc);
+            moving |= m1 || m2;
             let path = youtube::path_for(&song.id);
             let here = playing.as_ref() == Some(&path);
             // Downloaded already, or on its way.
@@ -7083,25 +6944,16 @@ impl App {
             };
             let row = Row::new(vec![
                 Cell::from(if here { self.g().play } else { self.g().youtube }),
-                Cell::from(song.title.clone()),
-                Cell::from(song.channel.clone()).fg(t.muted),
+                Cell::from(title),
+                Cell::from(channel).fg(t.muted),
                 Cell::from(state).fg(t.dim),
                 Cell::from(mmss(song.secs as f64)).fg(t.dim),
             ])
             .style(stripe(t, i));
             if here { row.fg(t.playing).bold() } else { row }
-        });
-        let table = Table::new(
-            rows,
-            [
-                Constraint::Length(1),
-                Constraint::Fill(2),
-                Constraint::Fill(1),
-                Constraint::Length(1),
-                Constraint::Length(5),
-            ],
-        )
-        .row_highlight_style(selection(t, focused));
+        }).collect();
+        self.animating |= moving;
+        let table = Table::new(rows, cols).row_highlight_style(selection(t, focused));
         let mut state = TableState::default().with_selected(slice_state(sel, &shown));
         frame.render_stateful_widget(table, body, &mut state);
         self.hits.push((
@@ -7111,6 +6963,32 @@ impl App {
                 first: shown.start,
             },
         ));
+    }
+
+    /// The playlists a search found: name and whose.
+    fn draw_found_lists(&mut self, t: &Theme, frame: &mut Frame, body: Rect, focused: bool) {
+        let n = self.yt_found.len();
+        let sel = self.yt_state.selected();
+        let shown = visible_rows(self.yt_state.offset_mut(), sel, n, body.height as usize);
+        let icon = self.g().yt_playlist;
+        // Narrow (a phone): the names alone.
+        let owner_width = if body.width < 50 { Constraint::Length(0) } else { Constraint::Fill(1) };
+        let cols = [Constraint::Length(1), Constraint::Fill(2), owner_width];
+        let w = table_widths(body.width, &cols, 1, 0);
+        let scroll = self.scroll_for("youtube", sel, focused);
+        let mut moving = false;
+        let rows: Vec<Row> = self.yt_found[shown.clone()].iter().zip(shown.clone()).map(|(l, i)| {
+            let sc = scroll.filter(|_| Some(i) == sel);
+            let (title, m1) = fit(&l.title, w[1], sc);
+            let (owner, m2) = fit(&l.owner, w[2], sc);
+            moving |= m1 || m2;
+            Row::new(vec![Cell::from(icon), Cell::from(title), Cell::from(owner).fg(t.muted)]).style(stripe(t, i))
+        }).collect();
+        self.animating |= moving;
+        let table = Table::new(rows, cols).row_highlight_style(selection(t, focused));
+        let mut state = TableState::default().with_selected(slice_state(sel, &shown));
+        frame.render_stateful_widget(table, body, &mut state);
+        self.hits.push((body, Hit::Rows { list: RowList::Youtube, first: shown.start }));
     }
 
     /// The Radio tab: the stations on top, the radio itself below.
@@ -7161,26 +7039,29 @@ impl App {
             let on_air = self.radio_row();
             let live = self.live.is_some();
             let shown = visible_rows(self.station_state.offset_mut(), sel, n, body.height as usize);
-            let rows = self.stations.list[shown.clone()].iter().zip(shown.clone()).map(|(st, i)| {
+            // Narrow (a phone): the names alone, the addresses don't fit.
+            let url_width = if body.width < 60 { Constraint::Length(0) } else { Constraint::Fill(2) };
+            let cols = [Constraint::Length(1), Constraint::Fill(1), url_width];
+            let w = table_widths(body.width, &cols, 1, 0);
+            let scroll = self.scroll_for("stations", sel, focused);
+            let mut moving = false;
+            let rows: Vec<Row> = self.stations.list[shown.clone()].iter().zip(shown.clone()).map(|(st, i)| {
+                let sc = scroll.filter(|_| Some(i) == sel);
+                let (name, m1) = fit(&st.name, w[1], sc);
+                let (url, m2) = fit(&st.url, w[2], sc);
+                moving |= m1 || m2;
                 let here = Some(i) == on_air;
                 let marker = match (here, live) {
                     (true, true) => self.g().play,
                     (true, false) => self.g().stop,
                     _ => " ",
                 };
-                let row = Row::new(vec![
-                    Cell::from(marker),
-                    Cell::from(st.name.clone()),
-                    Cell::from(st.url.clone()).fg(t.dim),
-                ])
-                .style(stripe(t, i));
+                let row = Row::new(vec![Cell::from(marker), Cell::from(name), Cell::from(url).fg(t.dim)])
+                    .style(stripe(t, i));
                 if here { row.fg(t.playing).bold() } else { row }
-            });
-            let table = Table::new(
-                rows,
-                [Constraint::Length(1), Constraint::Fill(1), Constraint::Fill(2)],
-            )
-            .row_highlight_style(selection(t, focused));
+            }).collect();
+            self.animating |= moving;
+            let table = Table::new(rows, cols).row_highlight_style(selection(t, focused));
             let mut state = TableState::default().with_selected(slice_state(sel, &shown));
             frame.render_stateful_widget(table, body, &mut state);
             self.hits.push((
@@ -7444,18 +7325,33 @@ impl App {
                 let needle = library::normalize(&self.pl_query);
                 let matched: Vec<bool> =
                     shown.clone().map(|i| !needle.is_empty() && self.pl_matches(i, &needle)).collect();
+                let cols = [
+                    Constraint::Length(1),
+                    Constraint::Length(num_width as u16),
+                    Constraint::Length(1),
+                    Constraint::Fill(2),
+                    artist_width,
+                    Constraint::Length(5),
+                ];
+                let w = table_widths(inner.width, &cols, 1, 0);
+                let scroll = self.scroll_for("playlist", sel, focused);
+                let mut moving = false;
                 let entries = &self.playlist.entries[shown.clone()];
-                let rows = entries.iter().zip(shown.clone()).map(|(e, i)| {
+                let rows: Vec<Row> = entries.iter().zip(shown.clone()).map(|(e, i)| {
                     let is_current = Some(i) == self.playlist.current
                         && matches!(self.play_from, PlayFrom::Playlist);
                     let marker = if is_current { self.g().play } else { " " };
-                    let title = Cell::from(e.title.as_str());
+                    let sc = scroll.filter(|_| Some(i) == sel);
+                    let (title, m1) = fit(&e.title, w[3], sc);
+                    let (artist, m2) = fit(&e.artist, w[4], sc);
+                    moving |= m1 || m2;
+                    let title = Cell::from(title);
                     let row = Row::new(vec![
                         Cell::from(marker),
                         Cell::from(format!("{:>num_width$}", i + 1)).fg(t.dim),
                         Cell::from(track_icon(self.g(), &e.path)).fg(t.dim),
                         if matched[i - shown.start] { title.fg(t.search).bold() } else { title },
-                        Cell::from(e.artist.as_str()).fg(t.muted),
+                        Cell::from(artist).fg(t.muted),
                         Cell::from(mmss(e.secs())).fg(t.dim),
                     ])
                     .style(stripe(t, i));
@@ -7466,19 +7362,9 @@ impl App {
                     } else {
                         row
                     }
-                });
-                let table = Table::new(
-                    rows,
-                    [
-                        Constraint::Length(1),
-                        Constraint::Length(num_width as u16),
-                        Constraint::Length(1),
-                        Constraint::Fill(2),
-                        artist_width,
-                        Constraint::Length(5),
-                    ],
-                )
-                .row_highlight_style(selection(t, focused));
+                }).collect();
+                self.animating |= moving;
+                let table = Table::new(rows, cols).row_highlight_style(selection(t, focused));
                 let mut state = TableState::default().with_selected(slice_state(sel, &shown));
                 frame.render_stateful_widget(table, inner, &mut state);
                 self.hits.push((
@@ -7496,28 +7382,28 @@ impl App {
                 t!("No saved playlists yet. Ctrl+s on the playlist saves it."),
             ),
             1 => {
+                let cols = [Constraint::Length(1), Constraint::Fill(1), Constraint::Length(9), Constraint::Length(8)];
+                let w = table_widths(inner.width, &cols, 1, 0);
+                let sel = self.saved_state.selected();
+                let scroll = self.scroll_for("saved", sel, focused);
+                let mut moving = false;
                 let current = self.playlist_name.as_deref();
-                let rows = self.saved.iter().enumerate().map(|(i, s)| {
+                let rows: Vec<Row> = self.saved.iter().enumerate().map(|(i, s)| {
                     // The one the playlist came from.
                     let here = Some(s.name.as_str()) == current;
+                    let (name, m) = fit(&s.name, w[1], scroll.filter(|_| Some(i) == sel));
+                    moving |= m;
                     let row = Row::new(vec![
                         Cell::from(if here { self.g().play } else { " " }),
-                        Cell::from(s.name.clone()),
+                        Cell::from(name),
                         Cell::from(t!("{n} trk", n = s.tracks)).fg(t.muted),
                         Cell::from(hmmss(s.secs as u32)).fg(t.dim),
                     ])
                     .style(stripe(t, i));
                     if here { row.fg(t.playing).bold() } else { row }
-                });
-                let table = Table::new(
-                    rows,
-                    [
-                        Constraint::Length(1),
-                        Constraint::Fill(1),
-                        Constraint::Length(9),
-                        Constraint::Length(8),
-                    ],
-                )
+                }).collect();
+                self.animating |= moving;
+                let table = Table::new(rows, cols)
                 .header(Row::new(["", t!("Name"), t!("Tracks"), t!("Time")]).fg(t.dim))
                 .row_highlight_style(selection(t, focused));
                 frame.render_stateful_widget(table, inner, &mut self.saved_state);
@@ -7683,24 +7569,6 @@ impl App {
         }
     }
 
-    /// Whether Tracks shows under Artist and Album, rather than in their
-    /// place.
-    #[allow(dead_code)] // revamp-ui: no album pane
-    fn tracks_under(&self) -> bool {
-        self.tier == Tier::Full
-    }
-
-    /// Wide screens show the Playlist right of the main panel, except on
-    /// the Radio tab, where it only shows while it has focus.
-    /// A wide screen too narrow for 20/60/20 on the Youtube tab.
-    fn yt_even(&self) -> bool {
-        self.screen == Screen::Wide && self.frame_width < YT_EVEN_MAX_WIDTH
-    }
-
-    fn wide_shows_playlist(&self) -> bool {
-        self.main_tab != 1 || self.focus == Focus::Playlist
-    }
-
     fn draw_artists(&mut self, frame: &mut Frame, artist_area: Rect) {
         let t = self.t();
         let b = &self.browser;
@@ -7729,13 +7597,22 @@ impl App {
             b.artists.len() + 1,
             artist_body.height as usize,
         );
-        let items = shown.clone().map(|i| {
+        // The highlight symbol takes 2 columns.
+        let room = artist_body.width.saturating_sub(2) as usize;
+        let scroll = self.scroll_for("artists", sel, focused(0));
+        let mut moving = false;
+        let items: Vec<ListItem> = shown.clone().map(|i| {
             let item = match i {
                 0 => ListItem::new(t!("All ({n})", n = b.artists.len())),
-                _ => ListItem::new(b.artists[i - 1].as_str()),
+                _ => {
+                    let (name, m) = fit(&b.artists[i - 1], room, scroll.filter(|_| sel == Some(i)));
+                    moving |= m;
+                    ListItem::new(name)
+                }
             };
             item.style(stripe(t, i))
-        });
+        }).collect();
+        self.animating |= moving;
         let list = List::new(items)
             .highlight_symbol("▸ ")
             .highlight_style(selection(t, focused(0)));
@@ -7745,61 +7622,6 @@ impl App {
             artist_body,
             Hit::Rows {
                 list: RowList::Artists,
-                first: shown.start,
-            },
-        ));
-    }
-
-    #[allow(dead_code)] // revamp-ui: no album pane
-    fn draw_albums(&mut self, frame: &mut Frame, album_area: Rect) {
-        let t = self.t();
-        let b = &self.browser;
-        let focused = |pane: usize| self.focus == Focus::Library(pane);
-        // Album pane: "Discovery  2001", plus the artist when showing All.
-        let show_album_artist = b.sel[0] == 0;
-        let album_body = titled_pane(
-            t,
-            frame,
-            album_area,
-            self.body,
-            focused(1),
-            panel(t, "", focused(1)),
-            &Glyphs::title(self.g().t_album, t!("Album")),
-            &position(b.sel[1], b.albums.len()),
-        );
-        self.hits.push((album_area, Hit::Panel(Focus::Library(1))));
-        let sel = Some(b.sel[1]);
-        let shown = visible_rows(
-            self.pane_states[1].offset_mut(),
-            sel,
-            b.albums.len() + 1,
-            album_body.height as usize,
-        );
-        let items = shown.clone().map(|i| {
-            let item = if i == 0 {
-                ListItem::new(t!("All ({n})", n = b.albums.len()))
-            } else {
-                let al = &b.albums[i - 1];
-                let mut spans = vec![Span::raw(al.name.as_str())];
-                if let Some(y) = al.year {
-                    spans.push(format!("  {y}").fg(t.dim));
-                }
-                if show_album_artist {
-                    spans.push(format!("  · {}", al.album_artist).fg(t.dim));
-                }
-                ListItem::new(Line::from(spans))
-            };
-            item.style(stripe(t, i))
-        });
-        let list = List::new(items)
-            .highlight_symbol("▸ ")
-            .highlight_style(selection(t, focused(1)));
-        let mut state = ListState::default().with_selected(slice_state(sel, &shown));
-        frame.render_stateful_widget(list, album_body, &mut state);
-        self.hits.push((
-            album_body,
-            Hit::Rows {
-                list: RowList::Albums,
                 first: shown.start,
             },
         ));
@@ -7881,11 +7703,16 @@ impl App {
             b.tracks.len(),
             track_body.height.saturating_sub(1) as usize,
         );
-        let rows = b.tracks[shown.clone()]
+        let constraints: Vec<Constraint> = view.cols.iter().map(|c| c.constraint()).collect();
+        let w = table_widths(track_body.width, &constraints, 1, 0);
+        let scroll = self.scroll_for("tracks", sel, focused(2));
+        let mut moving = false;
+        let rows: Vec<Row> = b.tracks[shown.clone()]
             .iter()
             .zip(shown.clone())
             .map(|(&i, n)| {
                 let it = &self.lib.items[i];
+                let sc = scroll.filter(|_| sel == Some(n));
                 // Selected in VISUAL: a highlight, and the title in the
                 // VISUAL color (cells with a color of their own keep it).
                 let style = if picked.contains(&n) {
@@ -7893,7 +7720,12 @@ impl App {
                 } else {
                     stripe(t, n)
                 };
-                let row = Row::new(view.cols.iter().map(|c| c.cell(it, t))).style(style);
+                let cells: Vec<Cell> = view.cols.iter().zip(&w).map(|(c, &cw)| {
+                    let (cell, m) = c.cell_fit(it, t, cw, sc);
+                    moving |= m;
+                    cell
+                }).collect();
+                let row = Row::new(cells).style(style);
                 // Mark the loaded track. Cells with their own color (artist,
                 // album...) keep it, so mostly the title changes.
                 if Some(&it.track.path) == loaded {
@@ -7901,12 +7733,14 @@ impl App {
                 } else {
                     row
                 }
-            });
-        let table = Table::new(rows, view.cols.iter().map(|c| c.constraint()))
+            })
+            .collect();
+        let table = Table::new(rows, constraints)
             .header(Row::new(header).fg(t.dim).bold())
             .row_highlight_style(selection(t, focused(2)));
         let mut state = TableState::default().with_selected(slice_state(sel, &shown));
         frame.render_stateful_widget(table, track_body, &mut state);
+        self.animating |= moving;
         // Under the column header.
         self.hits.push((
             Rect {
@@ -8085,7 +7919,7 @@ impl App {
                     ("Esc", n!("cancel")),
                 ],
             )
-        } else if self.yt_filtering.is_some() {
+        } else if self.yt_filtering {
             (
                 t!(" FILTER "),
                 t.search,
@@ -8551,14 +8385,6 @@ fn track_icon(g: &Glyphs, path: &std::path::Path) -> &'static str {
     if youtube::is_youtube(path) { g.youtube } else { g.music }
 }
 
-/// About how many rows `lines` take wrapped to `width` (word wrapping
-/// can take a row more than this now and then).
-#[allow(dead_code)]
-fn wrapped_height(lines: &[Line], width: u16) -> u16 {
-    let width = width.max(1) as usize;
-    lines.iter().map(|l| l.width().div_ceil(width).max(1) as u16).sum()
-}
-
 fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
     // Wrapped when the pane is narrow; a row to spare for word breaks.
     let width = area.width.max(1) as usize;
@@ -8579,14 +8405,12 @@ fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {
 fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: &str) {
     let (w, h) = (larry::WIDTH, larry::HEIGHT);
     // Larry in a square box, centered: the biggest that fits (twice as
-    // wide as tall, since cells are about twice as tall as wide), its
-    // inside an odd number of columns and rows so his 11 × 5 sit right in
-    // the middle.
+    // wide as tall, since cells are about twice as tall as wide), as tall
+    // as album art would be. Its inside an odd number of columns, so his
+    // 11 sit right in the middle; with an even number of rows he sits
+    // half a row high, which the eye doesn't catch.
     // (A column short of twice as wide still looks square.)
-    let mut rows = area.height.min(area.width.div_ceil(2));
-    if rows.is_multiple_of(2) {
-        rows = rows.saturating_sub(1);
-    }
+    let rows = area.height.min(area.width.div_ceil(2));
     let mut cols = rows * 2;
     if cols.is_multiple_of(2) {
         cols = if cols < area.width { cols + 1 } else { cols - 1 };
@@ -8621,6 +8445,65 @@ fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: 
         })
         .collect();
     frame.render_widget(Paragraph::new(rows), area);
+}
+
+/// `text` in `width` columns: as it is if it fits. If not, cut with `…`;
+/// or, on the selected row of the focused list (`scroll`: since when it's
+/// been selected), sliding back and forth like the Player's track line.
+/// The second value: it slides (so the screen has to keep being drawn).
+fn fit(text: &str, width: usize, scroll: Option<Duration>) -> (String, bool) {
+    let full = Span::raw(text).width();
+    if full <= width {
+        return (text.to_string(), false);
+    }
+    if width == 0 {
+        return (String::new(), false);
+    }
+    match scroll {
+        Some(since) => (cols_slice(text, marquee_offset(full - width, since) as usize, width), true),
+        None => (format!("{}…", cols_slice(text, 0, width - 1)), false),
+    }
+}
+
+/// The part of `text` from column `skip`, `width` columns wide. A wide
+/// letter (CJK) cut in two by either edge shows as a space.
+fn cols_slice(text: &str, skip: usize, width: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    let (mut out, mut col, mut used) = (String::new(), 0, 0);
+    for c in text.chars() {
+        let w = c.width().unwrap_or(0);
+        if col < skip {
+            col += w;
+            if col > skip {
+                out.push_str(&" ".repeat(col - skip));
+                used += col - skip;
+            }
+            continue;
+        }
+        if used + w > width {
+            break;
+        }
+        out.push(c);
+        used += w;
+    }
+    // Sliding: a wide letter that didn't fit at the end leaves a space,
+    // so the text doesn't jiggle.
+    if skip > 0 && used < width {
+        out.push_str(&" ".repeat(width - used));
+    }
+    out
+}
+
+/// How wide a `Table`'s columns come out in `width` columns, so their
+/// text can be fitted first (`fit`). `symbol`: the highlight symbol's
+/// width, if the table has one.
+fn table_widths(width: u16, cols: &[Constraint], spacing: u16, symbol: u16) -> Vec<usize> {
+    Layout::horizontal(cols.to_vec())
+        .spacing(spacing)
+        .split(Rect::new(0, 0, width.saturating_sub(symbol), 1))
+        .iter()
+        .map(|r| r.width as usize)
+        .collect()
 }
 
 /// How far to side-scroll text that's `overflow` columns too wide, `since`
@@ -9082,9 +8965,21 @@ mod tests {
     }
 
     #[test]
+    fn fit_cuts_or_slides() {
+        assert_eq!(fit("short", 10, None), ("short".into(), false));
+        assert_eq!(fit("a long playlist name", 10, None), ("a long pl…".into(), false));
+        // Selected: at the start for the first 2 s, then sliding.
+        assert_eq!(fit("a long playlist name", 10, Some(Duration::ZERO)), ("a long pla".into(), true));
+        assert_eq!(fit("a long playlist name", 10, Some(Duration::from_millis(2250))), (" long play".into(), true));
+        // Wide letters count as two columns.
+        assert_eq!(fit("한국어노래", 6, None), ("한국…".into(), false));
+        assert_eq!(cols_slice("한국어", 1, 4), " 국 ".to_string());
+    }
+
+    #[test]
     fn larry_sits_centered_in_a_square() {
         let t = theme::get(0);
-        for (w, h) in [(15, 7), (14, 7), (13, 7), (30, 15), (40, 12), (26, 13), (19, 9)] {
+        for (w, h) in [(15, 7), (14, 7), (13, 7), (30, 15), (40, 12), (26, 13), (19, 9), (17, 8), (21, 10)] {
             let area = Rect::new(0, 0, w, h);
             let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
             terminal.draw(|f| draw_placeholder(t, f, area, "♪", larry::EYES_OPEN)).unwrap();
@@ -9097,12 +8992,15 @@ mod tests {
             let (cols, rows) = (ex - bx + 1, ey - by + 1);
             // Square: twice as wide as tall, give or take a column.
             assert!(cols.abs_diff(rows * 2) <= 1, "{cols}×{rows} at {w}×{h}");
+            // As tall as album art in the same place: the area's height,
+            // where it's wide enough.
+            assert_eq!(rows, h.min(w.div_ceil(2)), "box height at {w}×{h}");
             // Larry's top-left `_` and bottom row: as far from each side.
             let (lx, ly) = find("_").unwrap();
             let (left, right) = (lx - bx - 1, ex - (lx + larry::WIDTH));
             let (top, bottom) = (ly - by - 1, ey - (ly + larry::HEIGHT));
             assert_eq!(left, right, "sideways at {w}×{h}");
-            assert_eq!(top, bottom, "up and down at {w}×{h}");
+            assert!(top.abs_diff(bottom) <= 1, "up and down at {w}×{h}");
             // And the box in the middle of the area.
             assert!((bx).abs_diff(w - ex - 1) <= 1 && (by).abs_diff(h - ey - 1) <= 1, "box off center at {w}×{h}");
         }
@@ -9120,7 +9018,9 @@ mod tests {
         assert_eq!(Tier::of(120, 12, false), Tier::Compact);
         assert_eq!(Tier::of(120, 12, true), Tier::TooSmall);
         assert_eq!(Tier::of(120, 8, false), Tier::TooSmall);
-        assert_eq!(Tier::of(59, 50, true), Tier::TooSmall);
+        // Phones: 40 columns and up.
+        assert_eq!(Tier::of(40, 50, true), Tier::Full);
+        assert_eq!(Tier::of(39, 50, true), Tier::TooSmall);
     }
 
     #[test]

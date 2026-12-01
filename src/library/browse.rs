@@ -6,6 +6,7 @@
 //! changes, never on every frame.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use std::cmp::Ordering;
 
@@ -38,10 +39,10 @@ impl LibView {
 
 /// One entry in the album pane.
 pub struct AlbumEntry {
-    pub name: String,
+    pub name: Arc<str>,
     /// The album artist it belongs to. Two different albums both called
     /// "Greatest Hits" stay separate.
-    pub album_artist: String,
+    pub album_artist: Arc<str>,
     pub year: Option<u16>,
     pub tracks: usize,
 }
@@ -185,7 +186,7 @@ pub struct Browser {
     /// What the user typed after `/`.
     pub query: String,
     /// Pane contents, without the "All" entry.
-    pub artists: Vec<String>,
+    pub artists: Vec<Arc<str>>,
     pub albums: Vec<AlbumEntry>,
     /// Indices into `Library::items`, in play order or as `track_sort` says.
     pub tracks: Vec<usize>,
@@ -215,7 +216,7 @@ impl Browser {
         self.sel[0]
             .checked_sub(1)
             .and_then(|i| self.artists.get(i))
-            .map(String::as_str)
+            .map(|a| &**a)
     }
 
     pub fn selected_album(&self) -> Option<&AlbumEntry> {
@@ -324,13 +325,13 @@ impl Browser {
             self.albums
                 .iter()
                 .enumerate()
-                .map(|(n, a)| ((a.album_artist.as_str(), a.name.as_str()), n))
+                .map(|(n, a)| ((&*a.album_artist, &*a.name), n))
                 .collect()
         });
         let group_of = |i: usize| {
             group.as_ref().map(|g| {
                 let it = &lib.items[i];
-                g.get(&(it.album_artist.as_str(), it.album.as_str())).copied().unwrap_or(usize::MAX)
+                g.get(&(&*it.album_artist, &*it.album)).copied().unwrap_or(usize::MAX)
             })
         };
         if group.is_none() && by == TrackSort::Order {
@@ -387,7 +388,7 @@ impl Browser {
         self.sel = [0; 3];
         self.rebuild(lib);
         if let Some(name) = artist
-            && let Some(i) = self.artists.iter().position(|a| *a == name)
+            && let Some(i) = self.artists.iter().position(|a| **a == *name)
         {
             self.sel[0] = i + 1;
             self.rebuild(lib);
@@ -429,7 +430,7 @@ impl Browser {
             }
             self.sel = [0; 3];
             self.rebuild(lib);
-            if let Some(i) = self.artists.iter().position(|a| a == artist) {
+            if let Some(i) = self.artists.iter().position(|a| **a == **artist) {
                 self.sel[0] = i + 1;
                 self.rebuild(lib);
             }
@@ -470,7 +471,7 @@ impl Browser {
             ArtistMode::AlbumArtist => &lib.items[i].album_artist_key,
             ArtistMode::Artist => &lib.items[i].artist_key,
         };
-        let mut artists: Vec<(&String, &String)> = Vec::new();
+        let mut artists: Vec<(&Arc<str>, &Arc<str>)> = Vec::new();
         let mut seen = HashSet::new();
         for &i in &matching {
             let a = artist_of(i);
@@ -487,7 +488,7 @@ impl Browser {
         let by_artist: Vec<usize> = match &artist {
             Some(a) => matching
                 .into_iter()
-                .filter(|&i| artist_of(i) == a)
+                .filter(|&i| **artist_of(i) == **a)
                 .collect(),
             None => matching,
         };
@@ -497,7 +498,7 @@ impl Browser {
         let mut index: HashMap<(&str, &str), usize> = HashMap::new();
         for &i in &by_artist {
             let it = &lib.items[i];
-            let key = (it.album_artist.as_str(), it.album.as_str());
+            let key = (&*it.album_artist, &*it.album);
             match index.get(&key) {
                 Some(&n) => {
                     let a = &mut albums[n].0;
@@ -578,8 +579,8 @@ impl Browser {
             .filter(|&i| {
                 let it = &lib.items[i];
                 let artist_ok = artist.is_none_or(|a| match self.mode {
-                    ArtistMode::AlbumArtist => it.album_artist == a,
-                    ArtistMode::Artist => it.artist == a,
+                    ArtistMode::AlbumArtist => *it.album_artist == *a,
+                    ArtistMode::Artist => *it.artist == *a,
                 });
                 artist_ok
                     && album.is_none_or(|al| it.album_artist == al.album_artist && it.album == al.name)
@@ -680,7 +681,7 @@ mod tests {
         }
         // Every album's tracks together, the albums in the album pane's order.
         let album = |i: usize| (lib.items[i].album_artist.clone(), lib.items[i].album.clone());
-        let mut seen: Vec<(String, String)> = Vec::new();
+        let mut seen: Vec<(Arc<str>, Arc<str>)> = Vec::new();
         for &i in &b.tracks {
             if seen.last() != Some(&album(i)) {
                 assert!(!seen.contains(&album(i)), "an album split in two");

@@ -48,14 +48,19 @@ pub struct Term {
 
 impl Term {
     pub fn matches(&self, item: &Item) -> bool {
-        let haystack = match self.field {
-            Field::Any => &item.haystack,
-            Field::Artist => &item.artist_key,
-            Field::AlbumArtist => &item.album_artist_key,
-            Field::Album => &item.album_key,
-            Field::Title => &item.title_key,
-        };
-        haystack.contains(self.text.as_str())
+        let text = self.text.as_str();
+        match self.field {
+            Field::Any => {
+                item.title_key.contains(text)
+                    || item.artist_key.contains(text)
+                    || item.album_artist_key.contains(text)
+                    || item.album_key.contains(text)
+            }
+            Field::Artist => item.artist_key.contains(text),
+            Field::AlbumArtist => item.album_artist_key.contains(text),
+            Field::Album => item.album_key.contains(text),
+            Field::Title => item.title_key.contains(text),
+        }
     }
 }
 

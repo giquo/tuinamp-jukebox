@@ -6,7 +6,12 @@
 //! Watch later and playlists. The profile is how yt-dlp gets your sign-in:
 //! a browser you're signed in to YouTube with (it reads that browser's
 //! cookies), or a `cookies.txt` exported from one. It's only used to list
-//! those; searches and downloads stay signed out (see "the profile" below).
+//! those (and your subscriptions' latest videos and your history, and which
+//! videos you've liked, for the Player's heart); searches and downloads
+//! stay signed out (see "the profile" below).
+//!
+//! A search finds songs, or (`Tab` while typing it) playlists, whose songs
+//! then open like one of your lists.
 //!
 //! The first time a song plays (or is added), `yt-dlp` downloads its
 //! audio (YouTube's AAC-LC `.m4a`, which our decoder plays) to
@@ -146,6 +151,10 @@ pub enum Event {
     Named { id: String, title: String, channel: String },
     /// Your playlists, as `profile` sees them (see `Youtube::lists`).
     Lists { profile: String, result: Result<Vec<List>, String> },
+    /// Playlists found by the search `query` (see `Youtube::search_lists`).
+    FoundLists { query: String, result: Result<Vec<List>, String> },
+    /// The videos `profile` has liked (see `Youtube::liked`).
+    Liked { profile: String, result: Result<HashSet<String>, String> },
 }
 
 /// A download underway, shared between the download thread (which writes
@@ -292,6 +301,37 @@ impl Youtube {
                 run_list(&profile, &id)
             };
             let _ = tx.send(Event::Found { query, result });
+        });
+    }
+
+    /// Search YouTube's playlists. They come back as `FoundLists`.
+    pub fn search_lists(&self, query: &str) {
+        let (tx, query) = (self.tx.clone(), query.to_string());
+        thread::spawn(move || {
+            let result = run_search_lists(&query);
+            let _ = tx.send(Event::FoundLists { query, result });
+        });
+    }
+
+    /// The ids of the videos you've liked (signed in with `profile`): all
+    /// of Liked videos, which takes a while (some 15 s for 1500). They
+    /// come back as `Liked`, and are saved for the next start (see
+    /// `cached_liked`).
+    pub fn liked(&self, profile: &str) {
+        let (tx, profile, lock) = (self.tx.clone(), profile.to_string(), self.signed_in.clone());
+        thread::spawn(move || {
+            // It takes a while: only a cookies file (which yt-dlp writes
+            // back) makes the other lists wait for it.
+            let result = if is_file_profile(&profile) {
+                let _one_at_a_time = lock.lock();
+                run_liked(&profile)
+            } else {
+                run_liked(&profile)
+            };
+            if let Ok(ids) = &result {
+                save_liked(&profile, ids);
+            }
+            let _ = tx.send(Event::Liked { profile, result });
         });
     }
 
@@ -454,12 +494,15 @@ fn not_installed(e: std::io::Error) -> String {
 /// The browsers `--cookies-from-browser` knows.
 pub const BROWSERS: [&str; 9] = ["brave", "chrome", "chromium", "edge", "firefox", "opera", "safari", "vivaldi", "whale"];
 
-/// One of your lists: Liked videos and the like, or a playlist.
+/// One of your lists (Liked videos and the like, or a playlist), or a
+/// playlist a search found.
 #[derive(Clone, Debug, PartialEq)]
 pub struct List {
     pub id: String,
     pub title: String,
     pub kind: ListKind,
+    /// Whose it is, for playlists a search found; empty for your own.
+    pub owner: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -467,23 +510,40 @@ pub enum ListKind {
     Liked,
     MusicLiked,
     WatchLater,
+    /// The latest videos of the channels you're subscribed to.
+    Subscriptions,
+    /// What you've watched (or listened to), the latest first.
+    History,
     Playlist,
 }
 
+/// The ids standing for your subscriptions' feed and your history: not
+/// playlists, so they can't be mistaken for one (a playlist id has no `:`).
+pub const SUBSCRIPTIONS: &str = ":subscriptions";
+pub const HISTORY: &str = ":history";
+/// How many videos of those two are listed: they go back for ever.
+const FEED_VIDEOS: usize = 100;
+
 /// The lists every account has, shown before its playlists.
 pub fn fixed_lists() -> Vec<List> {
-    let list = |id: &str, title: &str, kind| List { id: id.into(), title: title.into(), kind };
+    let list = |id: &str, title: &str, kind| List { id: id.into(), title: title.into(), kind, owner: String::new() };
     vec![
         list("LL", t!("Liked videos"), ListKind::Liked),
         list("LM", t!("Liked music"), ListKind::MusicLiked),
         list("WL", t!("Watch later"), ListKind::WatchLater),
+        list(SUBSCRIPTIONS, t!("Subscriptions"), ListKind::Subscriptions),
+        list(HISTORY, t!("History"), ListKind::History),
     ]
 }
 
-/// A playlist's address. (Liked music, `LM`, is YouTube Music's, but
+/// A list's address. (Liked music, `LM`, is YouTube Music's, but
 /// youtube.com has it too.)
 pub fn list_link(id: &str) -> String {
-    format!("https://www.youtube.com/playlist?list={id}")
+    match id {
+        SUBSCRIPTIONS => "https://www.youtube.com/feed/subscriptions".into(),
+        HISTORY => "https://www.youtube.com/feed/history".into(),
+        _ => format!("https://www.youtube.com/playlist?list={id}"),
+    }
 }
 
 /// Playlist ids: A-Z a-z 0-9 - _, like video ids but of any length.
@@ -776,7 +836,10 @@ fn newest_first(mut found: Vec<(SystemTime, BrowserProfile)>) -> Vec<BrowserProf
 
 /// yt-dlp's arguments to sign in with `profile`.
 fn profile_args(profile: &str) -> Vec<String> {
-    if is_file_profile(profile) {
+    if profile.is_empty() {
+        // Signed out: a public playlist a search found.
+        Vec::new()
+    } else if is_file_profile(profile) {
         let path = crate::settings_dialog::expand(profile);
         vec!["--cookies".into(), path.display().to_string()]
     } else {
@@ -820,6 +883,7 @@ fn parse_lists(text: &str) -> Vec<List> {
                 id: id.into(),
                 title: title.trim().into(),
                 kind: ListKind::Playlist,
+                owner: String::new(),
             })
         })
         .collect()
@@ -828,12 +892,16 @@ fn parse_lists(text: &str) -> Vec<List> {
 /// The songs in a list. Private and deleted videos have no length, so
 /// they're left out like live streams.
 fn run_list(profile: &str, id: &str) -> Result<Vec<Song>, String> {
-    if !valid_list_id(id) {
+    let feed = id == SUBSCRIPTIONS || id == HISTORY;
+    if !feed && !valid_list_id(id) {
         return Err(t!("not a YouTube playlist id: {id}", id = id));
     }
-    let out = yt_dlp()
-        .args(profile_args(profile))
-        .args(["--flat-playlist", "--no-warnings", "--print", SONG_LINE])
+    let mut cmd = yt_dlp();
+    cmd.args(profile_args(profile)).args(["--flat-playlist", "--no-warnings", "--print", SONG_LINE]);
+    if feed {
+        cmd.args(["--playlist-end", &FEED_VIDEOS.to_string()]);
+    }
+    let out = cmd
         .arg(list_link(id))
         .output()
         .map_err(not_installed)?;
@@ -841,6 +909,91 @@ fn run_list(profile: &str, id: &str) -> Result<Vec<Song>, String> {
         return Err(sign_in_failed(failure(&out)));
     }
     Ok(parse_results(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Playlists matching `query`: youtube.com's search with its "Playlists"
+/// filter (`sp=EgIQAw==`), signed out like the songs' search.
+fn run_search_lists(query: &str) -> Result<Vec<List>, String> {
+    let url = format!("https://www.youtube.com/results?search_query={}&sp=EgIQAw%3D%3D", url_encode(query));
+    let out = yt_dlp()
+        .args(["--flat-playlist", "--no-warnings", "--playlist-end", &RESULTS.to_string()])
+        .args(["--print", "%(id)s\t%(channel)s\t%(title)s"])
+        .arg(url)
+        .output()
+        .map_err(not_installed)?;
+    if !out.status.success() {
+        return Err(failure(&out));
+    }
+    Ok(parse_found_lists(&String::from_utf8_lossy(&out.stdout)))
+}
+
+fn parse_found_lists(text: &str) -> Vec<List> {
+    text.lines()
+        .filter_map(|line| {
+            let mut f = line.splitn(3, '\t');
+            let (id, owner, title) = (f.next()?, f.next()?, f.next()?);
+            valid_list_id(id).then(|| List {
+                id: id.into(),
+                title: title.trim().into(),
+                kind: ListKind::Playlist,
+                owner: if owner == "NA" { String::new() } else { owner.into() },
+            })
+        })
+        .collect()
+}
+
+/// `query` for a URL: letters, digits and `-_.~` as they are, the rest
+/// (spaces included) as `%XX` bytes.
+fn url_encode(query: &str) -> String {
+    query
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// The ids in Liked videos, all of them (without their lengths: a liked
+/// live stream is still liked).
+fn run_liked(profile: &str) -> Result<HashSet<String>, String> {
+    let out = yt_dlp()
+        .args(profile_args(profile))
+        .args(["--flat-playlist", "--no-warnings", "--print", "%(id)s"])
+        .arg(list_link("LL"))
+        .output()
+        .map_err(not_installed)?;
+    if !out.status.success() {
+        return Err(sign_in_failed(failure(&out)));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|id| valid_id(id)).map(String::from).collect())
+}
+
+/// Where the liked ids are kept between runs: the profile on the first
+/// line, then an id a line. Next to the songs' folder, not in it, so
+/// cleaning the cache leaves it alone.
+fn liked_path() -> PathBuf {
+    cache_dir().with_file_name("youtube-liked.txt")
+}
+
+fn save_liked(profile: &str, ids: &HashSet<String>) {
+    let mut text = format!("{profile}\n");
+    for id in ids {
+        text.push_str(id);
+        text.push('\n');
+    }
+    let path = liked_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, text);
+}
+
+/// The liked ids saved last time, if they were `profile`'s.
+pub fn cached_liked(profile: &str) -> Option<HashSet<String>> {
+    let text = std::fs::read_to_string(liked_path()).ok()?;
+    let mut lines = text.lines();
+    (lines.next()? == profile).then(|| lines.filter(|id| valid_id(id)).map(String::from).collect())
 }
 
 fn run_search(query: &str) -> Result<Vec<Song>, String> {
@@ -1112,7 +1265,29 @@ mod tests {
     #[test]
     fn parses_your_playlists() {
         let got = parse_lists("LL\tLiked videos\nPLabc_DEF-12\tRoad trip \nbad id\tNope\nWL\tWatch later\n");
-        assert_eq!(got, vec![List { id: "PLabc_DEF-12".into(), title: "Road trip".into(), kind: ListKind::Playlist }]);
+        assert_eq!(got, vec![List { id: "PLabc_DEF-12".into(), title: "Road trip".into(), kind: ListKind::Playlist, owner: String::new() }]);
+    }
+
+    #[test]
+    fn parses_found_playlists() {
+        let got = parse_found_lists("PLWvahZRxLnLPV5ECCHvmLuus6Tjmv4Oir\tGodrules\tBest Of\nbad id\tx\ty\nPL089D8AFA5E9ADEC1\tNA\tSongs \n");
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].owner.as_str(), got[0].title.as_str()), ("Godrules", "Best Of"));
+        assert_eq!((got[1].owner.as_str(), got[1].title.as_str()), ("", "Songs"));
+    }
+
+    #[test]
+    fn feeds_have_their_own_addresses() {
+        assert_eq!(list_link(SUBSCRIPTIONS), "https://www.youtube.com/feed/subscriptions");
+        assert_eq!(list_link(HISTORY), "https://www.youtube.com/feed/history");
+        assert_eq!(list_link("PLx"), "https://www.youtube.com/playlist?list=PLx");
+        assert!(!valid_list_id(SUBSCRIPTIONS) && !valid_list_id(HISTORY));
+        assert!(profile_args("").is_empty());
+    }
+
+    #[test]
+    fn encodes_queries() {
+        assert_eq!(url_encode("jazz & café"), "jazz%20%26%20caf%C3%A9");
     }
 
     #[test]
