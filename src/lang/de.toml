@@ -991,3 +991,6 @@
 "f: type a letter" = "f: Buchstaben tippen"
 "F: type a letter" = "F: Buchstaben tippen"
 "Nothing starts with “{c}”" = "Nichts beginnt mit „{c}“"
+"{n} discs" = "{n} CDs"
+"Disc {n}" = "CD {n}"
+"never played" = "nie gespielt"

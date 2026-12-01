@@ -1193,7 +1193,7 @@ fn clock(secs: u64) -> String {
 }
 
 /// "today", "yesterday", "12 days ago"...
-fn ago(at: i64) -> String {
+pub(crate) fn ago(at: i64) -> String {
     let days = (crate::library::scan::unix_now() - at).max(0) / 86_400;
     match days {
         0 => t!("today").into(),

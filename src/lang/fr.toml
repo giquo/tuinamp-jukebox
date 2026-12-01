@@ -991,3 +991,6 @@
 "f: type a letter" = "f : tapez une lettre"
 "F: type a letter" = "F : tapez une lettre"
 "Nothing starts with “{c}”" = "Rien ne commence par « {c} »"
+"{n} discs" = "{n} disques"
+"Disc {n}" = "Disque {n}"
+"never played" = "jamais écouté"

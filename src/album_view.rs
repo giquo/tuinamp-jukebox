@@ -18,7 +18,7 @@
 use super::*;
 
 /// Rows an album's details take; a shorter album still takes them.
-const INFO_ROWS: usize = 4;
+const INFO_ROWS: usize = 6;
 /// The cover: 12 × 6 cells look square (cells are twice as tall as
 /// wide). An album is at least this tall when covers show.
 const ART_COLS: u16 = 12;
@@ -28,16 +28,26 @@ const ART_MIN_WIDTH: u16 = 70;
 
 /// One album's block: its first track (index into `browser.tracks`), how
 /// many, its first row in the whole view, and the fewest rows it takes.
+/// An album on more than one disc has a "Disc n" row over each disc's
+/// tracks: `discs` holds where each starts (a track's place in the album)
+/// and its number.
 struct Group {
     start: usize,
     len: usize,
     top: usize,
     min: usize,
+    discs: Vec<(usize, u32)>,
 }
 
 impl Group {
     fn height(&self) -> usize {
-        self.len.max(self.min)
+        (self.len + self.discs.len()).max(self.min)
+    }
+
+    /// The row (from the block's top) of its `r`th track: the disc rows
+    /// above it push it down.
+    fn row_of(&self, r: usize) -> usize {
+        r + self.discs.iter().filter(|(at, _)| *at <= r).count()
     }
 }
 
@@ -56,12 +66,28 @@ impl App {
             match groups.last_mut() {
                 Some(g) if same => g.len += 1,
                 _ => {
-                    if let Some(g) = groups.last() {
-                        top += g.height() + 1;
-                    }
-                    groups.push(Group { start: n, len: 1, top, min });
+                    groups.push(Group { start: n, len: 1, top: 0, min, discs: Vec::new() });
                 }
             }
+        }
+        // Disc rows, in play order only (sorted by a column, discs mix),
+        // then each block's place.
+        let by_disc = b.track_sort == library::browse::TrackSort::Order;
+        for g in &mut groups {
+            if by_disc {
+                let disc = |r: usize| self.lib.items[b.tracks[g.start + r]].track.disc.unwrap_or(1);
+                let mut discs: Vec<(usize, u32)> = Vec::new();
+                for r in 0..g.len {
+                    if discs.last().is_none_or(|&(_, d)| d != disc(r)) {
+                        discs.push((r, disc(r)));
+                    }
+                }
+                if discs.len() > 1 {
+                    g.discs = discs;
+                }
+            }
+            g.top = top;
+            top += g.height() + 1;
         }
         let total = groups.last().map_or(0, |g| g.top + g.height());
         (groups, total)
@@ -240,7 +266,7 @@ impl App {
         let sel = b.sel[2].min(n_tracks - 1);
         let height = body.height as usize;
         let g = groups.iter().rposition(|g| g.start <= sel).unwrap_or(0);
-        let row = groups[g].top + sel - groups[g].start;
+        let row = groups[g].top + groups[g].row_of(sel - groups[g].start);
         if std::mem::take(&mut self.album_snap) {
             self.album_offset = groups[g].top;
         } else if row < self.album_offset {
@@ -282,11 +308,17 @@ impl App {
             .flatten()
             .collect::<Vec<_>>()
             .join(" · ");
+            let mut tracks_line = t!("{n} tracks · {time}", n = grp.len, time = mmss(ms as f64 / 1000.0));
+            if !grp.discs.is_empty() {
+                tracks_line = format!("{tracks_line} · {}", t!("{n} discs", n = grp.discs.len()));
+            }
             let info = [
                 Span::from(first.album.clone()).fg(t.accent).bold(),
                 Span::from(first.album_artist.clone()).fg(t.fg),
                 Span::from(year_genre).fg(t.dim),
-                Span::from(t!("{n} tracks · {time}", n = grp.len, time = mmss(ms as f64 / 1000.0))).fg(t.dim),
+                Span::from(tracks_line).fg(t.dim),
+                Span::from(quality(tracks.iter().map(|&i| &self.lib.items[i].track))).fg(t.dim),
+                plays_span(t, tracks.iter().map(|&i| &self.lib.items[i].track)),
             ];
             for (r, span) in info.into_iter().enumerate() {
                 let y = grp.top + r;
@@ -312,8 +344,15 @@ impl App {
             }
             // Show each track's artist only where it isn't the album's.
             let various = tracks.iter().any(|&i| self.lib.items[i].artist != first.album_artist);
+            for (k, &(at, disc)) in grp.discs.iter().enumerate() {
+                let y = grp.top + at + k;
+                if visible(y) {
+                    let label = format!("  {}", t!("Disc {n}", n = disc));
+                    frame.render_widget(Paragraph::new(label).fg(t.dim).bold(), line_at(track_col, y));
+                }
+            }
             for (r, &i) in tracks.iter().enumerate() {
-                let y = grp.top + r;
+                let y = grp.top + grp.row_of(r);
                 if !visible(y) {
                     continue;
                 }
@@ -400,5 +439,56 @@ fn draw_album_cover(
                 frame.render_widget(Paragraph::new(icon).centered().fg(t.dim).bg(t.surface), row);
             }
         }
+    }
+}
+
+/// The album's format and quality: `FLAC · 44.1 kHz` for lossless files,
+/// `MP3 · 320 kbps` for the rest (a range if its tracks differ); formats
+/// joined with + when they're mixed.
+fn quality<'a>(tracks: impl Iterator<Item = &'a library::model::Track>) -> String {
+    const LOSSLESS: &[&str] = &["FLAC", "WAV", "AIFF", "AIF", "APE", "WV", "ALAC"];
+    let mut formats: Vec<String> = Vec::new();
+    let (mut rates, mut kbps) = (Vec::new(), Vec::new());
+    for tr in tracks {
+        let ext = tr.path.extension().map(|e| e.to_string_lossy().to_uppercase()).unwrap_or_default();
+        if !formats.contains(&ext) {
+            formats.push(ext.clone());
+        }
+        if LOSSLESS.contains(&ext.as_str()) {
+            rates.extend(tr.sample_rate);
+        } else {
+            kbps.extend(tr.bitrate);
+        }
+    }
+    let range = |v: &mut Vec<u32>, show: &dyn Fn(u32) -> String| -> Option<String> {
+        v.sort_unstable();
+        let (lo, hi) = (*v.first()?, *v.last()?);
+        Some(if lo == hi { show(lo) } else { format!("{}–{}", show(lo).split(' ').next().unwrap_or(""), show(hi)) })
+    };
+    let khz = |hz: u32| {
+        let k = hz as f64 / 1000.0;
+        if k.fract() == 0.0 { format!("{k:.0} kHz") } else { format!("{k:.1} kHz") }
+    };
+    let parts: Vec<String> = [
+        Some(formats.join(" + ")).filter(|f| !f.is_empty()),
+        range(&mut rates, &khz),
+        range(&mut kbps, &|k| format!("{k} kbps")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    parts.join(" · ")
+}
+
+/// How much the album is played: `▶ 42 · 3 days ago`, or that it never was.
+fn plays_span<'a>(t: &Theme, tracks: impl Iterator<Item = &'a library::model::Track>) -> Span<'static> {
+    let (mut plays, mut last) = (0u32, None::<i64>);
+    for tr in tracks {
+        plays += tr.play_count;
+        last = last.max(tr.last_played);
+    }
+    match last {
+        Some(when) if plays > 0 => Span::from(format!("▶ {plays} · {}", tag_edit::ago(when))).fg(t.dim),
+        _ => Span::from(t!("never played")).fg(t.dim).italic(),
     }
 }
