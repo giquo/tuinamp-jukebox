@@ -971,3 +971,11 @@
 "Opus with more than two channels isn't supported" = "L'Opus à plus de deux canaux n'est pas pris en charge"
 "The station changed its sample rate" = "La station a changé de fréquence d'échantillonnage"
 "License" = "Licence"
+
+# revamp-ui sidebar
+"Never Played" = "Jamais écoutés"
+"Playlists" = "Playlists"
+"Playlists (failed · Enter)" = "Playlists (échec · Entrée)"
+"Playlists (loading…)" = "Playlists (chargement…)"
+"Recently Added" = "Ajoutés récemment"
+"Recently Played" = "Écoutés récemment"
