@@ -380,7 +380,7 @@ fn template() -> String {
          [eq.presets]\n",
         comment_list(&theme::names()),
         tilde(&radio::record::default_dir()),
-        crate::youtube::BROWSERS.join(", "),
+        crate::online::youtube::BROWSERS.join(", "),
     )
 }
 

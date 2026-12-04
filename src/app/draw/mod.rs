@@ -181,7 +181,7 @@ impl App {
                 && d.yt_cache.is_none()
             {
                 let cache = self.read_yt_cache();
-                self.yt.name(cache.iter().filter(|s| s.title.is_empty()).map(|s| s.id.clone()));
+                self.yt.name(cache.iter().filter(|s| s.title.is_empty()).map(|s| s.track.clone()));
                 if let Some(d) = &mut self.settings_dialog {
                     d.yt_cache = Some(cache);
                     d.sort_yt();

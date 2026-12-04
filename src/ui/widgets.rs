@@ -438,7 +438,7 @@ pub(crate) fn toggle(t: &Theme, label: String, on: bool) -> Span<'static> {
 /// Where a track comes from, for the Playlist and Queue: a note for a
 /// file of your own, the YouTube logo for a YouTube song.
 pub(crate) fn track_icon(g: &Glyphs, path: &std::path::Path) -> &'static str {
-    if crate::youtube::is_youtube(path) { g.youtube } else { g.music }
+    if crate::online::is_online(path) { g.youtube } else { g.music }
 }
 
 pub(crate) fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &str) {

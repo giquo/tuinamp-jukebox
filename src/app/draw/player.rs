@@ -232,9 +232,9 @@ impl App {
             return None;
         }
         let entry = self.queue().current_entry()?;
-        let id = crate::youtube::id_of(&entry.path)?;
+        let track = crate::online::track_of(&entry.path).filter(|t| t.source == crate::online::Source::Youtube)?;
         let s = Span::from(format!("  {}  ", self.g().heart));
-        Some(if liked.contains(id) {
+        Some(if liked.contains(&track.id) {
             s.bg(crate::radio::art::REC_RED).fg(Color::White).bold()
         } else {
             s.fg(crate::radio::art::REC_RED)

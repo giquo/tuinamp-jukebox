@@ -24,7 +24,7 @@ use unicode_width::UnicodeWidthChar;
 use crate::{
     ui::widgets::Field, app::Hit, ui::widgets::dialog_box, ui::widgets::field_line, ui::widgets::line_hits, ui::widgets::tabs,
     ui::theme::{self, Theme},
-    youtube::{self, BrowserProfile, Cached},
+    online::{self, Cached, youtube::{self, BrowserProfile}},
 };
 
 pub const TABS: [&str; 5] = [n!("General"), n!("Theme"), n!("YouTube"), n!("Language"), n!("About")];
@@ -279,7 +279,7 @@ impl SettingsDialog {
 
     /// Sort the cached songs as chosen, the selected one staying selected.
     pub fn sort_yt(&mut self) {
-        let sel = self.yt_selected().map(|s| s.id.clone());
+        let sel = self.yt_selected().map(|s| s.track.clone());
         let (by, desc) = (self.yt_sort, self.yt_desc);
         let Some(songs) = &mut self.yt_cache else { return };
         songs.sort_by(|a, b| {
@@ -289,9 +289,9 @@ impl SettingsDialog {
                 CacheSort::Played => a.played.cmp(&b.played),
             };
             let o = if desc { o.reverse() } else { o };
-            o.then_with(|| a.id.cmp(&b.id))
+            o.then_with(|| a.track.id.cmp(&b.track.id))
         });
-        if let Some(at) = sel.and_then(|id| songs.iter().position(|s| s.id == id)) {
+        if let Some(at) = sel.and_then(|t| songs.iter().position(|s| s.track == t)) {
             self.yt_row = at + YT_ROWS;
         }
     }
@@ -848,10 +848,10 @@ fn draw_youtube(
     hits.push((Rect { y: area.y + 6, height: 1, ..area }, Hit::SettingsRow(CLEAN)));
     let summary = match songs.len() {
         0 => t!("Nothing in it").to_string(),
-        1 => t!("1 song · {size}", size = youtube::size(total)),
-        n => t!("{n} songs · {size}", n = thousands(n), size = youtube::size(total)),
+        1 => t!("1 song · {size}", size = online::size(total)),
+        n => t!("{n} songs · {size}", n = thousands(n), size = online::size(total)),
     };
-    let dir = shorten(&tilde(&youtube::cache_dir()), w.saturating_sub(summary.chars().count() + 6));
+    let dir = shorten(&tilde(&online::Source::Youtube.cache_dir()), w.saturating_sub(summary.chars().count() + 6));
     let pad = w.saturating_sub(summary.chars().count() + dir.chars().count() + 5);
     lines.push(Line::from(vec![
         Span::from(format!(" {summary}")).fg(t.accent).bold(),
@@ -879,7 +879,7 @@ fn draw_youtube(
             1 => t!("the 1 song").to_string(),
             n => t!("all {n} songs", n = n),
         };
-        lines.push(Line::from(t!("  Delete {what} ({size})?", what = what, size = youtube::size(total)).fg(t.fg).bold()));
+        lines.push(Line::from(t!("  Delete {what} ({size})?", what = what, size = online::size(total)).fg(t.fg).bold()));
         lines.push(Line::from(t!("  The one playing (or downloading) stays. Playlists").fg(t.muted)));
         lines.push(Line::from(t!("  keep them; they download again when they play.").fg(t.muted)));
         lines.push(Line::default());
@@ -926,7 +926,7 @@ fn draw_youtube(
             Span::raw("  "),
             Span::from(shown).fg(t.fg),
             Span::raw(" ".repeat(pad)),
-            Span::from(format!("  {:>7}  {:>9}", youtube::size(song.bytes), ago(song.played))).fg(t.dim),
+            Span::from(format!("  {:>7}  {:>9}", online::size(song.bytes), ago(song.played))).fg(t.dim),
             Span::raw("  "),
         ]);
         if selected {
@@ -938,7 +938,7 @@ fn draw_youtube(
     }
     // The total, under the sizes: "  Total ─────── 84 MB            ".
     if !songs.is_empty() {
-        let size = format!("{:>7}", youtube::size(total));
+        let size = format!("{:>7}", online::size(total));
         let rule = w.saturating_sub(size.chars().count() + 9 + 13);
         lines.push(Line::from(vec![
             Span::from(t!("  Total ")).fg(t.accent).bold(),
@@ -1166,7 +1166,7 @@ const SONG_RIGHT: usize = 2 + 7 + 2 + 9;
 /// A cached song as listed: "Title · Channel", or its id.
 fn song_name(song: &Cached) -> String {
     match (song.title.as_str(), song.channel.as_str()) {
-        ("", _) => song.id.clone(),
+        ("", _) => song.track.id.clone(),
         (title, "") => title.to_string(),
         (title, channel) => format!("{title} · {channel}"),
     }

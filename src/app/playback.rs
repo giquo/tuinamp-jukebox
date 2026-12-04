@@ -129,7 +129,7 @@ impl App {
             return false;
         };
         // Played now, as far as cleaning up the cache goes.
-        crate::youtube::touch(&entry.path, &entry.title, &entry.artist);
+        crate::online::touch(&entry.path, &entry.title, &entry.artist);
         // The next one, if it's a YouTube song, downloads meanwhile, so it
         // starts right away (and can crossfade) when this one ends. Only
         // when the next one is the entry after this: not when shuffle
@@ -141,10 +141,9 @@ impl App {
             && (self.queue_playing() || self.play_queue.is_empty());
         if in_order
             && let Some(next) = q.current.and_then(|c| q.entries.get(c + 1))
-            && let Some(id) = crate::youtube::id_of(&next.path)
+            && let Some(track) = crate::online::track_of(&next.path)
         {
-            let id = id.to_string();
-            self.yt.fetch(&id);
+            self.yt.fetch(&track);
         }
         if let Some(old) = self.yt_stream.take() {
             self.yt_prev = Some(old.stream);
@@ -152,12 +151,11 @@ impl App {
         // A YouTube song that isn't downloaded yet: play it as it
         // downloads. `poll_youtube` hands it to the player once a bit of
         // it is in.
-        if let Some(id) = crate::youtube::id_of(&entry.path)
+        if let Some(track) = crate::online::track_of(&entry.path)
             && !entry.path.exists()
         {
             let (path, title) = (entry.path.clone(), entry.title.clone());
-            let id = id.to_string();
-            if let Some(reader) = self.yt.stream(&id) {
+            if let Some(reader) = self.yt.stream(&track) {
                 self.yt_stream = Some(YtStream {
                     path,
                     stream: crate::radio::stream::Stream::from_reader(reader, "audio/mp4"),

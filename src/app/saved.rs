@@ -191,7 +191,7 @@ impl App {
         let items = crate::playlist::saved::read(path)?;
         // YouTube songs that aren't downloaded yet aren't missing: they're
         // fetched when they play.
-        let missing = items.iter().filter(|i| !i.path.exists() && !crate::youtube::is_youtube(&i.path)).count();
+        let missing = items.iter().filter(|i| !i.path.exists() && !crate::online::is_online(&i.path)).count();
         let by_path: HashMap<&PathBuf, &crate::library::Item> =
             self.lib.items.iter().map(|it| (&it.track.path, it)).collect();
         let entries = items

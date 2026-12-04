@@ -173,8 +173,8 @@ impl App {
                 return;
             }
         };
-        if let Some(id) = crate::youtube::id_of(&path) {
-            return self.go_to_current_song(id.to_string());
+        if let Some(track) = crate::online::track_of(&path) {
+            return self.go_to_current_song(track);
         }
         let Some(item) = self.lib.items.iter().position(|it| it.track.path == path) else {
             self.status = t!("The current track isn't in the library any more").into();
@@ -195,9 +195,9 @@ impl App {
     /// `g c` on a YouTube song: its row in the Youtube tab's results (the
     /// open list or the search it was played from). A filter hiding it
     /// is cleared.
-    pub(crate) fn go_to_current_song(&mut self, id: String) {
-        if !self.yt_results.iter().any(|s| s.id == id) {
-            if !self.yt_all.iter().any(|s| s.id == id) {
+    pub(crate) fn go_to_current_song(&mut self, track: crate::online::TrackId) {
+        if !self.yt_results.iter().any(|s| s.track == track) {
+            if !self.yt_all.iter().any(|s| s.track == track) {
                 self.status = t!("The current song isn't in the Youtube tab's results any more").into();
                 return;
             }
@@ -205,7 +205,7 @@ impl App {
             self.filter_yt_songs();
             self.status = t!("Filter cleared to show the current song").into();
         }
-        let at = self.yt_results.iter().position(|s| s.id == id);
+        let at = self.yt_results.iter().position(|s| s.track == track);
         self.main_tab = 2;
         self.focus = Focus::Library(self.last_lib_pane);
         self.yt_typing = false;

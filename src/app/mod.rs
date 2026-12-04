@@ -14,7 +14,7 @@ mod saved;
 mod session;
 mod settings;
 mod tags;
-mod youtube;
+mod online;
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -271,7 +271,7 @@ pub(crate) enum RowList {
     Youtube,
 }
 
-/// A YouTube song playing while it downloads (see `youtube`).
+/// A YouTube song playing while it downloads (see `online`).
 pub(crate) struct YtStream {
     pub(crate) path: PathBuf,
     pub(crate) stream: crate::radio::stream::Stream,
@@ -620,12 +620,12 @@ pub(crate) struct App {
     pub(crate) live: Option<Live>,
 
     // ── youtube ──
-    pub(crate) yt: crate::youtube::Youtube,
+    pub(crate) yt: crate::online::Online,
     /// The last search's results (or the open list's songs), and what
     /// was searched for. `yt_results` are the ones shown: those of
     /// `yt_all` that match `yt_filter`.
-    pub(crate) yt_all: Vec<crate::youtube::Song>,
-    pub(crate) yt_results: Vec<crate::youtube::Song>,
+    pub(crate) yt_all: Vec<crate::online::Song>,
+    pub(crate) yt_results: Vec<crate::online::Song>,
     /// `/` on an open list: only its songs with these words show.
     pub(crate) yt_filter: String,
     /// Typing a filter for the open list's songs.
@@ -644,7 +644,7 @@ pub(crate) struct App {
     pub(crate) yt_query_lists: bool,
     /// The playlists the last such search found, shown while no list is
     /// open; and which was picked, to come back to it from its songs.
-    pub(crate) yt_found: Vec<crate::youtube::List>,
+    pub(crate) yt_found: Vec<crate::online::youtube::List>,
     pub(crate) yt_found_sel: Option<usize>,
     /// The search those playlists came from, while one of them is open.
     pub(crate) yt_found_query: String,
@@ -685,7 +685,7 @@ pub(crate) struct App {
     /// Profiles used before, most recent first, for `P`.
     pub(crate) yt_recent: Vec<String>,
     /// My YouTube: the fixed lists, then your playlists once they're in.
-    pub(crate) yt_lists_all: Vec<crate::youtube::List>,
+    pub(crate) yt_lists_all: Vec<crate::online::youtube::List>,
     /// Your playlists were asked for (with this profile), are on their
     /// way, or couldn't be had.
     pub(crate) yt_lists_asked: bool,
@@ -760,9 +760,9 @@ impl App {
         let station_state =
             TableState::default().with_selected((!stations.list.is_empty()).then_some(0));
         // A bare `firefox` from before the picker: pin it to a profile (see
-        // `crate::youtube::pin_profile`). Saved with the next settings change.
-        let browser_profiles = crate::youtube::browser_profiles();
-        let yt_profile = crate::youtube::pin_profile(&settings.yt_profile, &browser_profiles);
+        // `crate::online::youtube::pin_profile`). Saved with the next settings change.
+        let browser_profiles = crate::online::youtube::browser_profiles();
+        let yt_profile = crate::online::youtube::pin_profile(&settings.yt_profile, &browser_profiles);
         let eq = crate::ui::eq_dialog::Eq {
             on: settings.eq_on,
             curve: settings.eq_curve,
@@ -779,8 +779,8 @@ impl App {
             fade_out: settings.fade_out,
             crossfade: settings.crossfade,
             yt_clean_days: settings.yt_clean_days,
-            yt_profile_label: crate::youtube::profile_label(&yt_profile, &browser_profiles),
-            yt_lists_all: if yt_profile.is_empty() { Vec::new() } else { crate::youtube::fixed_lists() },
+            yt_profile_label: crate::online::youtube::profile_label(&yt_profile, &browser_profiles),
+            yt_lists_all: if yt_profile.is_empty() { Vec::new() } else { crate::online::youtube::fixed_lists() },
             yt_profile,
             yt_recent: settings.yt_recent.clone(),
             yt_lists_asked: false,
@@ -794,7 +794,7 @@ impl App {
             station_edit: None,
             confirm_delete: None,
             live: None,
-            yt: crate::youtube::Youtube::new(),
+            yt: crate::online::Online::new(),
             yt_all: Vec::new(),
             yt_results: Vec::new(),
             yt_filter: String::new(),
@@ -809,7 +809,7 @@ impl App {
             yt_found: Vec::new(),
             yt_found_sel: None,
             yt_found_query: String::new(),
-            yt_liked: crate::youtube::cached_liked(&settings.yt_profile),
+            yt_liked: crate::online::youtube::cached_liked(&settings.yt_profile),
             yt_liked_asked: false,
             yt_play_found: None,
             yt_stream: None,

@@ -143,7 +143,7 @@ impl Stream {
 
     /// Play what `reader` gives, through the same decoder thread and
     /// queue as a station: for a YouTube song that's still downloading
-    /// (`youtube::Growing`). Unlike a station it has an end, which is
+    /// (`online::Growing`). Unlike a station it has an end, which is
     /// where the song ends. `mime` tells the decoder the format.
     pub fn from_reader(reader: impl Read + Send + 'static, mime: &str) -> Self {
         let shared = Arc::new(Shared::default());

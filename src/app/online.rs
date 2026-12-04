@@ -11,9 +11,9 @@ use crate::ui::settings_dialog::SettingsDialog;
 use ratatui::crossterm::event::KeyCode;
 
 /// A YouTube song as a playlist entry.
-pub(crate) fn song_entry(song: &crate::youtube::Song) -> Entry {
+pub(crate) fn song_entry(song: &crate::online::Song) -> Entry {
     Entry {
-        path: crate::youtube::path_for(&song.id),
+        path: song.track.path(),
         title: song.title.clone(),
         artist: song.channel.clone(),
         album: String::new(),
@@ -41,7 +41,7 @@ impl App {
         let any = ask || !events.is_empty();
         for event in events {
             match event {
-                crate::youtube::Event::Found { query, result } => {
+                crate::online::Event::Found { query, result } => {
                     // An older search finishing after a newer one started.
                     if query != self.yt_query {
                         continue;
@@ -62,7 +62,7 @@ impl App {
                             if self.yt_open.as_deref() == Some("LL")
                                 && let Some(liked) = &mut self.yt_liked
                             {
-                                liked.extend(songs.iter().map(|s| s.id.clone()));
+                                liked.extend(songs.iter().map(|s| s.track.id.clone()));
                             }
                             self.yt_all = songs;
                             self.filter_yt_songs();
@@ -80,13 +80,13 @@ impl App {
                         Err(e) => self.status = t!("YouTube search failed: {e}", e = e),
                     }
                 }
-                crate::youtube::Event::Lists { profile, result } => {
+                crate::online::Event::Lists { profile, result } => {
                     // Asked with a profile changed since.
                     if profile != self.yt_profile {
                         continue;
                     }
                     self.yt_lists_loading = false;
-                    let mut lists = crate::youtube::fixed_lists();
+                    let mut lists = crate::online::youtube::fixed_lists();
                     match result {
                         Ok(mine) => {
                             // The playlist shown isn't among these (another
@@ -103,7 +103,7 @@ impl App {
                     }
                     self.yt_lists_all = lists;
                 }
-                crate::youtube::Event::FoundLists { query, result } => {
+                crate::online::Event::FoundLists { query, result } => {
                     if !self.yt_query_lists || query != self.yt_query || self.yt_open.is_some() {
                         continue;
                     }
@@ -123,7 +123,7 @@ impl App {
                         Err(e) => self.status = t!("YouTube search failed: {e}", e = e),
                     }
                 }
-                crate::youtube::Event::Liked { profile, result } => {
+                crate::online::Event::Liked { profile, result } => {
                     if profile != self.yt_profile {
                         continue;
                     }
@@ -137,21 +137,21 @@ impl App {
                         Err(_) => {}
                     }
                 }
-                crate::youtube::Event::Fetched { id, result } => match result {
+                crate::online::Event::Fetched { track, result } => match result {
                     // The waveform couldn't be read while the file wasn't
                     // there: try again now that it is.
                     Ok(()) => {
-                        let path = crate::youtube::path_for(&id);
+                        let path = track.path();
                         if self.wave_failed.as_ref() == Some(&path) {
                             self.wave_failed = None;
                         }
                     }
                     Err(e) => self.status = t!("Couldn't fetch a YouTube song: {e}", e = e),
                 },
-                crate::youtube::Event::Named { id, title, channel } => {
+                crate::online::Event::Named { track, title, channel } => {
                     if let Some(d) = &mut self.settings_dialog
                         && let Some(list) = &mut d.yt_cache
-                        && let Some(song) = list.iter_mut().find(|s| s.id == id)
+                        && let Some(song) = list.iter_mut().find(|s| s.track == track)
                     {
                         song.title = title;
                         song.channel = channel;
@@ -193,9 +193,9 @@ impl App {
     /// ready by the time they play.
     pub(crate) fn prefetch(&mut self, entries: &[Entry]) {
         for e in entries {
-            if let Some(id) = crate::youtube::id_of(&e.path) {
-                crate::youtube::touch(&e.path, &e.title, &e.artist);
-                self.yt.fetch(id);
+            if let Some(track) = crate::online::track_of(&e.path) {
+                crate::online::touch(&e.path, &e.title, &e.artist);
+                self.yt.fetch(&track);
             }
         }
     }
@@ -207,25 +207,24 @@ impl App {
 
     /// The YouTube songs that mustn't be deleted from the cache: the one
     /// loaded (or streaming), and those downloading.
-    pub(crate) fn yt_in_use(&self) -> HashSet<String> {
+    pub(crate) fn yt_in_use(&self) -> HashSet<crate::online::TrackId> {
         let loaded = [self.loaded.as_ref(), self.yt_stream.as_ref().map(|y| &y.path)];
-        let mut ids: HashSet<String> =
-            loaded.into_iter().flatten().filter_map(|p| crate::youtube::id_of(p)).map(String::from).collect();
-        ids.extend(self.yt.fetching_ids());
+        let mut tracks: HashSet<_> = loaded.into_iter().flatten().filter_map(|p| crate::online::track_of(p)).collect();
+        tracks.extend(self.yt.fetching());
         if let Some(e) = self.queue().current_entry()
-            && let Some(id) = crate::youtube::id_of(&e.path)
+            && let Some(track) = crate::online::track_of(&e.path)
         {
-            ids.insert(id.to_string());
+            tracks.insert(track);
         }
-        ids
+        tracks
     }
 
     /// What's in the YouTube cache, for Settings. Songs fetched before
     /// their titles were kept (no `.info`) get theirs from the playlist,
     /// the queue or a saved playlist that has them, and keep it. (The
-    /// rest are looked up with yt-dlp, see `Youtube::name`.)
-    pub(crate) fn read_yt_cache(&self) -> Vec<crate::youtube::Cached> {
-        let mut songs = crate::youtube::cached();
+    /// rest are looked up with yt-dlp, see `Online::name`.)
+    pub(crate) fn read_yt_cache(&self) -> Vec<crate::online::Cached> {
+        let mut songs = crate::online::cached();
         if songs.iter().all(|s| !s.title.is_empty()) {
             return songs;
         }
@@ -233,13 +232,13 @@ impl App {
         let saved = self.saved.iter().filter_map(|l| self.read_saved(&l.path).ok()).flat_map(|(e, _)| e);
         let open = self.playlist.entries.iter().chain(&self.play_queue.entries).cloned();
         for e in open.chain(saved) {
-            if crate::youtube::is_youtube(&e.path) && !e.title.is_empty() {
+            if crate::online::is_online(&e.path) && !e.title.is_empty() {
                 known.entry(e.path.clone()).or_insert(e);
             }
         }
         for song in songs.iter_mut().filter(|s| s.title.is_empty()) {
-            if let Some(e) = known.get(&crate::youtube::path_for(&song.id)) {
-                crate::youtube::remember(&e.path, &e.title, &e.artist);
+            if let Some(e) = known.get(&song.track.path()) {
+                crate::online::remember(&e.path, &e.title, &e.artist);
                 song.title = e.title.clone();
                 song.channel = e.artist.clone();
             }
@@ -250,10 +249,10 @@ impl App {
     /// At startup: delete the cached YouTube songs not played in
     /// `yt_clean_days` days.
     pub(crate) fn clean_yt_cache(&mut self) {
-        let (n, bytes) = crate::youtube::clean(self.yt_clean_days, &self.yt_in_use());
+        let (n, bytes) = crate::online::clean(self.yt_clean_days, &self.yt_in_use());
         if n > 0 {
             let days = self.yt_clean_days;
-            let size = crate::youtube::size(bytes);
+            let size = crate::online::size(bytes);
             self.status = if n == 1 {
                 t!("Cleaned up a YouTube song not played in {days} days ({size})", days = days, size = size)
             } else {
@@ -278,16 +277,16 @@ impl App {
         let in_use = self.yt_in_use();
         let Some(d) = &mut self.settings_dialog else { return };
         let Some(song) = d.yt_selected().cloned() else { return };
-        if in_use.contains(&song.id) {
+        if in_use.contains(&song.track) {
             d.error = Some(t!("That one is playing; it stays").into());
             return;
         }
-        match crate::youtube::remove(&song.id) {
+        match crate::online::remove(&song.track) {
             Ok(()) => {
-                let name = if song.title.is_empty() { song.id.clone() } else { song.title.clone() };
-                self.status = t!("Deleted “{name}” from the cache ({size})", name = name, size = crate::youtube::size(song.bytes));
+                let name = if song.title.is_empty() { song.track.id.clone() } else { song.title.clone() };
+                self.status = t!("Deleted “{name}” from the cache ({size})", name = name, size = crate::online::size(song.bytes));
                 if let Some(list) = &mut d.yt_cache {
-                    list.retain(|s| s.id != song.id);
+                    list.retain(|s| s.track != song.track);
                 }
                 d.move_yt(0);
             }
@@ -302,14 +301,14 @@ impl App {
         d.confirm_clear = false;
         let (mut n, mut bytes) = (0, 0);
         for song in d.yt_cache.take().unwrap_or_default() {
-            if !in_use.contains(&song.id) && crate::youtube::remove(&song.id).is_ok() {
+            if !in_use.contains(&song.track) && crate::online::remove(&song.track).is_ok() {
                 n += 1;
                 bytes += song.bytes;
             }
         }
         d.yt_row = crate::ui::settings_dialog::CLEAN;
         d.yt_top = 0;
-        let size = crate::youtube::size(bytes);
+        let size = crate::online::size(bytes);
         self.status = if n == 1 {
             t!("Deleted a YouTube song from the cache ({size})", size = size)
         } else {
@@ -330,7 +329,7 @@ impl App {
 
     /// The profile changed: start My YouTube over.
     pub(crate) fn reset_yt_lists(&mut self) {
-        self.yt_lists_all = if self.yt_profile.is_empty() { Vec::new() } else { crate::youtube::fixed_lists() };
+        self.yt_lists_all = if self.yt_profile.is_empty() { Vec::new() } else { crate::online::youtube::fixed_lists() };
         self.yt_lists_asked = false;
         self.yt_lists_loading = false;
         self.yt_lists_error = None;
@@ -344,7 +343,7 @@ impl App {
     }
 
     /// Show one of your lists' songs in the results.
-    pub(crate) fn open_list(&mut self, list: crate::youtube::List) {
+    pub(crate) fn open_list(&mut self, list: crate::online::youtube::List) {
         self.yt_typing = false;
         self.yt_play_found = None;
         self.yt_open = Some(list.id.clone());
@@ -361,7 +360,7 @@ impl App {
     pub(crate) fn set_yt_profile(&mut self) {
         let Some(d) = &mut self.settings_dialog else { return };
         let Some(field) = &d.adding else { return };
-        let profile = match crate::youtube::check_profile(&field.text) {
+        let profile = match crate::online::youtube::check_profile(&field.text) {
             Ok(p) => p,
             Err(e) => return d.error = Some(e),
         };
@@ -372,7 +371,7 @@ impl App {
     /// Sign in to My YouTube with `profile` (empty: none). The one used
     /// until now goes first in the ones `P` switches between.
     pub(crate) fn use_yt_profile(&mut self, profile: String) {
-        let profile = crate::youtube::pin_profile(&profile, &crate::youtube::browser_profiles());
+        let profile = crate::online::youtube::pin_profile(&profile, &crate::online::youtube::browser_profiles());
         let old = std::mem::replace(&mut self.yt_profile, profile);
         if !old.is_empty() && old != self.yt_profile {
             self.yt_recent.retain(|p| *p != old);
@@ -402,7 +401,7 @@ impl App {
     /// After the profile changed from `old`: start My YouTube over, and
     /// say so.
     pub(crate) fn profile_changed(&mut self, old: String) {
-        self.yt_profile_label = crate::youtube::profile_label(&self.yt_profile, &crate::youtube::browser_profiles());
+        self.yt_profile_label = crate::online::youtube::profile_label(&self.yt_profile, &crate::online::youtube::browser_profiles());
         self.status = if self.yt_profile.is_empty() {
             t!("No YouTube profile: My YouTube stays empty").into()
         } else if self.yt_recent.is_empty() {
@@ -479,7 +478,7 @@ impl App {
     /// Show the songs matching the filter, keeping the same one selected
     /// if it's still there.
     pub(crate) fn filter_yt_songs(&mut self) {
-        let sel = self.yt_state.selected().and_then(|i| self.yt_results.get(i)).map(|s| s.id.clone());
+        let sel = self.yt_state.selected().and_then(|i| self.yt_results.get(i)).map(|s| s.track.clone());
         let words = filter_words(&self.yt_filter);
         self.yt_results = self
             .yt_all
@@ -487,7 +486,7 @@ impl App {
             .filter(|s| matches_words(&words, &format!("{} {}", s.title, s.channel)))
             .cloned()
             .collect();
-        let at = sel.and_then(|id| self.yt_results.iter().position(|s| s.id == id)).unwrap_or(0);
+        let at = sel.and_then(|t| self.yt_results.iter().position(|s| s.track == t)).unwrap_or(0);
         self.yt_state.select((!self.yt_results.is_empty()).then_some(at));
     }
 
@@ -600,8 +599,8 @@ impl App {
                 if q.is_empty() {
                     return;
                 }
-                if let Some(id) = crate::youtube::id_from_link(&q) {
-                    return self.play_link(&id);
+                if let Some(track) = crate::online::track_from_link(&q) {
+                    return self.play_link(track);
                 }
                 self.yt_play_found = None;
                 self.yt_open = None;
@@ -617,7 +616,7 @@ impl App {
                     self.yt.search_lists(&self.yt_query);
                 } else {
                     self.status = t!("Searching YouTube for “{query}”…", query = self.yt_query);
-                    self.yt.search(&self.yt_query);
+                    self.yt.search(crate::online::Source::Youtube, &self.yt_query);
                 }
             }
             KeyCode::Tab => self.yt_search_lists = !self.yt_search_lists,
@@ -633,27 +632,27 @@ impl App {
     /// Play a YouTube link: look the video up (its title and length; it
     /// starts downloading meanwhile), show it in the Youtube tab as the
     /// only result, and play it once it's in.
-    pub(crate) fn play_link(&mut self, id: &str) {
+    pub(crate) fn play_link(&mut self, track: crate::online::TrackId) {
         self.main_tab = 2;
         self.focus = Focus::Library(self.last_lib_pane);
         self.yt_typing = false;
         self.yt_filtering = false;
         self.yt_open = None;
         self.yt_filter.clear();
-        self.yt_query = crate::youtube::link(id);
+        self.yt_query = track.link();
         self.yt_query_lists = false;
         self.yt_searching = true;
         self.yt_play_found = Some(self.yt_query.clone());
         self.status = t!("Looking up the YouTube link…").into();
-        self.yt.fetch(id);
-        self.yt.lookup(&self.yt_query, id);
+        self.yt.fetch(&track);
+        self.yt.lookup(&self.yt_query, &track);
     }
 
     /// Ctrl+v: play the YouTube link on the clipboard.
     pub(crate) fn play_clipboard(&mut self) {
         match crate::system::clipboard::paste() {
-            Ok(text) => match crate::youtube::id_from_link(&text) {
-                Some(id) => self.play_link(&id),
+            Ok(text) => match crate::online::track_from_link(&text) {
+                Some(track) => self.play_link(track),
                 None => self.status = t!("There's no YouTube link on the clipboard").into(),
             },
             Err(e) => self.status = t!("Clipboard: {e}", e = e),
@@ -684,10 +683,10 @@ impl App {
                 _ => return self.status = t!("Nothing to copy").into(),
             },
         };
-        let Some(id) = crate::youtube::id_of(&path) else {
+        let Some(track) = crate::online::track_of(&path) else {
             return self.status = t!("That's not a YouTube song: it has no link").into();
         };
-        self.status = match crate::system::clipboard::copy(&crate::youtube::link(id)) {
+        self.status = match crate::system::clipboard::copy(&track.link()) {
             Ok(_) if title.is_empty() => t!("Copied its YouTube link").into(),
             Ok(_) => t!("Copied the link to “{title}”", title = title),
             Err(e) => t!("Clipboard: {e}", e = e),

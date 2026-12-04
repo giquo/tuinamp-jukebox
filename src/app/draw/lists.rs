@@ -141,12 +141,12 @@ impl App {
             let (title, m1) = fit(&song.title, w[1], sc);
             let (channel, m2) = fit(&song.channel, w[2], sc);
             moving |= m1 || m2;
-            let path = crate::youtube::path_for(&song.id);
+            let path = song.track.path();
             let here = playing.as_ref() == Some(&path);
             // Downloaded and kept already, or on its way.
             let state = if path.exists() {
                 self.g().stored
-            } else if self.yt.is_fetching(&song.id) {
+            } else if self.yt.is_fetching(&song.track) {
                 "…"
             } else {
                 " "

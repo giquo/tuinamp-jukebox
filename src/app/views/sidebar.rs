@@ -210,14 +210,14 @@ impl App {
             };
             rows.push(SideRow { node: Node::YtProfile, depth: 1, label: profile });
             let (fixed, mine): (Vec<_>, Vec<_>) =
-                self.yt_lists_all.iter().partition(|l| l.kind != crate::youtube::ListKind::Playlist);
+                self.yt_lists_all.iter().partition(|l| l.kind != crate::online::youtube::ListKind::Playlist);
             let icon = |kind| match kind {
-                crate::youtube::ListKind::Liked => g.liked,
-                crate::youtube::ListKind::MusicLiked => g.liked_music,
-                crate::youtube::ListKind::WatchLater => g.watch_later,
-                crate::youtube::ListKind::Subscriptions => g.subscriptions,
-                crate::youtube::ListKind::History => g.history,
-                crate::youtube::ListKind::Playlist => g.yt_playlist,
+                crate::online::youtube::ListKind::Liked => g.liked,
+                crate::online::youtube::ListKind::MusicLiked => g.liked_music,
+                crate::online::youtube::ListKind::WatchLater => g.watch_later,
+                crate::online::youtube::ListKind::Subscriptions => g.subscriptions,
+                crate::online::youtube::ListKind::History => g.history,
+                crate::online::youtube::ListKind::Playlist => g.yt_playlist,
             };
             for l in fixed {
                 rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 1, label: Glyphs::title(icon(l.kind), &l.title) });

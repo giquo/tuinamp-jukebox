@@ -4,7 +4,7 @@
 //!   `app/draw/` draws it, `app/views/` holds the views with their own keys.
 //! - `ui/`: drawing pieces and dialogs that don't need `App`.
 //! - `audio/`: playback, EQ, time stretch, spectrum, waveform.
-//! - `library/`, `playlist/`, `radio/`, `youtube.rs`: where music comes from.
+//! - `library/`, `playlist/`, `radio/`, `online/`: where music comes from.
 //! - `config/`: settings, keys, the session. `system/`: media keys,
 //!   clipboard, memory.
 //!
@@ -21,7 +21,7 @@ mod radio;
 mod system;
 mod ui;
 mod util;
-mod youtube;
+mod online;
 
 use std::path::PathBuf;
 
