@@ -55,7 +55,8 @@ doesn't.
   playlists) and SoundCloud, paste links, play while it downloads.
   Signed in to YouTube through your browser: your likes, Watch later,
   playlists, your subscriptions' latest videos and your history, and a
-  heart in the Player for the songs you've liked.
+  heart in the Player for the songs you've liked. A SoundCloud user's
+  likes and playlists, yours or anybody's.
   → [Online manual](manuals/online.md)
 - **Playlists:** the playlist, saved playlists (`.m3u8`, so other players
   open them too), each one's tracks a click away in the sidebar, and play

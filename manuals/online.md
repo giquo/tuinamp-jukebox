@@ -9,6 +9,7 @@
   - [Subscriptions and History](#subscriptions-and-history)
   - [The heart](#the-heart)
   - [Signing in](#signing-in)
+- [SoundCloud likes and playlists](#soundcloud-likes-and-playlists)
 - [The cache](#the-cache)
 
 Online, in the sidebar (`5`, or `g y`), searches YouTube and SoundCloud
@@ -73,8 +74,9 @@ SoundCloud link (`soundcloud.com/<artist>/<song>`, or a share link from
 `on.soundcloud.com`) plays when pasted, like a YouTube one: TUInamp looks
 it up first, so it takes a second longer to start.
 
-SoundCloud has no playlist search here (yt-dlp can't do one), and no
-sign-in: your likes and playlists are YouTube's only.
+SoundCloud has no playlist search here (yt-dlp can't do one), but a
+user's likes and playlists show in the sidebar (see
+[below](#soundcloud-likes-and-playlists)).
 
 Songs of SoundCloud Go+ (most of the big labels') are only a 30-second
 preview without a subscription. Searches leave them out, and a link to
@@ -142,6 +144,37 @@ Several accounts: one browser profile each; `␣ y n` switches between
 the last ones used. Only your lists (and your likes, for the heart) use
 the sign-in: searches and downloads stay signed out, so private videos in
 a list are left out.
+
+## SoundCloud likes and playlists
+
+Set a SoundCloud user in Settings → Online (`␣ ,`, then `3`): the name
+in `soundcloud.com/<name>`, or paste a link to their page. Yours, or
+anybody's: likes and playlists are public on SoundCloud. Their name
+shows under Online in the sidebar, after YouTube's lists, and under it
+their **Likes** and their **Playlists**. `Enter` on the name types
+another; `Enter` on a list opens it.
+
+```text
+▾ Online
+    ▷ Firefox · default        your YouTube profile, and its lists
+    …
+    ☁ hephestosmusic           the SoundCloud user
+    ♥ Likes
+    Playlists
+      Modern Comfort (Album)
+      …
+```
+
+A list's songs come in one by one: SoundCloud only gives a song's length
+when it's asked about that song, some half a second each, so a list of
+100 takes a minute. The first song shows (and plays) after a couple of
+seconds, and the heading says how far along it is (`loading… 12/87`).
+Opening another list, or searching, stops it. Playlists the user liked
+are left out of their likes, and so are Go+ songs.
+
+If your YouTube profile is a browser, yt-dlp also takes your SoundCloud
+sign-in from it, so your own private playlists open too. (A cookies.txt
+is YouTube's alone, so it isn't used for SoundCloud.)
 
 ## The cache
 

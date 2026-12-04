@@ -32,13 +32,18 @@ impl App {
         if ask {
             self.load_yt_lists();
         }
+        // The SoundCloud user's playlists, likewise.
+        let ask_sc = self.main_tab == 2 && !self.sc_lists_asked && !self.sc_user.is_empty();
+        if ask_sc {
+            self.load_sc_lists();
+        }
         // Which videos you've liked, once a run (and on `␣ y u`).
         if !self.yt_liked_asked && !self.yt_profile.is_empty() {
             self.yt_liked_asked = true;
             self.yt.liked(&self.yt_profile);
         }
         let events = self.yt.poll();
-        let any = ask || !events.is_empty();
+        let any = ask || ask_sc || !events.is_empty();
         for event in events {
             match event {
                 crate::online::Event::Found { query, result } => {
@@ -48,6 +53,8 @@ impl App {
                     }
                     self.yt_searching = false;
                     self.yt_failed = result.as_ref().err().cloned();
+                    // Its songs came in one by one: they're shown already.
+                    let streamed = self.yt_loading.take().is_some();
                     match result {
                         Ok(songs) => {
                             self.status = match (songs.len(), self.open_list_title()) {
@@ -56,8 +63,10 @@ impl App {
                                 (0, None) => t!("Nothing found for “{query}”", query = query),
                                 (n, None) => t!("{n} results for “{query}”", n = n, query = query),
                             };
-                            self.yt_state.select(None);
-                            *self.yt_state.offset_mut() = 0;
+                            if !streamed {
+                                self.yt_state.select(None);
+                                *self.yt_state.offset_mut() = 0;
+                            }
                             // Liked videos, just loaded: the newest likes.
                             if self.yt_open.as_deref() == Some("LL")
                                 && let Some(liked) = &mut self.yt_liked
@@ -80,6 +89,35 @@ impl App {
                         Err(e) => self.status = t!("{source} search failed: {e}", source = self.yt_query_source.name(), e = e),
                     }
                 }
+                crate::online::Event::More { query, songs, done, of } => {
+                    if query != self.yt_query {
+                        continue;
+                    }
+                    self.yt_loading = Some((done, of));
+                    if let Some(list) = self.open_list_title() {
+                        self.status = t!("Loading “{title}”… {done}/{of}", title = list, done = done, of = of);
+                    }
+                    if !songs.is_empty() {
+                        self.yt_all.extend(songs);
+                        self.filter_yt_songs();
+                    }
+                }
+                crate::online::Event::ScLists { user, result } => {
+                    // Asked for a user changed since.
+                    if user != self.sc_user {
+                        continue;
+                    }
+                    self.sc_lists_loading = false;
+                    let mut lists = vec![crate::online::soundcloud::likes(&self.sc_user)];
+                    match result {
+                        Ok(sets) => lists.extend(sets),
+                        Err(e) => {
+                            self.status = t!("Couldn't load {user}'s SoundCloud playlists: {e}", user = self.sc_user, e = e);
+                            self.sc_lists_error = Some(e);
+                        }
+                    }
+                    self.sc_lists = lists;
+                }
                 crate::online::Event::Lists { profile, result } => {
                     // Asked with a profile changed since.
                     if profile != self.yt_profile {
@@ -92,6 +130,7 @@ impl App {
                             // The playlist shown isn't among these (another
                             // account's, or deleted): it goes too.
                             if let Some(open) = &self.yt_open
+                                && self.yt_query_source == crate::online::Source::Youtube
                                 && !mine.iter().any(|l| &l.id == open)
                                 && !lists.iter().any(|l| &l.id == open)
                             {
@@ -339,7 +378,7 @@ impl App {
     /// The title of the list the results come from, if they do.
     pub(crate) fn open_list_title(&self) -> Option<String> {
         let id = self.yt_open.as_ref()?;
-        let list = self.yt_lists_all.iter().chain(&self.yt_found).find(|l| &l.id == id);
+        let list = self.yt_lists_all.iter().chain(&self.sc_lists).chain(&self.yt_found).find(|l| &l.id == id);
         Some(list.map_or_else(|| id.clone(), |l| l.title.clone()))
     }
 
@@ -351,11 +390,76 @@ impl App {
         // Like a search's, so an older search or list coming in late is
         // told apart.
         self.yt_query = format!("list:{}", list.id);
-        self.yt_query_source = crate::online::Source::Youtube;
+        self.yt_query_source = list.source;
         self.yt_searching = true;
         self.clear_yt_results();
         self.status = t!("Loading “{title}”…", title = list.title);
-        self.yt.open_list(&self.yt_profile, &self.yt_query, &list.id);
+        match list.source {
+            crate::online::Source::Youtube => self.yt.open_list(&self.yt_profile, &self.yt_query, &list.id),
+            crate::online::Source::Soundcloud => self.yt.open_sc_list(&self.yt_profile, &self.yt_query, &list.id),
+        }
+    }
+
+    /// One of the lists in the sidebar (YouTube's or SoundCloud's), by id.
+    pub(crate) fn find_list(&self, id: &str) -> Option<crate::online::List> {
+        self.yt_lists_all.iter().chain(&self.sc_lists).find(|l| l.id == id).cloned()
+    }
+
+    /// Ask for the SoundCloud user's playlists (again).
+    pub(crate) fn load_sc_lists(&mut self) {
+        self.sc_lists_asked = true;
+        if self.sc_user.is_empty() {
+            return;
+        }
+        self.sc_lists_loading = true;
+        self.sc_lists_error = None;
+        self.yt.sc_lists(&self.yt_profile, &self.sc_user);
+    }
+
+    /// Enter in Settings → Online's SoundCloud field.
+    pub(crate) fn set_sc_user(&mut self) {
+        let Some(d) = &mut self.settings_dialog else { return };
+        let Some(field) = &d.adding else { return };
+        let user = match crate::online::soundcloud::check_user(&field.text) {
+            Ok(u) => u,
+            Err(e) => return d.error = Some(e),
+        };
+        d.adding = None;
+        d.error = None;
+        self.use_sc_user(user);
+    }
+
+    /// Show `user`'s SoundCloud likes and playlists (empty: none).
+    pub(crate) fn use_sc_user(&mut self, user: String) {
+        if user == self.sc_user {
+            return;
+        }
+        self.sc_user = user;
+        self.sc_lists = if self.sc_user.is_empty() { Vec::new() } else { vec![crate::online::soundcloud::likes(&self.sc_user)] };
+        self.sc_lists_asked = false;
+        self.sc_lists_loading = false;
+        self.sc_lists_error = None;
+        // The list shown was the other user's.
+        if self.yt_open.is_some() && self.yt_query_source == crate::online::Source::Soundcloud {
+            self.close_yt_list();
+        }
+        self.status = if self.sc_user.is_empty() {
+            t!("No SoundCloud user").into()
+        } else {
+            self.load_sc_lists();
+            t!("SoundCloud user: {user} · their likes and playlists are under Online in the sidebar", user = self.sc_user)
+        };
+    }
+
+    /// Enter on the SoundCloud user in the sidebar: type another, without
+    /// the rest of Settings.
+    pub(crate) fn quick_sc_user(&mut self) {
+        let mut d = SettingsDialog::new(self.theme);
+        d.show(crate::ui::settings_dialog::YOUTUBE);
+        d.yt_row = crate::ui::settings_dialog::SC_USER;
+        d.adding = Some(Field::new(&self.sc_user));
+        d.quick = true;
+        self.settings_dialog = Some(d);
     }
 
     /// Enter in Settings → YouTube's profile field.
@@ -407,7 +511,7 @@ impl App {
         self.status = if self.yt_profile.is_empty() {
             t!("No YouTube profile: My YouTube stays empty").into()
         } else if self.yt_recent.is_empty() {
-            t!("YouTube profile: {profile} · your lists are under YouTube in the sidebar (g y)", profile = self.yt_profile_label)
+            t!("YouTube profile: {profile} · your lists are under Online in the sidebar (g y)", profile = self.yt_profile_label)
         } else {
             let n = self.yt_recent.len() + 1;
             t!("YouTube profile: {profile} · ␣ y n switches ({n} profiles)", profile = self.yt_profile_label, n = n)
@@ -424,6 +528,8 @@ impl App {
 
     /// Empty the results of the list shown from My YouTube.
     pub(crate) fn close_yt_list(&mut self) {
+        self.yt.stop_loading();
+        self.yt_loading = None;
         self.yt_open = None;
         self.clear_yt_results();
         self.yt_query.clear();
@@ -472,6 +578,7 @@ impl App {
 
     /// No results (and no filter on them).
     pub(crate) fn clear_yt_results(&mut self) {
+        self.yt_loading = None;
         self.yt_all.clear();
         self.yt_results.clear();
         self.yt_filter.clear();

@@ -698,6 +698,17 @@ pub(crate) struct App {
     pub(crate) yt_open: Option<String>,
     /// Why the last search or list didn't come, shown in place of results.
     pub(crate) yt_failed: Option<String>,
+    /// The list open is still coming in, song by song (SoundCloud's): how
+    /// many are looked up, of how many.
+    pub(crate) yt_loading: Option<(usize, usize)>,
+    /// The SoundCloud user whose likes and playlists show (empty: none).
+    pub(crate) sc_user: String,
+    /// Their likes, then their playlists once they're in.
+    pub(crate) sc_lists: Vec<crate::online::List>,
+    /// Their playlists were asked for, are on their way, or couldn't be had.
+    pub(crate) sc_lists_asked: bool,
+    pub(crate) sc_lists_loading: bool,
+    pub(crate) sc_lists_error: Option<String>,
     /// The crossfade into the next track has started for the loaded one.
     pub(crate) crossfading: bool,
 
@@ -791,6 +802,12 @@ impl App {
             yt_lists_error: None,
             yt_open: None,
             yt_failed: None,
+            yt_loading: None,
+            sc_lists: if settings.sc_user.is_empty() { Vec::new() } else { vec![crate::online::soundcloud::likes(&settings.sc_user)] },
+            sc_user: settings.sc_user.clone(),
+            sc_lists_asked: false,
+            sc_lists_loading: false,
+            sc_lists_error: None,
             crossfading: false,
             stations,
             station_state,

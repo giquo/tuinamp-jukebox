@@ -8,6 +8,7 @@
 //! exported from one. It's only used to list those; searches and downloads
 //! stay signed out (see "the profile" below).
 
+pub use super::{List, ListKind};
 use super::{Event, Online, RESULTS, SONG_LINE, Song, Source, failure, not_installed, parse_results, yt_dlp};
 use std::{
     collections::HashSet,
@@ -69,6 +70,7 @@ impl Online {
     /// The songs in one of your lists. They come back as a `Found` with
     /// `query`, like a search.
     pub fn open_list(&self, profile: &str, query: &str, id: &str) {
+        self.stop_loading();
         let (tx, query, lock) = (self.tx.clone(), query.to_string(), self.signed_in.clone());
         let (profile, id) = (profile.to_string(), id.to_string());
         thread::spawn(move || {
@@ -82,6 +84,7 @@ impl Online {
 
     /// Search YouTube's playlists. They come back as `FoundLists`.
     pub fn search_lists(&self, query: &str) {
+        self.stop_loading();
         let (tx, query) = (self.tx.clone(), query.to_string());
         thread::spawn(move || {
             let result = run_search_lists(&query);
@@ -126,29 +129,6 @@ impl Online {
 /// The browsers `--cookies-from-browser` knows.
 pub const BROWSERS: [&str; 9] = ["brave", "chrome", "chromium", "edge", "firefox", "opera", "safari", "vivaldi", "whale"];
 
-/// One of your lists (Liked videos and the like, or a playlist), or a
-/// playlist a search found.
-#[derive(Clone, Debug, PartialEq)]
-pub struct List {
-    pub id: String,
-    pub title: String,
-    pub kind: ListKind,
-    /// Whose it is, for playlists a search found; empty for your own.
-    pub owner: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ListKind {
-    Liked,
-    MusicLiked,
-    WatchLater,
-    /// The latest videos of the channels you're subscribed to.
-    Subscriptions,
-    /// What you've watched (or listened to), the latest first.
-    History,
-    Playlist,
-}
-
 /// The ids standing for your subscriptions' feed and your history: not
 /// playlists, so they can't be mistaken for one (a playlist id has no `:`).
 pub const SUBSCRIPTIONS: &str = ":subscriptions";
@@ -158,7 +138,13 @@ const FEED_VIDEOS: usize = 100;
 
 /// The lists every account has, shown before its playlists.
 pub fn fixed_lists() -> Vec<List> {
-    let list = |id: &str, title: &str, kind| List { id: id.into(), title: title.into(), kind, owner: String::new() };
+    let list = |id: &str, title: &str, kind| List {
+        id: id.into(),
+        title: title.into(),
+        kind,
+        owner: String::new(),
+        source: Source::Youtube,
+    };
     vec![
         list("LL", t!("Liked videos"), ListKind::Liked),
         list("LM", t!("Liked music"), ListKind::MusicLiked),
@@ -191,7 +177,7 @@ fn browser_of(profile: &str) -> Option<&'static str> {
 }
 
 /// A file's path rather than a browser's name.
-fn is_file_profile(profile: &str) -> bool {
+pub(super) fn is_file_profile(profile: &str) -> bool {
     browser_of(profile).is_none()
 }
 
@@ -467,7 +453,7 @@ fn newest_first(mut found: Vec<(SystemTime, BrowserProfile)>) -> Vec<BrowserProf
 }
 
 /// yt-dlp's arguments to sign in with `profile`.
-fn profile_args(profile: &str) -> Vec<String> {
+pub(super) fn profile_args(profile: &str) -> Vec<String> {
     if profile.is_empty() {
         // Signed out: a public playlist a search found.
         Vec::new()
@@ -516,6 +502,7 @@ fn parse_lists(text: &str) -> Vec<List> {
                 title: title.trim().into(),
                 kind: ListKind::Playlist,
                 owner: String::new(),
+                source: Source::Youtube,
             })
         })
         .collect()
@@ -569,6 +556,7 @@ fn parse_found_lists(text: &str) -> Vec<List> {
                 title: title.trim().into(),
                 kind: ListKind::Playlist,
                 owner: if owner == "NA" { String::new() } else { owner.into() },
+                source: Source::Youtube,
             })
         })
         .collect()
@@ -636,7 +624,7 @@ mod tests {
     #[test]
     fn parses_your_playlists() {
         let got = parse_lists("LL\tLiked videos\nPLabc_DEF-12\tRoad trip \nbad id\tNope\nWL\tWatch later\n");
-        assert_eq!(got, vec![List { id: "PLabc_DEF-12".into(), title: "Road trip".into(), kind: ListKind::Playlist, owner: String::new() }]);
+        assert_eq!(got, vec![List { id: "PLabc_DEF-12".into(), title: "Road trip".into(), kind: ListKind::Playlist, owner: String::new(), source: Source::Youtube }]);
     }
 
     #[test]

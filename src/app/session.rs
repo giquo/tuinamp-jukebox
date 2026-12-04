@@ -24,6 +24,7 @@ impl App {
             yt_clean_days: self.yt_clean_days,
             yt_profile: self.yt_profile.clone(),
             yt_recent: self.yt_recent.clone(),
+            sc_user: self.sc_user.clone(),
             visualizer: self.vis.mode,
             glyphs: self.glyphs,
             language: crate::i18n::current(),

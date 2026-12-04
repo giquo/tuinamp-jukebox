@@ -70,6 +70,9 @@ pub struct Settings {
     /// The profiles used before, most recent first (`P` in My YouTube
     /// switches between these and `yt_profile`).
     pub yt_recent: Vec<String>,
+    /// A SoundCloud user's name (as in soundcloud.com/<name>), whose likes
+    /// and playlists show under Online. Empty: none.
+    pub sc_user: String,
     /// The visualizer's look (`␣ v` goes to the next).
     pub visualizer: crate::ui::visualizer::Mode,
     /// Nerd Font, Unicode or ASCII icons.
@@ -135,6 +138,7 @@ impl Default for Settings {
             yt_clean_days: 0,
             yt_profile: String::new(),
             yt_recent: Vec::new(),
+            sc_user: String::new(),
             visualizer: crate::ui::visualizer::Mode::Bars,
             glyphs: crate::ui::glyphs::Mode::Nerd,
             language: crate::i18n::Lang::En,
@@ -364,6 +368,11 @@ fn template() -> String {
          # Browsers: {}.\n\
          profile = \"\"\n\
          \n\
+         [soundcloud]\n\
+         # A SoundCloud user, as in soundcloud.com/<user>: their likes and\n\
+         # playlists show under Online. Empty: none.\n\
+         user = \"\"\n\
+         \n\
          # Keys: change any by its action's name, to a key, a list of them, or\n\
          # \"\" for none. Global ones go in [keys], the others in [keys.playlist],\n\
          # [keys.queue], [keys.radio]... `tuinamp --keys` lists them all.\n\
@@ -425,6 +434,8 @@ fn config_text(doc: Option<DocumentMut>, s: &Settings) -> String {
     let youtube = table(&mut doc, "youtube");
     set(youtube, "clean_days", (s.yt_clean_days as i64).into());
     set(youtube, "profile", s.yt_profile.as_str().into());
+    let soundcloud = table(&mut doc, "soundcloud");
+    set(soundcloud, "user", s.sc_user.as_str().into());
     let eq = table(&mut doc, "eq");
     if !eq.get("presets").is_some_and(Item::is_table_like) {
         eq.insert("presets", toml_edit::table());
@@ -560,6 +571,9 @@ fn read_config(text: &str, s: &mut Settings) -> Result<(), String> {
         if let Some(p) = yt.get("profile").and_then(Item::as_str) {
             s.yt_profile = p.trim().to_string();
         }
+    }
+    if let Some(user) = doc.get("soundcloud").and_then(|sc| sc.get("user")).and_then(Item::as_str) {
+        s.sc_user = crate::online::soundcloud::check_user(user).unwrap_or_default();
     }
     let presets = doc.get("eq").and_then(Item::as_table_like).and_then(|eq| eq.get("presets"));
     for (name, value) in presets.and_then(Item::as_table_like).into_iter().flat_map(|t| t.iter()) {
@@ -726,6 +740,7 @@ mod tests {
             yt_clean_days: 90,
             yt_profile: "chrome:Profile 1".into(),
             yt_recent: vec!["firefox:/home/me/.mozilla/firefox/x.default".into(), "/home/me/cookies.txt".into()],
+            sc_user: "hephestosmusic".into(),
             visualizer: crate::ui::visualizer::Mode::Scope,
             glyphs: crate::ui::glyphs::Mode::Ascii,
             language: crate::i18n::Lang::Pt,

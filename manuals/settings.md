@@ -76,9 +76,12 @@ Unicode symbols, or plain ASCII.
 
 For [Online](online.md):
 
-- **Profile**: where yt-dlp takes your YouTube sign-in from, for your
+- **YouTube**: where yt-dlp takes your YouTube sign-in from, for your
   likes and playlists.
   `Enter` chooses (a browser profile, or a `cookies.txt`), `d` signs out.
+- **SoundCloud**: the user whose likes and playlists show in the sidebar,
+  as in `soundcloud.com/<name>` (yours or anybody's; a link to their
+  page will do). `Enter` types it, `d` takes it out.
 - **Clean up**: delete downloaded songs not played in so many days, at
   start (`-` `+`; off at first).
 - **The cache**: every downloaded song, YouTube's and SoundCloud's, with

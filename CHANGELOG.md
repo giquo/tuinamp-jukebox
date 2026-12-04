@@ -10,6 +10,27 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- SoundCloud likes and playlists: set a user in Settings → Online (the
+  name in `soundcloud.com/<name>`, yours or anybody's, or a link to their
+  page), and their Likes and Playlists show in the sidebar under Online.
+  A list's songs come in one by one, and the first plays right away: the
+  heading says how far along it is (`loading… 12/87`). With a browser as
+  your YouTube profile, your SoundCloud sign-in comes from it too, for
+  your private playlists. The config keeps it as `[soundcloud] user`.
+
+### Changed
+- Settings → Online has both accounts under **Your accounts**: YouTube's
+  profile and the SoundCloud user.
+
+### Fixed
+- Two SoundCloud songs downloading at once (playing one fetches the next
+  ones too) could break each other's download, and a download cut short
+  left `--Frag…` files in the folder TUInamp was started from. Each one
+  now works in a temporary folder of its own.
+- After choosing a YouTube profile, the status line said your lists were
+  under YouTube in the sidebar: they're under Online.
+
 ## [0.15.0] - 2026-12-04
 
 SoundCloud, next to YouTube, in a tab now called Online.

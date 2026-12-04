@@ -48,10 +48,11 @@ pub const LARRY_ANIMATION: usize = 2;
 /// Radio tab rows.
 pub const RECORD_DIR: usize = 0;
 pub const BACK_MINUTES: usize = 1;
-/// YouTube tab rows; the cached songs come after these.
+/// Online tab rows; the cached songs come after these.
 pub const PROFILE: usize = 0;
-pub const CLEAN: usize = 1;
-const YT_ROWS: usize = 2;
+pub const SC_USER: usize = 1;
+pub const CLEAN: usize = 2;
+const YT_ROWS: usize = 3;
 
 /// Narrowest the dialog gets (unless the terminal is), and its height.
 const WIDTH: u16 = 68;
@@ -441,6 +442,7 @@ pub struct View {
     /// The YouTube profile (empty: none), and how it's shown.
     pub yt_profile: String,
     pub yt_profile_label: String,
+    pub sc_user: String,
     /// For the About tab: the version (with the platform), where the
     /// config and the data are, and the terminal's size and abilities.
     pub version: String,
@@ -487,6 +489,8 @@ pub fn draw(
         t!(" y delete all · n keep ")
     } else if page == YOUTUBE && d.picker.is_some() {
         t!(" Enter choose · Esc back ")
+    } else if page == YOUTUBE && d.yt_row == SC_USER {
+        t!(" Enter edit · d none · Esc close ")
     } else if page == YOUTUBE && d.yt_row == PROFILE {
         t!(" Enter choose · d none · Esc close ")
     } else if page == YOUTUBE && d.yt_row == CLEAN {
@@ -820,24 +824,34 @@ fn draw_youtube(
         ]);
         if selected { line.bg(t.surface) } else { line }
     };
-    let profile = match (&d.adding, view.yt_profile.as_str()) {
-        (Some(field), _) => field_line(t, t!("Profile"), 16, field, true, w.saturating_sub(20)),
-        (None, "") => row(PROFILE, t!("Profile"), Span::from(t!("none")).fg(t.dim), t!("Enter")),
+    // The sites' names aren't translated.
+    let editing = |row: usize| d.adding.as_ref().filter(|_| d.yt_row == row);
+    let profile = match (editing(PROFILE), view.yt_profile.as_str()) {
+        (Some(field), _) => field_line(t, "YouTube", 16, field, true, w.saturating_sub(20)),
+        (None, "") => row(PROFILE, "YouTube", Span::from(t!("none")).fg(t.dim), t!("Enter")),
         (None, _) => {
             let label = shorten(&view.yt_profile_label, w.saturating_sub(28));
-            row(PROFILE, t!("Profile"), Span::from(label).fg(t.fg), t!("Enter"))
+            row(PROFILE, "YouTube", Span::from(label).fg(t.fg), t!("Enter"))
         }
     };
-    let profile_help: [&str; 2] = if d.adding.is_some() {
-        [t!("  A browser's name, or a cookies.txt file (Tab completes)."), t!("  Empty: no profile.")]
-    } else {
-        [t!("  For your likes and playlists: the browser profile you're"), t!("  signed in to YouTube with, or a cookies.txt (see ?).")]
+    let sc_user = match (editing(SC_USER), view.sc_user.as_str()) {
+        (Some(field), _) => field_line(t, "SoundCloud", 16, field, true, w.saturating_sub(20)),
+        (None, "") => row(SC_USER, "SoundCloud", Span::from(t!("none")).fg(t.dim), t!("Enter")),
+        (None, user) => row(SC_USER, "SoundCloud", Span::from(shorten(user, w.saturating_sub(28))).fg(t.fg), t!("Enter")),
+    };
+    // What the selected one is.
+    let help: [&str; 2] = match (d.yt_row, d.adding.is_some()) {
+        (SC_USER, true) => [t!("  The name in soundcloud.com/name, or a link to the page."), t!("  Empty: none.")],
+        (SC_USER, false) => [t!("  Whose likes and playlists show under Online: the name"), t!("  in soundcloud.com/name, yours or anybody's.")],
+        (_, true) => [t!("  A browser's name, or a cookies.txt file (Tab completes)."), t!("  Empty: no profile.")],
+        (_, false) => [t!("  For your likes and playlists: the browser profile you're"), t!("  signed in to YouTube with, or a cookies.txt (see ?).")],
     };
     let mut lines = vec![
-        Line::from(t!(" Your YouTube account").fg(t.accent).bold()),
+        Line::from(t!(" Your accounts").fg(t.accent).bold()),
         profile,
-        Line::from(profile_help[0].fg(t.dim)),
-        Line::from(profile_help[1].fg(t.dim)),
+        sc_user,
+        Line::from(help[0].fg(t.dim)),
+        Line::from(help[1].fg(t.dim)),
         Line::default(),
         Line::from(t!(" Cache").fg(t.accent).bold()),
         row(CLEAN, t!("Clean up"), Span::from(clean_days(view.yt_clean_days)).fg(t.fg), "- +"),
@@ -846,7 +860,8 @@ fn draw_youtube(
         Line::default(),
     ];
     hits.push((Rect { y: area.y + 1, height: 1, ..area }, Hit::SettingsRow(PROFILE)));
-    hits.push((Rect { y: area.y + 6, height: 1, ..area }, Hit::SettingsRow(CLEAN)));
+    hits.push((Rect { y: area.y + 2, height: 1, ..area }, Hit::SettingsRow(SC_USER)));
+    hits.push((Rect { y: area.y + 7, height: 1, ..area }, Hit::SettingsRow(CLEAN)));
     let summary = match songs.len() {
         0 => t!("Nothing in it").to_string(),
         1 => t!("1 song · {size}", size = online::size(total)),

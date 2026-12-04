@@ -3,8 +3,9 @@
 //! is a `Source` (see `source`): YouTube and SoundCloud.
 //!
 //! No API key: the search is the one anybody gets on the site. With a
-//! profile (Settings → YouTube) the Youtube tab also lists your own likes,
-//! Watch later and playlists (see `youtube`).
+//! profile (Settings → Online) the Online tab also lists your own YouTube
+//! likes, Watch later and playlists (see `youtube`), and with a SoundCloud
+//! user that user's likes and playlists (see `soundcloud`).
 //!
 //! A search finds songs, or (`Tab` while typing it) playlists, whose songs
 //! then open like one of your lists.
@@ -31,7 +32,7 @@
 //! Playlists and the session just keep that path, like any other track, so
 //! an online song is a track whose path is in one of those folders (see
 //! `track_of`). If the cache gets cleared, it's fetched again the next time
-//! it plays. Settings → YouTube lists the cache, deletes from it, and sets
+//! it plays. Settings → Online lists the cache, deletes from it, and sets
 //! how many days a song can go unplayed before it's deleted at startup
 //! (see `cache`).
 //!
@@ -39,7 +40,7 @@
 //! channel, which `App` polls every frame, like the library scan.
 
 mod cache;
-mod soundcloud;
+pub mod soundcloud;
 mod source;
 pub mod youtube;
 
@@ -54,6 +55,7 @@ use std::{
     process::{Command, Stdio},
     sync::{
         Arc, Condvar, Mutex,
+        atomic::{AtomicUsize, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -80,6 +82,33 @@ pub struct Song {
     pub url: String,
 }
 
+/// A list of songs to open: one of your own (Liked videos and the like,
+/// a playlist), a SoundCloud user's, or a playlist a search found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct List {
+    /// YouTube's id for it; for SoundCloud's, its page (see `soundcloud`).
+    pub id: String,
+    pub title: String,
+    pub kind: ListKind,
+    /// Whose it is, for playlists a search found; empty for your own.
+    pub owner: String,
+    pub source: Source,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ListKind {
+    Liked,
+    MusicLiked,
+    WatchLater,
+    /// The latest videos of the channels you're subscribed to.
+    Subscriptions,
+    /// What you've watched (or listened to), the latest first.
+    History,
+    /// A SoundCloud user's likes.
+    Likes,
+    Playlist,
+}
+
 /// The folder every source's songs are cached in, each in a folder of its
 /// own (see `Source::cache_dir`).
 pub fn cache_root() -> PathBuf {
@@ -95,10 +124,16 @@ pub enum Event {
     /// The title and channel of a cached song that had none, looked up
     /// (see `Online::name`) and already saved in its `.info`.
     Named { track: TrackId, title: String, channel: String },
+    /// Some of the songs of the list `query` that's still loading, `done`
+    /// of `of` looked up so far; `Found` has them all at the end (see
+    /// `Online::open_sc_list`).
+    More { query: String, songs: Vec<Song>, done: usize, of: usize },
     /// Your playlists, as `profile` sees them (see `Online::lists`).
-    Lists { profile: String, result: Result<Vec<youtube::List>, String> },
+    Lists { profile: String, result: Result<Vec<List>, String> },
+    /// `user`'s SoundCloud playlists (see `Online::sc_lists`).
+    ScLists { user: String, result: Result<Vec<List>, String> },
     /// Playlists found by the search `query` (see `Online::search_lists`).
-    FoundLists { query: String, result: Result<Vec<youtube::List>, String> },
+    FoundLists { query: String, result: Result<Vec<List>, String> },
     /// The videos `profile` has liked (see `Online::liked`).
     Liked { profile: String, result: Result<HashSet<String>, String> },
 }
@@ -209,6 +244,9 @@ pub struct Online {
     /// Held while yt-dlp runs with the profile: with a cookies file it
     /// writes the file back when it's done, and two at once could mix it up.
     signed_in: Arc<Mutex<()>>,
+    /// Goes up by one whenever results are asked for: a list still
+    /// loading song by song stops when it sees it's no longer wanted.
+    asked: Arc<AtomicUsize>,
 }
 
 impl Online {
@@ -221,11 +259,19 @@ impl Online {
             waiting: VecDeque::new(),
             named: HashSet::new(),
             signed_in: Arc::default(),
+            asked: Arc::default(),
         }
+    }
+
+    /// Other results are wanted now (or none): a list loading song by
+    /// song stops. Returns what `asked` is now.
+    pub fn stop_loading(&self) -> usize {
+        self.asked.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     /// Search `source` for songs. They come back as `Found` with `query`.
     pub fn search(&self, source: Source, query: &str) {
+        self.stop_loading();
         let (tx, query) = (self.tx.clone(), query.to_string());
         thread::spawn(move || {
             let result = run_search(source, &query);
@@ -237,6 +283,7 @@ impl Online {
     /// which song it is). It comes back as a `Found` with `query` and
     /// that one song.
     pub fn lookup(&self, query: &str, link: &SongLink) {
+        self.stop_loading();
         let (tx, query, link) = (self.tx.clone(), query.to_string(), link.clone());
         thread::spawn(move || {
             let result = run_lookup(link.source, &link.url);
@@ -462,14 +509,34 @@ fn run_fetch(track: &TrackId, download: &Download) -> Result<(), String> {
     }
     let dir = track.source.cache_dir();
     std::fs::create_dir_all(&dir).map_err(|e| t!("can't create {dir}: {e}", dir = dir.display(), e = e))?;
-    let (path, part) = (&download.path, &download.part);
+    let part = &download.part;
     let mut file = File::create(part).map_err(|e| t!("can't write {file}: {e}", file = part.display(), e = e))?;
-    let mut child = yt_dlp()
+    // SoundCloud's songs come in pieces (HLS), each saved to a file of its
+    // own while it's joined, named after the output: `--Frag1`, … in the
+    // folder yt-dlp runs in. Each download gets a folder of its own, so
+    // two at once don't take each other's, and none are left where
+    // TUInamp was started from.
+    let pieces = std::env::temp_dir().join(format!("tuinamp-{}-{}-{}", std::process::id(), track.source.name(), track.id));
+    let _ = std::fs::create_dir_all(&pieces);
+    let child = yt_dlp()
+        .current_dir(if pieces.is_dir() { pieces.as_path() } else { dir.as_path() })
         .args(["--no-playlist", "--no-warnings", "--quiet", "--no-progress", "-f", track.source.format(), "-o", "-"])
         .args(track.source.fetch_args())
         .arg(track.url())
         .spawn()
-        .map_err(not_installed)?;
+        .map_err(not_installed);
+    let result = child.and_then(|child| copy_out(track, download, child, &mut file));
+    let _ = std::fs::remove_dir_all(&pieces);
+    if result.is_err() {
+        let _ = std::fs::remove_file(part);
+    }
+    result
+}
+
+/// The rest of `run_fetch`, once yt-dlp is running: its stdout into
+/// `file` and `download`, then the file saved under its name.
+fn copy_out(track: &TrackId, download: &Download, mut child: std::process::Child, file: &mut File) -> Result<(), String> {
+    let (path, part) = (&download.path, &download.part);
     // Read stderr on the side: if nobody did, a chatty yt-dlp could fill
     // the pipe and stop, waiting for us, while we wait for its stdout.
     let mut stderr = child.stderr.take().expect("piped");

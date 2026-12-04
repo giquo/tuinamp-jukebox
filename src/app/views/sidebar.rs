@@ -18,11 +18,16 @@
 //!       Watch later
 //!       Playlists
 //!         …
+//!       ☁ hephestosmusic
+//!       Likes
+//!       Playlists
+//!         …
 //! ```
 //!
 //! Moving the cursor over a local view (the library's, Radio, Playlists)
-//! shows it right away; YouTube's lists (under Online, after your YouTube
-//! profile) load from the network, so they open with Enter. The view
+//! shows it right away; the lists under Online (YouTube's, after your
+//! profile, and SoundCloud's, after the user) load from the network, so
+//! they open with Enter. The view
 //! shown isn't stored here: it comes from the rest of the app's state
 //! (`App::main_tab`, the library's view, …), so going somewhere by other
 //! means (`g c`, `1`-`9`) moves the marker too.
@@ -137,10 +142,14 @@ pub enum Node {
     Youtube,
     /// The profile My YouTube signs in with: Enter picks another.
     YtProfile,
-    /// One of your lists, by id.
+    /// One of your lists, or the SoundCloud user's, by id.
     YtList(String),
     /// The heading over your YouTube playlists.
     YtPlaylists,
+    /// The SoundCloud user whose lists show: Enter types another.
+    ScUser,
+    /// The heading over their playlists.
+    ScPlaylists,
 }
 
 /// The sidebar's state: the cursor and which branches are open.
@@ -219,6 +228,7 @@ impl App {
                 crate::online::youtube::ListKind::WatchLater => g.watch_later,
                 crate::online::youtube::ListKind::Subscriptions => g.subscriptions,
                 crate::online::youtube::ListKind::History => g.history,
+                crate::online::youtube::ListKind::Likes => g.liked,
                 crate::online::youtube::ListKind::Playlist => g.yt_playlist,
             };
             for l in fixed {
@@ -236,6 +246,27 @@ impl App {
                 // No icon: the heading over them says what they are, and
                 // the names need the room.
                 for l in mine {
+                    rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 2, label: l.title.clone() });
+                }
+            }
+            // SoundCloud's: the user, their likes and their playlists.
+            let user = if self.sc_user.is_empty() { t!("No user") } else { self.sc_user.as_str() };
+            rows.push(SideRow { node: Node::ScUser, depth: 1, label: Glyphs::title(g.soundcloud, user) });
+            if !self.sc_user.is_empty() {
+                let (likes, sets): (Vec<_>, Vec<_>) =
+                    self.sc_lists.iter().partition(|l| l.kind == crate::online::ListKind::Likes);
+                for l in likes {
+                    rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 1, label: Glyphs::title(icon(l.kind), &l.title) });
+                }
+                let heading = if self.sc_lists_loading {
+                    t!("Playlists (loading…)").to_string()
+                } else if self.sc_lists_error.is_some() {
+                    t!("Playlists (failed · Enter)").to_string()
+                } else {
+                    t!("Playlists").to_string()
+                };
+                rows.push(SideRow { node: Node::ScPlaylists, depth: 1, label: heading });
+                for l in sets {
                     rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 2, label: l.title.clone() });
                 }
             }
@@ -376,8 +407,11 @@ impl App {
             }
             Node::YtProfile => self.quick_yt_profile(),
             Node::YtPlaylists => self.load_yt_lists(),
+            Node::ScUser => self.quick_sc_user(),
+            Node::ScPlaylists if self.sc_lists_error.is_some() || self.sc_lists.len() <= 1 => self.load_sc_lists(),
+            Node::ScPlaylists => {}
             Node::YtList(id) => {
-                if let Some(list) = self.yt_lists_all.iter().find(|l| &l.id == id).cloned() {
+                if let Some(list) = self.find_list(id) {
                     self.side_show(&Node::Youtube, true);
                     self.open_list(list);
                     self.focus = self.content_focus();
@@ -402,6 +436,9 @@ impl App {
                 if !self.yt_lists_asked {
                     self.load_yt_lists();
                 }
+                if !self.sc_lists_asked {
+                    self.load_sc_lists();
+                }
             }
             _ => self.side_enter(),
         }
@@ -417,7 +454,7 @@ impl App {
             Node::Youtube => Some(Node::Youtube),
             Node::Playlists | Node::PlCurrent | Node::PlSaved(_) => Some(Node::Playlists),
             Node::Lib(_) => Some(Node::Library),
-            Node::YtProfile | Node::YtList(_) | Node::YtPlaylists => Some(Node::Youtube),
+            Node::YtProfile | Node::YtList(_) | Node::YtPlaylists | Node::ScUser | Node::ScPlaylists => Some(Node::Youtube),
             _ => None,
         };
         match heading {
@@ -437,7 +474,9 @@ impl App {
         match node {
             Node::Lib(_) => self.side.lib_open = true,
             Node::PlCurrent | Node::PlSaved(_) => self.side.pl_open = true,
-            Node::YtProfile | Node::YtList(_) | Node::YtPlaylists => self.side.yt_open = true,
+            Node::YtProfile | Node::YtList(_) | Node::YtPlaylists | Node::ScUser | Node::ScPlaylists => {
+                self.side.yt_open = true
+            }
             _ => {}
         }
         if let Some(i) = self.side_rows().iter().position(|r| r.node == *node) {

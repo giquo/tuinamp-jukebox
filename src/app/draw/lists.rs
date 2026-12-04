@@ -75,7 +75,9 @@ impl App {
             ];
             let typing = self.yt_filtering;
             if self.yt_searching {
-                spans.push(Span::from(t!("  loading…")).fg(t.dim));
+                // A SoundCloud list's songs come in one by one: how far.
+                let done = self.yt_loading.map(|(done, of)| format!(" {done}/{of}")).unwrap_or_default();
+                spans.push(Span::from(format!("{}{done}", t!("  loading…"))).fg(t.dim));
             } else if typing || !self.yt_filter.is_empty() {
                 spans.push(Span::raw(" "));
                 spans.extend(filter_line(t, &self.yt_filter, typing));

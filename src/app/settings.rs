@@ -22,7 +22,7 @@ impl App {
     /// Keys while the Settings dialog is open.
     pub(crate) fn on_settings_key(&mut self, key: KeyEvent) {
         use crate::ui::settings_dialog::{
-            BACK_MINUTES, CLEAN, LIBRARY, PLAYBACK, PROFILE, RADIO, RECORD_DIR, TABS, THEME, YOUTUBE,
+            BACK_MINUTES, CLEAN, LIBRARY, PLAYBACK, PROFILE, RADIO, RECORD_DIR, SC_USER, TABS, THEME, YOUTUBE,
         };
         let themes_dir = self.themes_dir();
         let Some(d) = &mut self.settings_dialog else { return };
@@ -90,11 +90,17 @@ impl App {
                     self.end_quick_settings();
                 }
                 KeyCode::Enter if page == RADIO => self.set_record_dir(),
+                KeyCode::Enter if page == YOUTUBE && d.yt_row == SC_USER => {
+                    self.set_sc_user();
+                    self.end_quick_settings();
+                }
                 KeyCode::Enter if page == YOUTUBE => {
                     self.set_yt_profile();
                     self.end_quick_settings();
                 }
                 KeyCode::Enter => self.add_music_dir(),
+                // A SoundCloud name isn't a path.
+                KeyCode::Tab if page == YOUTUBE && d.yt_row == SC_USER => {}
                 KeyCode::Tab => {
                     let files = page == YOUTUBE;
                     if crate::ui::settings_dialog::complete(field, files) == 0 {
@@ -203,6 +209,8 @@ impl App {
                         self.use_yt_profile(String::new());
                     }
                 }
+                KeyCode::Enter | KeyCode::Char('e') if d.yt_row == SC_USER => d.adding = Some(Field::new(&self.sc_user)),
+                KeyCode::Char('d') | KeyCode::Delete if d.yt_row == SC_USER => self.use_sc_user(String::new()),
                 KeyCode::Char('+' | '=') if d.yt_row == CLEAN => self.change_clean_days(1),
                 KeyCode::Char('-') if d.yt_row == CLEAN => self.change_clean_days(-1),
                 KeyCode::Char('d') | KeyCode::Delete if d.yt_row > CLEAN => self.delete_cached(),
@@ -535,6 +543,9 @@ impl App {
             Hit::SettingsRow(i) if d.page() == YOUTUBE => {
                 if d.yt_row == i && i == crate::ui::settings_dialog::PROFILE {
                     d.picker = Some(crate::ui::settings_dialog::ProfilePicker::new(&self.yt_profile));
+                }
+                if d.yt_row == i && i == crate::ui::settings_dialog::SC_USER {
+                    d.adding = Some(Field::new(&self.sc_user));
                 }
                 d.yt_row = i;
             }

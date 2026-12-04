@@ -206,8 +206,12 @@ and fix them here.
   in fragmented MP4 over HLS (yt-dlp's own downloader, no ffmpeg), play while they
   download, and are kept in `~/.cache/tuinamp/soundcloud/<id>.m4a`. Links play when
   pasted (looked up first: they name a page, not an id). Go+ songs (a 30-second
-  preview only) are left out. No SoundCloud playlist search (yt-dlp has none) nor
-  sign-in.
+  preview only) are left out. No SoundCloud playlist search (yt-dlp has none).
+- Done: a SoundCloud user (Settings → Online, `[soundcloud] user`), whose Likes and
+  Playlists show in the sidebar under Online. Their songs come in one by one (each
+  looked up for its length, ~0.6 s), playable as they come; opening another list
+  stops it. Signed in through the YouTube profile's browser, for private playlists.
+  Go+ songs in full (needs the subscription's sign-in on every download): later.
 - Later: YouTube Music's own song search (real artist / album, not the channel),
   seeking before the download is done, clearing the cache.
 
