@@ -599,8 +599,8 @@ impl App {
                 if q.is_empty() {
                     return;
                 }
-                if let Some(track) = crate::online::track_from_link(&q) {
-                    return self.play_link(track);
+                if let Some(link) = crate::online::song_link(&q) {
+                    return self.play_link(link);
                 }
                 self.yt_play_found = None;
                 self.yt_open = None;
@@ -629,30 +629,34 @@ impl App {
         }
     }
 
-    /// Play a YouTube link: look the video up (its title and length; it
-    /// starts downloading meanwhile), show it in the Youtube tab as the
-    /// only result, and play it once it's in.
-    pub(crate) fn play_link(&mut self, track: crate::online::TrackId) {
+    /// Play a link to a song: look it up (its title and length; a YouTube
+    /// video starts downloading meanwhile), show it in the Youtube tab as
+    /// the only result, and play it once it's in.
+    pub(crate) fn play_link(&mut self, link: crate::online::SongLink) {
         self.main_tab = 2;
         self.focus = Focus::Library(self.last_lib_pane);
         self.yt_typing = false;
         self.yt_filtering = false;
         self.yt_open = None;
         self.yt_filter.clear();
-        self.yt_query = track.link();
+        self.yt_query = link.url.clone();
         self.yt_query_lists = false;
         self.yt_searching = true;
         self.yt_play_found = Some(self.yt_query.clone());
         self.status = t!("Looking up the YouTube link…").into();
-        self.yt.fetch(&track);
-        self.yt.lookup(&self.yt_query, &track);
+        // A SoundCloud link names its page: which song it is (so what to
+        // fetch) is known once it's looked up.
+        if let Some(track) = &link.track {
+            self.yt.fetch(track);
+        }
+        self.yt.lookup(&self.yt_query, &link);
     }
 
     /// Ctrl+v: play the YouTube link on the clipboard.
     pub(crate) fn play_clipboard(&mut self) {
         match crate::system::clipboard::paste() {
-            Ok(text) => match crate::online::track_from_link(&text) {
-                Some(track) => self.play_link(track),
+            Ok(text) => match crate::online::song_link(&text) {
+                Some(link) => self.play_link(link),
                 None => self.status = t!("There's no YouTube link on the clipboard").into(),
             },
             Err(e) => self.status = t!("Clipboard: {e}", e = e),
@@ -663,8 +667,12 @@ impl App {
     /// playlist or queue row), or of the playing one from the Player.
     pub(crate) fn copy_link(&mut self) {
         let (path, title) = match self.focus {
-            Focus::Library(_) if self.main_tab == 2 => match self.selected_song_entry() {
-                Some(e) => (e.path, e.title),
+            Focus::Library(_) if self.main_tab == 2 => match self.yt_state.selected().and_then(|i| self.yt_results.get(i)) {
+                // A result knows its page.
+                Some(song) => {
+                    let (url, title) = (song.url.clone(), song.title.clone());
+                    return self.copy(&url, title);
+                }
                 None => return self.status = t!("Nothing to copy").into(),
             },
             Focus::Playlist if self.playlist_tab != 1 => {
@@ -683,10 +691,15 @@ impl App {
                 _ => return self.status = t!("Nothing to copy").into(),
             },
         };
-        let Some(track) = crate::online::track_of(&path) else {
+        let Some(link) = crate::online::link_of(&path) else {
             return self.status = t!("That's not a YouTube song: it has no link").into();
         };
-        self.status = match crate::system::clipboard::copy(&track.link()) {
+        self.copy(&link, title);
+    }
+
+    /// Copy `link`, the link to the song `title`.
+    fn copy(&mut self, link: &str, title: String) {
+        self.status = match crate::system::clipboard::copy(link) {
             Ok(_) if title.is_empty() => t!("Copied its YouTube link").into(),
             Ok(_) => t!("Copied the link to “{title}”", title = title),
             Err(e) => t!("Clipboard: {e}", e = e),
@@ -705,9 +718,13 @@ impl App {
         }
         let mut q = Playlist::default();
         if self.yt_open.is_some() {
+            self.yt_results.iter().for_each(crate::online::remember_song);
             q.add(self.yt_results.iter().map(song_entry));
             q.current = self.yt_state.selected().filter(|&i| i < q.len());
         } else {
+            if let Some(song) = self.yt_state.selected().and_then(|i| self.yt_results.get(i)) {
+                crate::online::remember_song(song);
+            }
             q.add([entry]);
         }
         self.library_order = q.entries.iter().map(|e| e.path.clone()).collect();
@@ -724,6 +741,9 @@ impl App {
             return;
         };
         let title = entry.title.clone();
+        if let Some(song) = self.yt_state.selected().and_then(|i| self.yt_results.get(i)) {
+            crate::online::remember_song(song);
+        }
         self.prefetch(std::slice::from_ref(&entry));
         self.status = if self.playlist.add([entry]) == 1 {
             t!("Added “{title}”", title = title)

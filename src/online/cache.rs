@@ -1,13 +1,16 @@
 //! The songs fetched, each source's in a folder of its own
 //! (`Source::cache_dir`).
 //!
-//! Next to each `<id>.m4a` there's an `<id>.info` with its title and
-//! channel (two lines), so Settings can say what's there; the folder
-//! itself only has ids. When a song was last played is the `.m4a`'s
+//! Next to each `<id>.m4a` there's an `<id>.info` with its title,
+//! channel and page (a line each), so Settings can say what's there and
+//! its link can be copied; the folder itself only has ids. (The page can
+//! be missing: older versions saved two lines, and a song played from a
+//! playlist has only its title and channel at hand. A YouTube song's link
+//! is made from its id anyway.) When a song was last played is the `.m4a`'s
 //! modified time: the app sets it each time the song is loaded (`touch`).
 //! That needs no database, and copying the folder elsewhere keeps it.
 
-use super::{Source, TrackId, track_of};
+use super::{Song, Source, TrackId, track_of};
 use std::{
     collections::HashSet,
     fs::File,
@@ -54,6 +57,40 @@ pub fn remember(path: &Path, title: &str, channel: &str) {
     if !info.exists() && !title.is_empty() && std::fs::create_dir_all(&dir).is_ok() {
         let _ = std::fs::write(&info, format!("{}\n{}\n", one_line(title), one_line(channel)));
     }
+}
+
+/// Save what's known of `song`: its title and channel, and its page, if
+/// those aren't saved yet (a page is added to an `.info` that has none).
+/// Doesn't count as playing it. For a song about to be played or added:
+/// a playlist keeps only its title and channel.
+pub fn remember_song(song: &Song) {
+    remember_song_in(&song.track.source.cache_dir(), song);
+}
+
+fn remember_song_in(dir: &Path, song: &Song) {
+    let info = info_path(dir, &song.track.id);
+    if page_in(dir, &song.track.id).is_none()
+        && !song.title.is_empty()
+        && song.track.is_valid()
+        && std::fs::create_dir_all(dir).is_ok()
+    {
+        let text = format!("{}\n{}\n{}\n", one_line(&song.title), one_line(&song.channel), one_line(&song.url));
+        let _ = std::fs::write(&info, text);
+    }
+}
+
+/// The page saved in the `.info` of `id`, in `dir`.
+fn page_in(dir: &Path, id: &str) -> Option<String> {
+    let info = std::fs::read_to_string(info_path(dir, id)).ok()?;
+    info.lines().nth(2).filter(|l| l.starts_with("https://")).map(String::from)
+}
+
+/// The link to share the song at `path`: its page if that was saved (see
+/// `remember_song`), else the address it's fetched from. `None` if it's
+/// not an online song.
+pub fn link_of(path: &Path) -> Option<String> {
+    let track = track_of(path)?;
+    Some(page_in(&track.source.cache_dir(), &track.id).unwrap_or_else(|| track.url()))
 }
 
 fn one_line(s: &str) -> String {
@@ -214,6 +251,28 @@ mod tests {
         assert_eq!(clean_in(&dir, Source::Youtube, 30, &keep, now), (1, 100));
         assert_eq!(ids(&cached_in(&dir, Source::Youtube)), ["new________", "kept_______"]);
         assert!(!info_path(&dir, "old________").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keeps_the_page() {
+        let dir = cache_dir_for("page");
+        let song = |title: &str| Song {
+            track: TrackId::new(Source::Soundcloud, "482248920"),
+            title: title.into(),
+            channel: "HephestosMusic".into(),
+            secs: 238,
+            url: "https://soundcloud.com/hephestosmusic/super-mario-world-game-over".into(),
+        };
+        // An older `.info`, without the page: the page is added.
+        std::fs::write(info_path(&dir, "482248920"), "Old title\nChannel\n").unwrap();
+        assert_eq!(page_in(&dir, "482248920"), None);
+        remember_song_in(&dir, &song("Super Mario World Game Over"));
+        assert_eq!(page_in(&dir, "482248920").as_deref(), Some("https://soundcloud.com/hephestosmusic/super-mario-world-game-over"));
+        // With one: left as it is.
+        remember_song_in(&dir, &song("Another title"));
+        let info = std::fs::read_to_string(info_path(&dir, "482248920")).unwrap();
+        assert!(info.starts_with("Super Mario World Game Over\nHephestosMusic\n"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

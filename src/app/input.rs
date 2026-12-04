@@ -15,8 +15,8 @@ impl App {
     /// search with it.
     pub(crate) fn on_paste(&mut self, text: &str) {
         if !self.input_open() {
-            if let Some(track) = crate::online::track_from_link(text) {
-                return self.play_link(track);
+            if let Some(link) = crate::online::song_link(text) {
+                return self.play_link(link);
             }
             if self.main_tab == 2 && matches!(self.focus, Focus::Library(_)) && !text.trim().is_empty() {
                 self.start_yt_search();

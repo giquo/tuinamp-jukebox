@@ -1,6 +1,6 @@
 //! Online songs: search a site's catalogue and fetch a song's audio, both
 //! through `yt-dlp`, which has to be installed and on the PATH. Each site
-//! is a `Source` (see `source`); for now that's YouTube.
+//! is a `Source` (see `source`): YouTube and SoundCloud.
 //!
 //! No API key: the search is the one anybody gets on the site. With a
 //! profile (Settings → YouTube) the Youtube tab also lists your own likes,
@@ -39,11 +39,12 @@
 //! channel, which `App` polls every frame, like the library scan.
 
 mod cache;
+mod soundcloud;
 mod source;
 pub mod youtube;
 
-pub use cache::{Cached, cached, clean, remember, remove, size, touch};
-pub use source::{Source, TrackId, is_online, track_from_link, track_of};
+pub use cache::{Cached, cached, clean, link_of, remember, remember_song, remove, size, touch};
+pub use source::{SongLink, Source, TrackId, is_online, song_link, track_of};
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -63,8 +64,8 @@ const RESULTS: usize = 25;
 
 /// What `--print` asks for each song: tab-separated, the title last as
 /// it's the one that could have a tab in it. Playlists give the uploader
-/// where a search gives the channel.
-const SONG_LINE: &str = "%(id)s\t%(duration)s\t%(channel,uploader)s\t%(title)s";
+/// where a search gives the channel (and SoundCloud only the uploader).
+const SONG_LINE: &str = "%(id)s\t%(duration)s\t%(channel,uploader)s\t%(webpage_url)s\t%(title)s";
 
 /// One search result.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,6 +76,8 @@ pub struct Song {
     /// plain search gives.
     pub channel: String,
     pub secs: u32,
+    /// Its page, to share it (see `link_of`).
+    pub url: String,
 }
 
 /// The folder every source's songs are cached in, each in a folder of its
@@ -230,12 +233,13 @@ impl Online {
         });
     }
 
-    /// Look up one song (title, channel, length). It comes back as a
-    /// `Found` with `query` and that one song.
-    pub fn lookup(&self, query: &str, track: &TrackId) {
-        let (tx, query, track) = (self.tx.clone(), query.to_string(), track.clone());
+    /// Look up the song a link points to (title, channel, length, and
+    /// which song it is). It comes back as a `Found` with `query` and
+    /// that one song.
+    pub fn lookup(&self, query: &str, link: &SongLink) {
+        let (tx, query, link) = (self.tx.clone(), query.to_string(), link.clone());
         thread::spawn(move || {
-            let result = run_lookup(&track);
+            let result = run_lookup(link.source, &link.url);
             let _ = tx.send(Event::Found { query, result });
         });
     }
@@ -253,9 +257,12 @@ impl Online {
         let tx = self.tx.clone();
         thread::spawn(move || {
             for track in tracks {
-                let Ok(songs) = run_lookup(&track) else { continue };
+                if !track.is_valid() {
+                    continue;
+                }
+                let Ok(songs) = run_lookup(track.source, &track.url()) else { continue };
                 let Some(song) = songs.into_iter().next() else { continue };
-                remember(&track.path(), &song.title, &song.channel);
+                remember_song(&song);
                 let event = Event::Named { track, title: song.title, channel: song.channel };
                 if tx.send(event).is_err() {
                     return;
@@ -382,22 +389,41 @@ fn run_search(source: Source, query: &str) -> Result<Vec<Song>, String> {
     Ok(parse_results(source, &String::from_utf8_lossy(&out.stdout)))
 }
 
-fn run_lookup(track: &TrackId) -> Result<Vec<Song>, String> {
-    if !track.is_valid() {
-        return Err(t!("not a YouTube video id: {id}", id = track.id));
+/// The id isn't one `track`'s source gives: a path or a link gone wrong.
+fn invalid(track: &TrackId) -> String {
+    match track.source {
+        Source::Youtube => t!("not a YouTube video id: {id}", id = track.id),
+        Source::Soundcloud => t!("not a SoundCloud song id: {id}", id = track.id),
+    }
+}
+
+/// Why a Go+ song can't be played (see `soundcloud`).
+fn preview_only() -> String {
+    t!("SoundCloud only has a 30-second preview of that song (it's for Go+ subscribers)").into()
+}
+
+/// The song at `url` (a link of `source`'s, tidied up by `song_link`, or
+/// a `TrackId::url`).
+fn run_lookup(source: Source, url: &str) -> Result<Vec<Song>, String> {
+    // Only addresses we made: nothing that yt-dlp could take for an option.
+    if !url.starts_with("https://") {
+        return Err(t!("not a link to a song: {url}", url = url));
     }
     // `--no-playlist`: a watch?v=…&list=… link is the video, not its list.
     let out = yt_dlp()
         .args(["--no-playlist", "--no-warnings", "--skip-download", "--print", SONG_LINE])
-        .arg(track.link())
+        .arg(url)
         .output()
         .map_err(not_installed)?;
     if !out.status.success() {
         return Err(failure(&out));
     }
-    let songs = parse_results(track.source, &String::from_utf8_lossy(&out.stdout));
+    let songs = parse_results(source, &String::from_utf8_lossy(&out.stdout));
     if songs.is_empty() {
-        return Err(t!("that video is a live stream, which can't be played yet").into());
+        return Err(match source {
+            Source::Youtube => t!("that video is a live stream, which can't be played yet").into(),
+            Source::Soundcloud => preview_only(),
+        });
     }
     Ok(songs)
 }
@@ -406,13 +432,18 @@ fn run_lookup(track: &TrackId) -> Result<Vec<Song>, String> {
 fn parse_results(source: Source, text: &str) -> Vec<Song> {
     text.lines()
         .filter_map(|line| {
-            let mut f = line.splitn(4, '\t');
-            let (id, secs, channel, title) = (f.next()?, f.next()?, f.next()?, f.next()?);
+            let mut f = line.splitn(5, '\t');
+            let (id, secs, channel, url, title) = (f.next()?, f.next()?, f.next()?, f.next()?, f.next()?);
             // Live streams have no duration ("NA"), and can't be fetched
-            // as a file anyway.
-            let secs = secs.parse::<f64>().ok().filter(|s| *s > 0.0)? as u32;
-            source.valid_id(id).then(|| Song {
-                track: TrackId::new(source, id),
+            // as a file anyway; nor can SoundCloud's previews.
+            let secs = secs.parse::<f64>().ok().filter(|&s| source.playable(s))? as u32;
+            if !source.valid_id(id) {
+                return None;
+            }
+            let track = TrackId::new(source, id);
+            Some(Song {
+                url: if url.starts_with("https://") { url.into() } else { track.url() },
+                track,
                 title: title.trim().into(),
                 channel: if channel == "NA" { String::new() } else { channel.into() },
                 secs,
@@ -427,7 +458,7 @@ fn parse_results(source: Source, text: &str) -> Vec<Song> {
 /// song never looks like a finished one.
 fn run_fetch(track: &TrackId, download: &Download) -> Result<(), String> {
     if !track.is_valid() {
-        return Err(t!("not a YouTube video id: {id}", id = track.id));
+        return Err(invalid(track));
     }
     let dir = track.source.cache_dir();
     std::fs::create_dir_all(&dir).map_err(|e| t!("can't create {dir}: {e}", dir = dir.display(), e = e))?;
@@ -435,7 +466,8 @@ fn run_fetch(track: &TrackId, download: &Download) -> Result<(), String> {
     let mut file = File::create(part).map_err(|e| t!("can't write {file}: {e}", file = part.display(), e = e))?;
     let mut child = yt_dlp()
         .args(["--no-playlist", "--no-warnings", "--quiet", "--no-progress", "-f", track.source.format(), "-o", "-"])
-        .arg(track.link())
+        .args(track.source.fetch_args())
+        .arg(track.url())
         .spawn()
         .map_err(not_installed)?;
     // Read stderr on the side: if nobody did, a chatty yt-dlp could fill
@@ -467,7 +499,11 @@ fn run_fetch(track: &TrackId, download: &Download) -> Result<(), String> {
     let errors = errors.join().unwrap_or_default();
     let result = copied.and_then(|()| {
         if !status.success() {
-            return Err(last_error(&errors).unwrap_or_else(|| t!("yt-dlp failed ({status})", status = status)));
+            return Err(match last_error(&errors) {
+                Some(e) if track.source == Source::Soundcloud && soundcloud::preview_only(&e) => preview_only(),
+                Some(e) => e,
+                None => t!("yt-dlp failed ({status})", status = status),
+            });
         }
         if download.state.lock().unwrap().written == 0 {
             return Err(t!("yt-dlp finished but sent nothing").into());
@@ -490,18 +526,42 @@ mod tests {
     fn parses_print_lines() {
         let got = parse_results(
             Source::Youtube,
-            "FGBhQbmPwH8\t322\tDaft Punk\tDaft Punk - One More Time\n\
-             live1234567\tNA\tSomeone\tA live stream\n\
-             bad\t10\tX\tToo short an id\n\
-             A2VpR8HahKc\t321.0\tNA\tTitle\twith a tab\n",
+            "FGBhQbmPwH8\t322\tDaft Punk\thttps://www.youtube.com/watch?v=FGBhQbmPwH8\tDaft Punk - One More Time\n\
+             live1234567\tNA\tSomeone\tNA\tA live stream\n\
+             bad\t10\tX\tNA\tToo short an id\n\
+             A2VpR8HahKc\t321.0\tNA\tNA\tTitle\twith a tab\n",
         );
         assert_eq!(
             got,
             vec![
-                Song { track: TrackId::new(Source::Youtube, "FGBhQbmPwH8"), title: "Daft Punk - One More Time".into(), channel: "Daft Punk".into(), secs: 322 },
-                Song { track: TrackId::new(Source::Youtube, "A2VpR8HahKc"), title: "Title\twith a tab".into(), channel: String::new(), secs: 321 },
+                Song {
+                    track: TrackId::new(Source::Youtube, "FGBhQbmPwH8"),
+                    title: "Daft Punk - One More Time".into(),
+                    channel: "Daft Punk".into(),
+                    secs: 322,
+                    url: "https://www.youtube.com/watch?v=FGBhQbmPwH8".into(),
+                },
+                Song {
+                    track: TrackId::new(Source::Youtube, "A2VpR8HahKc"),
+                    title: "Title\twith a tab".into(),
+                    channel: String::new(),
+                    secs: 321,
+                    url: "https://www.youtube.com/watch?v=A2VpR8HahKc".into(),
+                },
             ]
         );
+        // SoundCloud's: the uploader as the channel, its page as the
+        // link, and no Go+ previews (exactly 30 s).
+        let got = parse_results(
+            Source::Soundcloud,
+            "482248920\t238.544\tHephestosMusic\thttps://soundcloud.com/hephestosmusic/super-mario-world-game-over\tSuper Mario World Game Over\n\
+             1367286193\t30.0\tTaylor Swift\thttps://soundcloud.com/taylorswiftofficial/anti-hero\tAnti-Hero\n\
+             FGBhQbmPwH8\t322\tX\tNA\tA YouTube id\n",
+        );
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].track, TrackId::new(Source::Soundcloud, "482248920"));
+        assert_eq!((got[0].channel.as_str(), got[0].secs), ("HephestosMusic", 238));
+        assert_eq!(got[0].url, "https://soundcloud.com/hephestosmusic/super-mario-world-game-over");
     }
 
     /// A download into a fresh folder of its own, and a way to "download"
