@@ -21,6 +21,8 @@
 //! and titles, but not their lengths, which the player needs. Those come
 //! from looking up each song, some 0.6 s each: a list's songs come in as
 //! they're looked up (`Event::More`), so the first can play right away.
+//! Each song looked up is kept (`soundcloud-songs.txt` in the cache), so
+//! opening a list again only looks up the songs that weren't there before.
 
 use super::{
     Event, List, ListKind, Online, SONG_LINE, SongLink, Source, TrackId, failure, not_installed, parse_results,
@@ -28,7 +30,9 @@ use super::{
     yt_dlp,
 };
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader, Write},
+    path::PathBuf,
     process::Stdio,
     sync::atomic::Ordering,
     thread,
@@ -261,6 +265,30 @@ fn run_list(
     if pages.is_empty() || !wanted() {
         return Ok(Vec::new());
     }
+    let total = pages.len();
+    // Each page's place in the list, to put the songs back in that order.
+    let place: HashMap<&str, usize> = pages.iter().enumerate().map(|(i, p)| (p.as_str(), i)).collect();
+    // The songs looked up before come first, without asking yt-dlp again
+    // (see `known_lines`): only the others are looked up.
+    let known = known_lines();
+    let mut found: Vec<(usize, super::Song)> = Vec::new();
+    let mut todo = Vec::new();
+    let mut done = 0;
+    for (i, page) in pages.iter().enumerate() {
+        match known.get(page) {
+            Some(line) => {
+                done += 1;
+                found.extend(parse_results(Source::Soundcloud, line).into_iter().map(|s| (i, s)));
+            }
+            None => todo.push(page.as_str()),
+        }
+    }
+    if done > 0 {
+        more(found.iter().map(|(_, s)| s.clone()).collect(), done, total);
+    }
+    if todo.is_empty() || !wanted() {
+        return Ok(in_order(found));
+    }
     // Each song looked up, in order, its line printed as it's done.
     // `formats=…` that matches none skips asking for its formats: that
     // takes half the time, and only its length is wanted here.
@@ -275,30 +303,67 @@ fn run_list(
         .spawn()
         .map_err(not_installed)?;
     if let Some(mut stdin) = child.stdin.take() {
-        let list = pages.join("\n") + "\n";
+        let list = todo.join("\n") + "\n";
         thread::spawn(move || {
             let _ = stdin.write_all(list.as_bytes());
         });
     }
-    let mut songs = Vec::new();
-    let mut done = 0;
     for line in BufReader::new(child.stdout.take().expect("piped")).lines() {
         let Ok(line) = line else { break };
         if !wanted() {
             let _ = child.kill();
             let _ = child.wait();
-            return Ok(songs);
+            return Ok(in_order(found));
         }
-        // A Go+ song's line counts as done, though it's left out.
+        // A Go+ song's line counts as done, though it's left out. Either
+        // way it's remembered, so it isn't looked up again.
         if line.split('\t').count() >= 5 {
             done += 1;
+            remember_line(&line);
         }
-        let found = parse_results(Source::Soundcloud, &line);
-        songs.extend(found.iter().cloned());
-        more(found, done.min(pages.len()), pages.len());
+        let at = line.split('\t').nth(3).and_then(|url| place.get(url)).copied().unwrap_or(usize::MAX);
+        let songs = parse_results(Source::Soundcloud, &line);
+        found.extend(songs.iter().cloned().map(|s| (at, s)));
+        more(songs, done.min(total), total);
     }
     let _ = child.wait();
-    Ok(songs)
+    Ok(in_order(found))
+}
+
+/// The songs in the order of their list (those of no known place last).
+fn in_order(mut found: Vec<(usize, super::Song)>) -> Vec<super::Song> {
+    found.sort_by_key(|(at, _)| *at);
+    found.into_iter().map(|(_, song)| song).collect()
+}
+
+/// Where the lines of the songs looked up are kept, one per line (see
+/// `remember_line`): a list of 400 songs takes minutes to look up, and
+/// most of them don't change between two openings of it.
+fn known_path() -> PathBuf {
+    super::cache_root().join("soundcloud-songs.txt")
+}
+
+/// The songs looked up before, by their page: each one's `SONG_LINE`, as
+/// yt-dlp printed it. Only lines with all their fields count.
+fn known_lines() -> HashMap<String, String> {
+    let Ok(text) = std::fs::read_to_string(known_path()) else { return HashMap::new() };
+    text.lines()
+        .filter(|l| l.split('\t').count() >= 5)
+        .filter_map(|l| Some((l.split('\t').nth(3)?.to_string(), l.to_string())))
+        .collect()
+}
+
+/// Keep a song's `SONG_LINE` (see `known_lines`). A song looked up is kept
+/// as it is, even if it can't be played (a Go+ preview): it's not asked
+/// about again either way.
+fn remember_line(line: &str) {
+    let path = known_path();
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{line}");
+    }
 }
 
 #[cfg(test)]
@@ -320,6 +385,20 @@ mod tests {
         assert!(check_user("soundcloud.com/discover").is_err());
         assert!(check_user("https://youtube.com/@someone").is_err());
         assert!(check_user("--exec=rm").is_err());
+    }
+
+    #[test]
+    fn puts_songs_back_in_their_list_order() {
+        let song = |id: &str| super::super::Song {
+            track: TrackId::new(Source::Soundcloud, id),
+            title: id.into(),
+            channel: String::new(),
+            secs: 100,
+            url: String::new(),
+        };
+        let found = vec![(2, song("c")), (usize::MAX, song("x")), (0, song("a"))];
+        let ids: Vec<String> = in_order(found).into_iter().map(|s| s.track.id).collect();
+        assert_eq!(ids, ["a", "c", "x"]);
     }
 
     #[test]
