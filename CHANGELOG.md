@@ -10,6 +10,27 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- SoundCloud, next to YouTube: `Tab` while typing a search goes from
+  YouTube to YouTube's playlists to SoundCloud (the label says which).
+  Its songs play while they download, add, play next and copy their link
+  like YouTube's, and a pasted SoundCloud link plays. Like YouTube, it
+  needs yt-dlp, and no ffmpeg. Go+ songs, a 30-second preview without a
+  subscription, are left out. There's no SoundCloud playlist search (yt-dlp
+  has none) nor sign-in.
+
+### Changed
+- The YouTube tab, its sidebar branch and its Settings tab are now
+  **Online**. The keys stay the same (`5`, `g y`, `␣ y …`), and so do the
+  config's names (`[youtube]`, `[keys.youtube]`).
+- Every online song shows its site's logo: in the results, the Playlist,
+  Up next and the cache in Settings.
+- [`manuals/youtube.md`](manuals/online.md) is now `manuals/online.md`.
+
+### Fixed
+- The Subscriptions icon (Nerd Font) was a zip box: it's YouTube's
+  subscriptions icon again.
+
 ## [0.14.2] - 2026-12-01
 
 Nothing new to see: the source code is reorganized.

@@ -189,7 +189,7 @@ impl App {
     /// A saved playlist's tracks, and how many of their files are missing.
     pub(crate) fn read_saved(&self, path: &std::path::Path) -> std::io::Result<(Vec<Entry>, usize)> {
         let items = crate::playlist::saved::read(path)?;
-        // YouTube songs that aren't downloaded yet aren't missing: they're
+        // Online songs that aren't downloaded yet aren't missing: they're
         // fetched when they play.
         let missing = items.iter().filter(|i| !i.path.exists() && !crate::online::is_online(&i.path)).count();
         let by_path: HashMap<&PathBuf, &crate::library::Item> =

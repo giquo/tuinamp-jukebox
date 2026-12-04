@@ -275,7 +275,7 @@ impl App {
         // search color with a thick border, so it's obvious where keys go.
         let (search, border) = if self.main_tab == 2 {
             // The Youtube tab's own search, typed in its pane.
-            (Line::from(t!(" / search YouTube… ").fg(t.dim)), Style::new().fg(t.border))
+            (Line::from(t!(" / search online… ").fg(t.dim)), Style::new().fg(t.border))
         } else if self.searching {
             (
                 Line::from(vec![

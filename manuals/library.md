@@ -183,5 +183,5 @@ saved playlists follow them.
 ---
 
 [README](../README.md) · [Player](player.md) · **Library** ·
-[Radio](radio.md) · [Youtube](youtube.md) · [Playlists](playlists.md) ·
+[Radio](radio.md) · [Online](online.md) · [Playlists](playlists.md) ·
 [Settings](settings.md)

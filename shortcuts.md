@@ -34,12 +34,12 @@ unless a row says otherwise.
 | `Ctrl+d` `Ctrl+u` | Half a page | |
 | `g g` / `G`, `Home` / `End` | Top / bottom | |
 | `Ctrl+h` `j` `k` `l` / `Ctrl+arrows` | Move between the Player, the sidebar and the view | Narrow screens: `Ctrl+h` opens the sidebar over the view |
-| `1` `2` `3` `4` `5` | Now Playing · Library · Radio · Playlists · YouTube | The sidebar's views, top to bottom |
+| `1` `2` `3` `4` `5` | Now Playing · Library · Radio · Playlists · Online | The sidebar's views, top to bottom |
 | `g n` | Now Playing | Again (or `Esc` in it): back to where you were |
 | `g a` `g l` | Artists / Albums | |
 | `g w` `g h` `g u` | Recently Added / Recently Played / Never Played | |
-| `g r` `g p` `g s` `g y` | Radio / Playlist / Saved playlists / YouTube | |
-| `g c` | Go to the current track | Its album, its playlist row, the YouTube results, or Now Playing |
+| `g r` `g p` `g s` `g y` | Radio / Playlist / Saved playlists / Online | |
+| `g c` | Go to the current track | Its album, its playlist row, the Online results, or Now Playing |
 | `g 0` … `g 9` | Jump to 0 %, 10 % … 90 % of the track | The seek bar marks where while `g` waits |
 
 After `g` or `Space`, a panel at the bottom lists every key that can follow; tap one to
@@ -58,7 +58,7 @@ do it.
 
 | Keys | Does | Notes |
 |---|---|---|
-| `/` | Search the library | Playlist: find in it. YouTube: search YouTube, or filter the open list |
+| `/` | Search the library | Playlist: find in it. Online: search YouTube or SoundCloud, or filter the open list |
 | `Esc` | Clear the search | |
 | `Enter` / `l` · `h` / `Backspace` | Open an artist · back to the artists | |
 | `}` / `{` | Next album / this album's start (from there, the one before) | |
@@ -121,7 +121,7 @@ Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:`
 ## Play next
 
 `e`, anywhere, marks the selection (a track, an artist, a VISUAL selection, a playlist row,
-a saved playlist, a YouTube song) to play right after the current track, in the order
+a saved playlist, an online song) to play right after the current track, in the order
 marked. Now Playing's Up next shows them.
 
 ## Radio (`g r`)
@@ -138,21 +138,21 @@ marked. Now Playing's Up next shows them.
 | `r` | Record from now · again: stop |
 | `R` | Record from minutes back |
 
-## YouTube (`g y`)
+## Online (`g y`)
 
 | Keys | Does | Notes |
 |---|---|---|
-| `/` | Search YouTube | On an open list: filter its songs |
-| `Tab` (typing the search) | Songs or playlists | The label says SEARCH or PLAYLISTS |
+| `/` | Search YouTube or SoundCloud | On an open list: filter its songs |
+| `Tab` (typing the search) | YouTube → YouTube's playlists → SoundCloud | The label says which |
 | `Enter` | Play the song | On a list's song: the rest of the list follows. On a playlist found: open it |
 | `Esc` | Clear the filter | Then, on a playlist found: back to the playlists |
-| `Enter` (sidebar) | Open one of your lists | On the profile: choose another |
+| `Enter` (sidebar) | Open one of your YouTube lists | On the profile: choose another |
 | `p` | Add to the playlist | |
 | `e` | Play next | |
 | `y` | Copy the song's link | Also in the Playlist and the Player (the one playing) |
-| `Ctrl+v` / `␣ y v` | Play the YouTube link on the clipboard | Pasting a link plays it too |
+| `Ctrl+v` / `␣ y v` | Play the YouTube or SoundCloud link on the clipboard | Pasting a link plays it too |
 | `c` (while loading) | Whether it starts once it's in | |
-| `␣ y s` | Search YouTube, from anywhere | |
+| `␣ y s` | Search online, from anywhere | |
 | `␣ y p` | Choose your profile | |
 | `␣ y u` | Load your lists again | |
 | `␣ y n` | Next profile used | |
@@ -182,7 +182,7 @@ names each file after its tags as saved, in the same folder, with the track as
 | Keys | Where | Does |
 |---|---|---|
 | `Tab` / `Shift+Tab`, `1`–`5` | Everywhere | Next / previous tab, or straight to one |
-| `l` `→` / `h` `←` | Everywhere but a YouTube cache row | Next / previous tab |
+| `l` `→` / `h` `←` | Everywhere but an Online cache row | Next / previous tab |
 | `Esc` / `q` | Everywhere | Close |
 | `j` `k`, `g` `G` | General | Move, across Music folders, Recordings and Player |
 | `a` / `d` | General: Music folders | Add / remove a music folder |
@@ -194,12 +194,12 @@ names each file after its tags as saved, in the same folder, with the track as
 | `Enter`, `d`, `-` `+` | General: Recordings | Edit the recordings folder, default folder, minutes back |
 | `-` `+`, `d` | General: Player | Fade ±0.1 s, off |
 | `Enter` | General: Player → Larry moves | Larry's blinks and smiles on / off |
-| `Enter`, `d` | YouTube: Profile | Choose the profile, none |
-| `-` `+` | YouTube: Clean up | Days unplayed |
-| `d` / `D` | YouTube: cache | Delete the song / delete all |
-| `s` / `S` | YouTube: cache | Sort by title → size → played / reverse |
-| `h` `l` `←` `→` | YouTube: a cached song | Scroll its name |
-| `u` | YouTube | Read the cache again |
+| `Enter`, `d` | Online: Profile | Choose the profile, none |
+| `-` `+` | Online: Clean up | Days unplayed |
+| `d` / `D` | Online: cache | Delete the song / delete all |
+| `s` / `S` | Online: cache | Sort by title → size → played / reverse |
+| `h` `l` `←` `→` | Online: a cached song | Scroll its name |
+| `u` | Online | Read the cache again |
 | `j` `k`, `Enter` | Language | Move, switch to it |
 
 ## Dialogs
@@ -262,15 +262,15 @@ but they're the ones most likely to surprise:
 
 - **`h` `l`**: seek (Player), scroll columns (track lists), back to the artists / open
   one, close / open a sidebar branch, switch tabs (Settings), scroll a name (Settings →
-  YouTube cache), back out of the profile picker.
+  Online cache), back out of the profile picker.
 - **`c` `x`**: play/pause and stop, but on Radio stop and play again (live radio
   can't pause).
 - **`e`**: play next everywhere, but edit on Radio.
 - **`a`**: artist / album artist, but append (saved playlists) and add a station (Radio).
 - **`u`**: rescan the library, read the Settings cache again.
-- **`s`**: shuffle, but sort in Settings → YouTube cache.
+- **`s`**: shuffle, but sort in Settings → Online cache.
 - **`P`**: paste before (Playlist).
-- **`y`**: copy a YouTube link, and "yes" in dialogs.
+- **`y`**: copy an online song's link, and "yes" in dialogs.
 - **`b` / `B`** are new and global; nothing else used them. `B` is a little far from `b`
   in meaning (a dialog rather than a toggle).
 - **`[` `]` `Backspace`** are new and global. `Backspace` only resets speed in NORMAL

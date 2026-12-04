@@ -1,22 +1,23 @@
-# Youtube
+# Online
 
 **Contents**
 
 - [Searching and playing](#searching-and-playing)
   - [Playlists](#playlists)
-- [Your likes and playlists](#your-likes-and-playlists)
+  - [SoundCloud](#soundcloud)
+- [Your YouTube likes and playlists](#your-youtube-likes-and-playlists)
   - [Subscriptions and History](#subscriptions-and-history)
   - [The heart](#the-heart)
   - [Signing in](#signing-in)
 - [The cache](#the-cache)
 
-YouTube, in the sidebar (`5`, or `g y`), searches YouTube and plays its
-songs like any other. It's optional: it needs [yt-dlp](https://github.com/yt-dlp/yt-dlp)
-installed and on the `PATH`, and everything else in TUInamp works without
-it.
+Online, in the sidebar (`5`, or `g y`), searches YouTube and SoundCloud
+and plays their songs like any other. It's optional: it needs
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) installed and on the `PATH`,
+and everything else in TUInamp works without it.
 
 There's no official way for a player to do this, so TUInamp asks yt-dlp,
-which reads YouTube the way a browser does. When YouTube changes
+which reads both sites the way a browser does. When one of them changes
 something, updating yt-dlp (`yt-dlp -U`, or your package manager) usually
 fixes it.
 
@@ -24,16 +25,18 @@ fixes it.
 
 | Keys | Does |
 |---|---|
-| `/` | Search YouTube (on an open list: filter its songs) · `␣ y s` searches from anywhere |
-| `Tab` (while typing) | Search playlists instead of songs, and back |
+| `/` | Search (on an open list: filter its songs) · `␣ y s` searches from anywhere |
+| `Tab` (while typing) | Where to search: YouTube, YouTube's playlists, SoundCloud, and round again |
 | `Enter` | Play the song |
 | `p` | Add it to the playlist |
 | `e` | Play it next |
 | `y` | Copy the song's link |
-| `Ctrl+v` / `␣ y v` | Play the YouTube link you copied |
+| `Ctrl+v` / `␣ y v` | Play the YouTube or SoundCloud link you copied |
 
-Pasting a link into the terminal plays it too. `y` also copies the link
-of a YouTube song in the Playlist, or the one playing.
+The label before what you type says where it searches (**YOUTUBE**,
+**YOUTUBE PLAYLISTS**, **SOUNDCLOUD**), and it stays that way for the next
+search. Pasting a link into the terminal plays it too. `y` also copies
+the link of an online song in the Playlist, or the one playing.
 
 The first time a song plays, yt-dlp downloads its sound. It starts
 playing as soon as a few seconds are in; seeking works once it's all
@@ -41,15 +44,16 @@ there. While it loads, `c` says whether it should start playing when it's
 ready. After that it plays from the copy on disk, like a file, even
 offline.
 
-The Playlist, saved playlists and Up next mark YouTube songs with
-YouTube's logo. They can be saved in playlists like any track. In the
+The results, the Playlist, saved playlists and Up next mark each online
+song with its site's logo. They can be saved in playlists like any track. In the
 results, a floppy disk marks the songs already downloaded and kept, and
 `…` the ones downloading.
 
 ### Playlists
 
-`Tab` while typing a search switches it to playlists (the label says
-**PLAYLISTS**). The results are playlists, with whose they are:
+`Tab` while typing a search switches it to YouTube's playlists (the label
+says **YOUTUBE PLAYLISTS**). The results are playlists, with whose they
+are:
 
 | Keys | Does |
 |---|---|
@@ -61,12 +65,27 @@ Its songs play, add (`p`) and play next (`e`) like any others, and
 `Enter` on one plays the rest of the playlist after it. No sign-in is
 needed for a public playlist.
 
-## Your likes and playlists
+### SoundCloud
 
-Signed in, YouTube opens in the sidebar to the profile in use, your
-**Liked videos**, **Liked music**, **Watch later**, **Subscriptions**,
-**History** and, under **Playlists**, yours (asked for the first time the
-branch opens).
+`Tab` once more while typing searches SoundCloud (the label says
+**SOUNDCLOUD**). Its songs play, add and copy like YouTube's. A
+SoundCloud link (`soundcloud.com/<artist>/<song>`, or a share link from
+`on.soundcloud.com`) plays when pasted, like a YouTube one: TUInamp looks
+it up first, so it takes a second longer to start.
+
+SoundCloud has no playlist search here (yt-dlp can't do one), and no
+sign-in: your likes and playlists are YouTube's only.
+
+Songs of SoundCloud Go+ (most of the big labels') are only a 30-second
+preview without a subscription. Searches leave them out, and a link to
+one says so instead of playing the preview.
+
+## Your YouTube likes and playlists
+
+Signed in, Online opens in the sidebar to the profile in use (after
+YouTube's logo), your **Liked videos**, **Liked music**, **Watch later**,
+**Subscriptions**, **History** and, under **Playlists**, yours (asked for
+the first time the branch opens).
 
 | Keys | Does |
 |---|---|
@@ -102,7 +121,7 @@ TUInamp opens. Opening Liked videos brings in the newest likes at once.
 
 ### Signing in
 
-TUInamp never asks for your password. Settings → YouTube → Profile
+TUInamp never asks for your password. Settings → Online → Profile
 (`␣ y p` from anywhere) picks where yt-dlp takes your sign-in from:
 
 - **A browser** you're signed in to YouTube with: the picker lists the
@@ -126,9 +145,10 @@ a list are left out.
 
 ## The cache
 
-Downloaded songs are kept in `~/.cache/tuinamp/youtube/` (on Windows,
-`%LOCALAPPDATA%\tuinamp\youtube\`). Settings → YouTube lists them, with
-their size and when each last played, and the total:
+Downloaded songs are kept in `~/.cache/tuinamp/`, YouTube's in
+`youtube/` and SoundCloud's in `soundcloud/` (on Windows,
+`%LOCALAPPDATA%\tuinamp\`). Settings → Online lists them all, each with
+its site's logo, its size and when it last played, and the total:
 
 | Keys | Does |
 |---|---|
@@ -142,5 +162,5 @@ A deleted song is downloaded again the next time it plays.
 ---
 
 [README](../README.md) · [Player](player.md) · [Library](library.md) ·
-[Radio](radio.md) · **Youtube** · [Playlists](playlists.md) ·
+[Radio](radio.md) · **Online** · [Playlists](playlists.md) ·
 [Settings](settings.md)

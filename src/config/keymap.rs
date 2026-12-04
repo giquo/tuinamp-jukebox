@@ -120,7 +120,7 @@ actions! {
     TabLibrary: Global "tab_library" ["2"] "Library";
     TabRadio: Global "tab_radio" ["3"] "Radio";
     TabPlaylists: Global "tab_playlists" ["4"] "Playlists";
-    TabYoutube: Global "tab_youtube" ["5"] "YouTube";
+    TabYoutube: Global "tab_youtube" ["5"] "Online";
     GoCurrent: Global "go_current" ["g c"] "current track";
     GoNowPlaying: Global "go_now_playing" ["g n"] "now playing";
     GoArtists: Global "go_artists" ["g a"] "artists";
@@ -131,7 +131,7 @@ actions! {
     GoRadio: Global "go_radio" ["g r"] "radio";
     GoPlaylist: Global "go_playlist" ["g p"] "playlist";
     GoSaved: Global "go_saved" ["g s"] "saved playlists";
-    GoYoutube: Global "go_youtube" ["g y"] "YouTube";
+    GoYoutube: Global "go_youtube" ["g y"] "Online";
     // g 0…g 9: a tenth of the track each, like YouTube's number keys.
     Seek0: Global "seek_0" ["g 0"] "go to 0%";
     Seek1: Global "seek_1" ["g 1"] "go to 10%";
@@ -249,7 +249,7 @@ const GROUPS: &[(&str, &str, &str)] = &[
     ("Space q", " QUEUE ", "queue…"),
     ("Space s", " SORT ALBUMS ", "sort albums…"),
     ("Space t", " TAGS ", "tags…"),
-    ("Space y", " YOUTUBE ", "YouTube…"),
+    ("Space y", " ONLINE ", "online…"),
     ("g", " GO TO ", ""),
     ("d", " DELETE ", ""),
 ];
@@ -801,7 +801,7 @@ mod tests {
         assert!(next.iter().any(|(k, n)| *k == Key::parse(",").unwrap() && matches!(n, Next::Action(Action::Settings))));
         let order: Vec<String> = next.iter().map(|(k, _)| k.label(true)).collect();
         assert_eq!(order, ["p", "s", "t", "y", "v", ","]);
-        assert_eq!(map.badge(&seq("Space y")), " YOUTUBE ");
+        assert_eq!(map.badge(&seq("Space y")), " ONLINE ");
         assert_eq!(map.badge(&seq("z")), " KEYS ");
     }
 

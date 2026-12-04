@@ -48,20 +48,21 @@ impl App {
             self.body,
             focused,
             block,
-            &Glyphs::title(self.g().t_youtube, t!("Youtube")),
+            &Glyphs::title(self.g().t_online, t!("Online")),
             &position(sel.map_or(0, |i| i + 1), n),
         );
         let [query, _, body] =
             Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(body);
         let line = if self.yt_typing {
-            // What it searches, and Tab to search the other.
-            let (what, other) = if self.yt_search_lists {
-                (t!(" PLAYLISTS "), t!("  Tab: songs"))
-            } else {
-                (t!(" SEARCH "), t!("  Tab: playlists"))
+            // Where it searches, and what Tab switches to.
+            let name = |source: crate::online::Source, lists: bool| {
+                if lists { t!("{source} playlists", source = source.name()) } else { source.name().to_string() }
             };
+            let what = name(self.yt_search_source, self.yt_search_lists);
+            let (next, next_lists) = self.next_search();
+            let other = t!("  Tab: {other}", other = name(next, next_lists));
             Line::from(vec![
-                Span::from(what).bg(t.search).fg(t.on_accent).bold(),
+                Span::from(format!(" {} ", what.to_uppercase())).bg(t.search).fg(t.on_accent).bold(),
                 Span::from(" ").fg(t.search),
                 Span::from(self.yt_input.clone()).fg(t.fg).bold(),
                 Span::from("█").fg(t.search),
@@ -85,12 +86,13 @@ impl App {
             }
             Line::from(spans)
         } else if self.yt_query.is_empty() {
-            Line::from(t!(" Press / to search YouTube").fg(t.dim))
+            Line::from(t!(" Press / to search YouTube or SoundCloud").fg(t.dim))
         } else {
+            let source = self.g().source(self.yt_query_source);
             let (icon, hint) = match (found, self.yt_searching) {
-                (_, true) => (self.g().youtube, t!("  searching…")),
+                (_, true) => (source, t!("  searching…")),
                 (true, false) => (self.g().yt_playlist, t!("  playlists · Enter opens one · / new search")),
-                (false, false) => (self.g().youtube, t!("  / new search")),
+                (false, false) => (source, t!("  / new search")),
             };
             Line::from(vec![
                 Span::from(format!(" {icon} ")).fg(t.accent),
@@ -115,7 +117,7 @@ impl App {
             } else if self.yt_open.is_some() {
                 t!("Nothing playable in this list.")
             } else if self.yt_query.is_empty() {
-                t!("Search YouTube's songs with /. Enter plays one, p adds it to the playlist.")
+                t!("Search YouTube or SoundCloud with / (Tab picks which). Enter plays a song, p adds it to the playlist.")
             } else {
                 t!("Nothing found.")
             };
@@ -152,7 +154,7 @@ impl App {
                 " "
             };
             let row = Row::new(vec![
-                Cell::from(if here { self.g().play } else { self.g().youtube }),
+                Cell::from(if here { self.g().play } else { self.g().source(song.track.source) }),
                 Cell::from(title),
                 Cell::from(channel).fg(t.muted),
                 Cell::from(state).fg(t.dim),

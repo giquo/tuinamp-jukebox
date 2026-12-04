@@ -95,7 +95,7 @@ also works on a track marked to play next; those are never looped (see
 
 `E` (or a click on the Player's EQ, lit while it's on) opens it: ten bands
 an octave apart, from 31 Hz to 16 kHz, and a preamp, each ±12 dB. Every
-change is heard at once, on everything: files, YouTube and radio.
+change is heard at once, on everything: files, online songs and radio.
 
 | Keys | Does |
 |---|---|
@@ -138,7 +138,7 @@ the tracks marked to play next (`e`, marked with the queue icon), then
 the rest. Its title says where it all comes from: the library, the
 playlist (with its name), or the radio. With the Player already on top
 of the screen, Now Playing is Up next alone. Each track shows where it
-comes from: a note for a file of yours, YouTube's logo for a YouTube song.
+comes from: a note for a file of yours, its site's logo for an online song.
 
 On a phone held upright (a narrow screen taller than it is wide), Now
 Playing looks like a phone's music app: the album art (or Larry) big on
@@ -148,7 +148,7 @@ quality and the volume. Up next goes under all that when there's room.
 
 While a YouTube song plays, a heart sits next to `>|`: red if you
 haven't liked the song on YouTube, white on red if you have. It only
-shows; liking is done on YouTube. See [Youtube](youtube.md#the-heart).
+shows; liking is done on YouTube. See [Online](online.md#the-heart).
 
 ## The screen, by size
 
@@ -188,5 +188,5 @@ the sidebar and the view.
 ---
 
 [README](../README.md) · **Player** · [Library](library.md) ·
-[Radio](radio.md) · [Youtube](youtube.md) · [Playlists](playlists.md) ·
+[Radio](radio.md) · [Online](online.md) · [Playlists](playlists.md) ·
 [Settings](settings.md)

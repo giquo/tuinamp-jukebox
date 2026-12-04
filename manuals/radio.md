@@ -95,5 +95,5 @@ about 2.4 MB a minute at 320 kbps). See [Settings](settings.md).
 ---
 
 [README](../README.md) · [Player](player.md) · [Library](library.md) ·
-**Radio** · [Youtube](youtube.md) · [Playlists](playlists.md) ·
+**Radio** · [Online](online.md) · [Playlists](playlists.md) ·
 [Settings](settings.md)

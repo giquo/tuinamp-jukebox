@@ -6,7 +6,7 @@
 
 <p align="center">
   A music player for the terminal, in the spirit of Winamp and Musicmatch Jukebox.<br>
-  Your music, internet radio and YouTube, with the keyboard (vim keys) or the mouse.
+  Your music, internet radio, YouTube and SoundCloud, with the keyboard (vim keys) or the mouse.
 </p>
 
 ---
@@ -20,7 +20,7 @@ shrinks to a bar at the bottom, and the sidebar becomes a drawer; on a
 phone held upright, Now Playing looks like a phone's music app. It
 plays internet radio in every common format and records it, and, with
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) installed, searches and plays
-YouTube. It runs in any terminal on Linux, on Android through
+YouTube and SoundCloud. It runs in any terminal on Linux, on Android through
 [Termux](https://termux.dev), and on Windows.
 
 Larry, up there, is TUInamp's sheep. He stands where the album art goes
@@ -51,11 +51,12 @@ doesn't.
   Record what plays to a file, from now or from minutes back. A station
   list you edit, with an example of each format to start with.
   → [Radio manual](manuals/radio.md)
-- **YouTube** (optional, needs yt-dlp): search songs or playlists, paste
-  links, play while it downloads. Signed in through your browser: your
-  likes, Watch later, playlists, your subscriptions' latest videos and
-  your history, and a heart in the Player for the songs you've liked.
-  → [Youtube manual](manuals/youtube.md)
+- **Online** (optional, needs yt-dlp): search YouTube (songs or
+  playlists) and SoundCloud, paste links, play while it downloads.
+  Signed in to YouTube through your browser: your likes, Watch later,
+  playlists, your subscriptions' latest videos and your history, and a
+  heart in the Player for the songs you've liked.
+  → [Online manual](manuals/online.md)
 - **Playlists:** the playlist, saved playlists (`.m3u8`, so other players
   open them too), each one's tracks a click away in the sidebar, and play
   next (`e`) for what should come right after the current track. The
@@ -74,14 +75,14 @@ doesn't.
 
 The sidebar on the left picks what the screen shows: **Now Playing**,
 **Library** (Artist, Album Artist, Album, Recently Added, Recently
-Played, Never Played), **Radio**, **Playlists** and **YouTube**. The
+Played, Never Played), **Radio**, **Playlists** and **Online**. The
 view it picks is on its right.
 
 - `Ctrl+h` goes to the sidebar, `Ctrl+l` back to the view. In the
   sidebar, `j` `k` move and `Enter` opens.
 - `1`–`5` go straight to its views, top to bottom. `g` and an initial go
   to each: `g n` Now Playing, `g a` artists, `g l` albums, `g r` radio,
-  `g p` playlist, `g y` YouTube… Press `g` (or `Space`, the leader key)
+  `g p` playlist, `g y` online… Press `g` (or `Space`, the leader key)
   and a panel at the bottom shows everything that can follow.
 - `F1`, or `?` where there's no F1 (Android's keyboard), lists every key.
   Its search finds any of them, and `Enter` on one does it.
@@ -153,7 +154,7 @@ Spanish (`LEEME.txt`).
 
 ### Optional
 
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp), on the `PATH`, for YouTube.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp), on the `PATH`, for YouTube and SoundCloud.
 - A [Nerd Font](https://www.nerdfonts.com) in your terminal for the icons
   (without one, Settings → Theme `i` switches to plain symbols).
 - [kitty](https://sw.kovidgoyal.net/kitty/) or
@@ -210,7 +211,7 @@ Feel free to report, I cannot promise I'll cover everything, but I'll try my bes
 [Player](manuals/player.md) ·
 [Library](manuals/library.md) ·
 [Radio](manuals/radio.md) ·
-[Youtube](manuals/youtube.md) ·
+[Online](manuals/online.md) ·
 [Playlists](manuals/playlists.md) ·
 [Settings](manuals/settings.md)
 

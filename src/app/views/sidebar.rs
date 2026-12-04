@@ -11,8 +11,8 @@
 //!       Never Played
 //!     Radio
 //!     Playlists
-//!   ▾ YouTube
-//!       Firefox · default
+//!   ▾ Online
+//!       ▷ Firefox · default
 //!       Liked videos
 //!       Liked music
 //!       Watch later
@@ -21,10 +21,11 @@
 //! ```
 //!
 //! Moving the cursor over a local view (the library's, Radio, Playlists)
-//! shows it right away; YouTube's lists load from the network, so they
-//! open with Enter. The view shown isn't stored here: it comes from the
-//! rest of the app's state (`App::main_tab`, the library's view, …), so
-//! going somewhere by other means (`g c`, `1`-`9`) moves the marker too.
+//! shows it right away; YouTube's lists (under Online, after your YouTube
+//! profile) load from the network, so they open with Enter. The view
+//! shown isn't stored here: it comes from the rest of the app's state
+//! (`App::main_tab`, the library's view, …), so going somewhere by other
+//! means (`g c`, `1`-`9`) moves the marker too.
 
 use crate::app::*;
 use crate::ui::widgets::*;
@@ -201,12 +202,13 @@ impl App {
                 rows.push(SideRow { node: Node::PlSaved(sv.name.clone()), depth: 1, label: sv.name.clone() });
             }
         }
-        rows.push(row(Node::Youtube, 0, &Glyphs::title(g.t_youtube, t!("YouTube"))));
+        rows.push(row(Node::Youtube, 0, &Glyphs::title(g.t_online, t!("Online"))));
         if self.side.yt_open {
+            // The lists under it are YouTube's: its logo says whose.
             let profile = if self.yt_profile.is_empty() {
-                t!("No profile").to_string()
+                Glyphs::title(g.youtube, t!("No profile"))
             } else {
-                self.yt_profile_label.clone()
+                Glyphs::title(g.youtube, &self.yt_profile_label)
             };
             rows.push(SideRow { node: Node::YtProfile, depth: 1, label: profile });
             let (fixed, mine): (Vec<_>, Vec<_>) =
@@ -568,10 +570,10 @@ impl App {
             Node::PlSaved(name) => format!("{} › {name}", Glyphs::title(g.t_manage, t!("Playlists"))),
             Node::YtList(_) => format!(
                 "{} › {}",
-                Glyphs::title(g.t_youtube, t!("YouTube")),
+                Glyphs::title(g.t_online, t!("Online")),
                 self.open_list_title().unwrap_or_default()
             ),
-            _ => Glyphs::title(g.t_youtube, t!("YouTube")),
+            _ => Glyphs::title(g.t_online, t!("Online")),
         }
     }
 

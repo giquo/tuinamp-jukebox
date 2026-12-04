@@ -61,11 +61,11 @@ pub struct Settings {
     pub fade_out: u16,
     /// Crossfade between tracks, in tenths of a second (0: off).
     pub crossfade: u16,
-    /// YouTube songs not played in this many days are deleted from the
-    /// cache at startup (0: never).
+    /// Online songs (YouTube's and SoundCloud's) not played in this many
+    /// days are deleted from the cache at startup (0: never).
     pub yt_clean_days: u32,
     /// How yt-dlp signs in to list your likes and playlists: a browser's
-    /// name or a cookies file (see `youtube`). Empty: no profile.
+    /// name or a cookies file (see `online::youtube`). Empty: no profile.
     pub yt_profile: String,
     /// The profiles used before, most recent first (`P` in My YouTube
     /// switches between these and `yt_profile`).

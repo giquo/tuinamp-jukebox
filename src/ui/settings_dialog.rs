@@ -27,7 +27,7 @@ use crate::{
     online::{self, Cached, youtube::{self, BrowserProfile}},
 };
 
-pub const TABS: [&str; 5] = [n!("General"), n!("Theme"), n!("YouTube"), n!("Language"), n!("About")];
+pub const TABS: [&str; 5] = [n!("General"), n!("Theme"), n!("Online"), n!("Language"), n!("About")];
 /// Pages: what a tab shows (see `SettingsDialog::page`). General has
 /// three, its sections: the music folders, the radio's recordings and the
 /// fades, one under the other.
@@ -436,7 +436,7 @@ pub struct View {
     pub fade_out: u16,
     pub crossfade: u16,
     pub larry_animation: bool,
-    /// Days unplayed before a cached YouTube song is deleted (0: never).
+    /// Days unplayed before a cached online song is deleted (0: never).
     pub yt_clean_days: u32,
     /// The YouTube profile (empty: none), and how it's shown.
     pub yt_profile: String,
@@ -763,7 +763,8 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
         row(t!("Data"), tilde(&view.data_dir)),
         row(t!("Terminal"), view.terminal.clone()),
         Line::default(),
-        Line::from(t!("  Built with ratatui, rodio, symphonia, lofty and image; YouTube through yt-dlp.").fg(t.dim)),
+        Line::from(t!("  Built with ratatui, rodio, symphonia, lofty and image;").fg(t.dim)),
+        Line::from(t!("  YouTube and SoundCloud through yt-dlp.").fg(t.dim)),
     ];
     // Larry on top, happy, where there's room for him and all of it.
     if area.height as usize >= lines.len() + crate::ui::larry::HEIGHT as usize {
@@ -833,7 +834,7 @@ fn draw_youtube(
         [t!("  For your likes and playlists: the browser profile you're"), t!("  signed in to YouTube with, or a cookies.txt (see ?).")]
     };
     let mut lines = vec![
-        Line::from(t!(" Your account").fg(t.accent).bold()),
+        Line::from(t!(" Your YouTube account").fg(t.accent).bold()),
         profile,
         Line::from(profile_help[0].fg(t.dim)),
         Line::from(profile_help[1].fg(t.dim)),
@@ -851,7 +852,7 @@ fn draw_youtube(
         1 => t!("1 song · {size}", size = online::size(total)),
         n => t!("{n} songs · {size}", n = thousands(n), size = online::size(total)),
     };
-    let dir = shorten(&tilde(&online::Source::Youtube.cache_dir()), w.saturating_sub(summary.chars().count() + 6));
+    let dir = shorten(&tilde(&online::cache_root()), w.saturating_sub(summary.chars().count() + 6));
     let pad = w.saturating_sub(summary.chars().count() + dir.chars().count() + 5);
     lines.push(Line::from(vec![
         Span::from(format!(" {summary}")).fg(t.accent).bold(),
@@ -866,10 +867,10 @@ fn draw_youtube(
             (true, false) => "▲",
         };
         let name = t!("Song {arrow}", arrow = arrow(CacheSort::Title));
-        let pad = w.saturating_sub(SONG_RIGHT + 4 + cols(&name));
+        let pad = w.saturating_sub(SONG_RIGHT + 6 + cols(&name));
         let size = t!("{arrow} Size", arrow = arrow(CacheSort::Size));
         let played = t!("{arrow} Played", arrow = arrow(CacheSort::Played));
-        let line = format!("  {name}{}  {size:>7}  {played:>9}  ", " ".repeat(pad));
+        let line = format!("    {name}{}  {size:>7}  {played:>9}  ", " ".repeat(pad));
         lines.push(Line::from(line.fg(t.muted)));
     }
 
@@ -907,7 +908,9 @@ fn draw_youtube(
         }
     }
     d.yt_top = d.yt_top.min(songs.len().saturating_sub(room));
-    let name_cols = w.saturating_sub(SONG_RIGHT + 4);
+    // Each song after its site's icon (one column).
+    let name_cols = w.saturating_sub(SONG_RIGHT + 6);
+    let g = view.glyphs.glyphs();
     for (i, song) in songs.iter().enumerate().skip(d.yt_top).take(room) {
         let selected = d.yt_row == i + YT_ROWS;
         let name = song_name(song);
@@ -923,7 +926,7 @@ fn draw_youtube(
         let shown = fit(&skip_cols(&name, skip), name_cols, skip > 0);
         let pad = name_cols.saturating_sub(cols(&shown));
         let mut line = Line::from(vec![
-            Span::raw("  "),
+            Span::from(format!("  {} ", g.source(song.track.source))).fg(t.dim),
             Span::from(shown).fg(t.fg),
             Span::raw(" ".repeat(pad)),
             Span::from(format!("  {:>7}  {:>9}", online::size(song.bytes), ago(song.played))).fg(t.dim),

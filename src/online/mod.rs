@@ -82,7 +82,7 @@ pub struct Song {
 
 /// The folder every source's songs are cached in, each in a folder of its
 /// own (see `Source::cache_dir`).
-fn cache_root() -> PathBuf {
+pub fn cache_root() -> PathBuf {
     dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("tuinamp")
 }
 
@@ -368,7 +368,7 @@ fn failure(out: &std::process::Output) -> String {
 
 fn not_installed(e: std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::NotFound {
-        t!("yt-dlp isn't installed (it's needed for YouTube)").into()
+        t!("yt-dlp isn't installed (it's needed for YouTube and SoundCloud)").into()
     } else {
         t!("can't run yt-dlp: {e}", e = e)
     }

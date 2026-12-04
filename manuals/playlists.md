@@ -31,8 +31,8 @@ What plays next, in order:
 next.
 
 Every list of tracks (the playlist, a saved playlist's tracks, Up next)
-shows where each one comes from: a note for a file of yours, YouTube's
-logo for a YouTube song.
+shows where each one comes from: a note for a file of yours, its site's
+logo for an online song (YouTube or SoundCloud).
 
 ## Playlist
 
@@ -40,7 +40,7 @@ The list of tracks you're playing, always editable while it plays. The
 total time and number of tracks show too.
 
 Add to it from anywhere with `p`: a track, an artist, a VISUAL
-selection, a YouTube song.
+selection, an online song.
 
 | Keys | Does |
 |---|---|
@@ -80,7 +80,7 @@ your saved playlists follow it.
 
 `e` marks what to play right after the current track, before the rest
 goes on: a track, an artist (all its tracks), a VISUAL selection, a
-playlist row, a saved playlist, a YouTube song. Several play in the order
+playlist row, a saved playlist, an online song. Several play in the order
 you marked them; marking one again leaves it where it is. Each one goes
 once it has played or been skipped.
 
@@ -106,5 +106,5 @@ the volume, shuffle and repeat are all as you left them.
 ---
 
 [README](../README.md) · [Player](player.md) · [Library](library.md) ·
-[Radio](radio.md) · [Youtube](youtube.md) · **Playlists** ·
+[Radio](radio.md) · [Online](online.md) · **Playlists** ·
 [Settings](settings.md)

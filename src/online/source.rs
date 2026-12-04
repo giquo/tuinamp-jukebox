@@ -18,6 +18,14 @@ pub enum Source {
 impl Source {
     pub const ALL: [Source; 2] = [Source::Youtube, Source::Soundcloud];
 
+    /// The site's name, as it writes it (not translated).
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Youtube => "YouTube",
+            Source::Soundcloud => "SoundCloud",
+        }
+    }
+
     /// The cache's subfolder for this source's songs (see `cache_dir`).
     fn folder(self) -> &'static str {
         match self {

@@ -110,7 +110,7 @@ current track, the tracks marked to play next, then the rest.
 ### Sidebar and views (done, 0.13.0)
 A sidebar on the left, like Winamp's media library and Windows Media Player, picks what the
 view on its right shows: Now Playing; Library (Artist, Album Artist, Album, Recently Added,
-Recently Played, Never Played); Radio; Playlists; YouTube. Moving over a local view shows it
+Recently Played, Never Played); Radio; Playlists; Online. Moving over a local view shows it
 at once; YouTube's lists open with Enter. `h` / `l` close and open its branches.
 - Below 90 columns it's a drawer over the view (Ctrl+h or ☰ opens it, picking a view closes it).
 - `1`-`5` go to its views top to bottom; `g` + an initial to each.
@@ -201,6 +201,13 @@ and fix them here.
   the usual background, white on red if you've liked it (from Liked videos, loaded in the
   background and kept in `~/.cache/tuinamp/youtube-liked.txt`). Liking from the app: not
   done (yt-dlp only reads; YouTube's web API didn't report likes reliably when tried).
+- Done: SoundCloud too, as a second source in the same tab, renamed Online. `Tab` while
+  typing the search goes YouTube → YouTube's playlists → SoundCloud. Songs come as AAC
+  in fragmented MP4 over HLS (yt-dlp's own downloader, no ffmpeg), play while they
+  download, and are kept in `~/.cache/tuinamp/soundcloud/<id>.m4a`. Links play when
+  pasted (looked up first: they name a page, not an id). Go+ songs (a 30-second
+  preview only) are left out. No SoundCloud playlist search (yt-dlp has none) nor
+  sign-in.
 - Later: YouTube Music's own song search (real artist / album, not the channel),
   seeking before the download is done, clearing the cache.
 
@@ -239,8 +246,8 @@ and fix them here.
 - `j`/`k` move, `Ctrl-h/j/k/l` move focus between the Player, the sidebar and the view, `gg`/`G` top/bottom, `Ctrl-d`/`Ctrl-u` half page.
 - Search mode (`/`) recolors the library panel (thick border + search color with the Terminal theme; elsewhere the SEARCH badge on the title row) and the status badge, so it's obvious where keys go.
 - `/` search, `n`/`N` next/previous match.
-- Number keys go to the sidebar's views, like cmus views: `1`-`5` Now Playing / Library / Radio / Playlists / YouTube (until 0.12.0 tabs: `1`-`3` Library / Radio / Youtube, `7`-`9` Playlist / Manage / Queue). `Tab` is free.
-- `g` + an initial goes to a view: `g n` Now Playing, `g a` artists, `g l` albums, `g w` / `g h` / `g u` recently added / played / never played, `g r` radio, `g p` playlist, `g s` saved playlists, `g y` YouTube, `g c` the current track.
+- Number keys go to the sidebar's views, like cmus views: `1`-`5` Now Playing / Library / Radio / Playlists / Online (until 0.12.0 tabs: `1`-`3` Library / Radio / Youtube, `7`-`9` Playlist / Manage / Queue). `Tab` is free.
+- `g` + an initial goes to a view: `g n` Now Playing, `g a` artists, `g l` albums, `g w` / `g h` / `g u` recently added / played / never played, `g r` radio, `g p` playlist, `g s` saved playlists, `g y` online, `g c` the current track.
 - `c` play/pause (Space is the leader key); `<`/`>` previous/next; `-`/`+` volume; `m` mute.
 - `dd` remove from the playlist, `p` paste (move tracks), `v` visual selection for multiple tracks.
 - Keybindings remappable via config (done, 0.7.0: `[keys]` in config.toml, `tuinamp --keys` lists them).

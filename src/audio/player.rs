@@ -17,7 +17,7 @@
 //! old track of a crossfade) is set aside in `outgoing` while a fresh one
 //! takes over, and dropped once its fade is done.
 //!
-//! Files (and YouTube songs) go through `Stretch` first, which plays them
+//! Files (and online songs) go through `Stretch` first, which plays them
 //! faster or slower without changing the pitch; live radio doesn't.
 //!
 //! Everything (radio too) then goes through the equalizer (`eq`), which

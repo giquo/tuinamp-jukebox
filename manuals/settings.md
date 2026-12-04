@@ -4,14 +4,14 @@
 
 - [General](#general)
 - [Theme](#theme)
-- [YouTube](#youtube)
+- [Online](#online)
 - [Language](#language)
 - [About](#about)
 - [config.toml](#configtoml)
   - [Changing keys](#changing-keys)
 
 `␣ ,` (Space, then comma) opens Settings. It has five tabs: **General**,
-**Theme**, **YouTube**, **Language** and **About**. `Tab` / `Shift+Tab`
+**Theme**, **Online**, **Language** and **About**. `Tab` / `Shift+Tab`
 or `h` `l` go from one to the next, `1`–`5` straight to one, `Esc` or
 `q` closes. The bottom line of the dialog always says which keys work
 where you are.
@@ -72,17 +72,17 @@ where `v` selects and `y` copies.
 icons. Without a Nerd Font in your terminal they show as boxes: switch to
 Unicode symbols, or plain ASCII.
 
-## YouTube
+## Online
 
-For [YouTube](youtube.md):
+For [Online](online.md):
 
-- **Profile**: where yt-dlp takes your sign-in from, for your likes and
-  playlists.
+- **Profile**: where yt-dlp takes your YouTube sign-in from, for your
+  likes and playlists.
   `Enter` chooses (a browser profile, or a `cookies.txt`), `d` signs out.
 - **Clean up**: delete downloaded songs not played in so many days, at
   start (`-` `+`; off at first).
-- **The cache**: every downloaded song with its size and when it last
-  played. `s` / `S` sort, `d` deletes one, `D` all, `u` reads the folder
+- **The cache**: every downloaded song, YouTube's and SoundCloud's, with
+  its site's logo, its size and when it last played. `s` / `S` sort, `d` deletes one, `D` all, `u` reads the folder
   again.
 
 ## Language
@@ -144,5 +144,5 @@ Dialogs, search, VISUAL mode and Settings keep their own keys.
 ---
 
 [README](../README.md) · [Player](player.md) · [Library](library.md) ·
-[Radio](radio.md) · [Youtube](youtube.md) · [Playlists](playlists.md) ·
+[Radio](radio.md) · [Online](online.md) · [Playlists](playlists.md) ·
 **Settings**

@@ -162,7 +162,7 @@ impl App {
                     start,
                     attached: false,
                 });
-                self.status = t!("Loading “{title}” from YouTube…", title = title);
+                self.status = t!("Loading “{title}” from {source}…", title = title, source = track.source.name());
                 return true;
             }
         }

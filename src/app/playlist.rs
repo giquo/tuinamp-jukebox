@@ -198,7 +198,7 @@ impl App {
     pub(crate) fn go_to_current_song(&mut self, track: crate::online::TrackId) {
         if !self.yt_results.iter().any(|s| s.track == track) {
             if !self.yt_all.iter().any(|s| s.track == track) {
-                self.status = t!("The current song isn't in the Youtube tab's results any more").into();
+                self.status = t!("The current song isn't in the Online tab's results any more").into();
                 return;
             }
             self.yt_filter.clear();

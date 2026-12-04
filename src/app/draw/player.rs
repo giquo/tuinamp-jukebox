@@ -285,7 +285,7 @@ impl App {
             _ if radio => self.radio_track_line(),
             Some(e) => Line::from(vec![
                 Span::from(e.title.as_str()).bold(),
-                // Leave out what's empty (YouTube songs have no album).
+                // Leave out what's empty (online songs have no album).
                 Span::from(
                     [e.artist.as_str(), e.album.as_str()]
                         .iter()

@@ -637,10 +637,13 @@ pub(crate) struct App {
     pub(crate) yt_input: String,
     /// A search is on its way.
     pub(crate) yt_searching: bool,
-    /// The search typed (and `yt_query`) is for playlists, not songs:
-    /// `Tab` while typing switches.
+    /// Where the search typed looks, and whether for playlists rather
+    /// than songs (only YouTube's): `Tab` while typing goes through
+    /// YouTube, YouTube's playlists and SoundCloud (see `next_search`).
+    pub(crate) yt_search_source: crate::online::Source,
     pub(crate) yt_search_lists: bool,
-    /// `yt_query` was a playlist search.
+    /// Where `yt_query` looked, and whether it was a playlist search.
+    pub(crate) yt_query_source: crate::online::Source,
     pub(crate) yt_query_lists: bool,
     /// The playlists the last such search found, shown while no list is
     /// open; and which was picked, to come back to it from its songs.
@@ -676,7 +679,7 @@ pub(crate) struct App {
     /// of a second (Settings → General).
     pub(crate) fade_out: u16,
     pub(crate) crossfade: u16,
-    /// Days unplayed before a cached YouTube song goes (0: never).
+    /// Days unplayed before a cached online song goes (0: never).
     pub(crate) yt_clean_days: u32,
     /// How yt-dlp signs in for My YouTube (empty: no profile), and how
     /// it's shown ("Firefox · default-release").
@@ -804,7 +807,9 @@ impl App {
             yt_typing: false,
             yt_input: String::new(),
             yt_searching: false,
+            yt_search_source: crate::online::Source::Youtube,
             yt_search_lists: false,
+            yt_query_source: crate::online::Source::Youtube,
             yt_query_lists: false,
             yt_found: Vec::new(),
             yt_found_sel: None,
