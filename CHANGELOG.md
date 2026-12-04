@@ -10,6 +10,10 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-04
+
+A SoundCloud user's likes and playlists, in the sidebar under Online.
+
 ### Added
 - SoundCloud likes and playlists: set a user in Settings → Online (the
   name in `soundcloud.com/<name>`, yours or anybody's, or a link to their
@@ -916,7 +920,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.2...v0.15.0
 [0.14.2]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.1...v0.14.2
 [0.14.1]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.0...v0.14.1
