@@ -105,6 +105,14 @@ pub(crate) fn mmss(secs: f64) -> String {
     format!("{:02}:{:02}", s / 60, s % 60)
 }
 
+/// How wide a column of `mmss` times has to be for the longest of `secs`:
+/// 5 ("59:59"), and more for a mix of 100 minutes or more ("108:21"), so
+/// it isn't cut short.
+pub(crate) fn mmss_width(secs: impl IntoIterator<Item = f64>) -> u16 {
+    let longest = secs.into_iter().fold(0.0, f64::max);
+    mmss(longest).chars().count().max(5) as u16
+}
+
 /// "1:23", "01:23.5", "1:02:03" or plain seconds ("83") → seconds.
 pub(crate) fn parse_time(text: &str) -> Option<f64> {
     let mut secs = 0.0;
@@ -168,6 +176,14 @@ pub(crate) fn version() -> String {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn time_columns_fit_long_mixes() {
+        assert_eq!(mmss_width([]), 5);
+        assert_eq!(mmss_width([215.0, 5999.0]), 5, "99:59");
+        assert_eq!(mmss_width([215.0, 6501.0]), 6, "108:21");
+        assert_eq!(mmss_width([60000.0]), 7, "1000:00");
+    }
 
     #[test]
     fn times_parse() {

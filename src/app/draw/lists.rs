@@ -128,12 +128,13 @@ impl App {
         }
         let playing = self.loaded.clone().or_else(|| self.yt_stream.as_ref().map(|y| y.path.clone()));
         let shown = visible_rows(self.yt_state.offset_mut(), sel, n, body.height as usize);
+        let time_w = mmss_width(self.yt_results.iter().map(|s| s.secs as f64));
         let cols = [
             Constraint::Length(1),
             Constraint::Fill(2),
             Constraint::Fill(1),
             Constraint::Length(1),
-            Constraint::Length(5),
+            Constraint::Length(time_w),
         ];
         let w = table_widths(body.width, &cols, 1, 0);
         let scroll = self.scroll_for("youtube", sel, focused);
@@ -158,7 +159,7 @@ impl App {
                 Cell::from(title),
                 Cell::from(channel).fg(t.muted),
                 Cell::from(state).fg(t.dim),
-                Cell::from(mmss(song.secs as f64)).fg(t.dim),
+                Cell::from(format!("{:>w$}", mmss(song.secs as f64), w = time_w as usize)).fg(t.dim),
             ])
             .style(stripe(t, i));
             if here { row.fg(t.playing).bold() } else { row }
@@ -319,13 +320,14 @@ impl App {
                 let needle = crate::library::normalize(&self.pl_query);
                 let matched: Vec<bool> =
                     shown.clone().map(|i| !needle.is_empty() && self.pl_matches(i, &needle)).collect();
+                let time_w = mmss_width(self.playlist.entries.iter().map(Entry::secs));
                 let cols = [
                     Constraint::Length(1),
                     Constraint::Length(num_width as u16),
                     Constraint::Length(1),
                     Constraint::Fill(2),
                     artist_width,
-                    Constraint::Length(5),
+                    Constraint::Length(time_w),
                 ];
                 let w = table_widths(inner.width, &cols, 1, 0);
                 let scroll = self.scroll_for("playlist", sel, focused);
@@ -346,7 +348,7 @@ impl App {
                         Cell::from(track_icon(self.g(), &e.path)).fg(t.dim),
                         if matched[i - shown.start] { title.fg(t.search).bold() } else { title },
                         Cell::from(artist).fg(t.muted),
-                        Cell::from(mmss(e.secs())).fg(t.dim),
+                        Cell::from(format!("{:>w$}", mmss(e.secs()), w = time_w as usize)).fg(t.dim),
                     ])
                     .style(stripe(t, i));
                     if picked.contains(&i) {
@@ -428,6 +430,7 @@ impl App {
                 let sel = self.queue_state.selected().map(|i| i.min(n - 1)).or(Some(0));
                 self.queue_state.select(sel);
                 let shown = visible_rows(self.queue_state.offset_mut(), sel, n, inner.height as usize);
+                let time_w = mmss_width(self.play_queue.entries.iter().map(Entry::secs));
                 let rows = self.play_queue.entries[shown.clone()].iter().zip(shown.clone()).map(|(e, i)| {
                     let here = playing && i == 0;
                     let row = Row::new(vec![
@@ -436,7 +439,7 @@ impl App {
                         Cell::from(track_icon(self.g(), &e.path)).fg(t.dim),
                         Cell::from(e.title.as_str()),
                         Cell::from(e.artist.as_str()).fg(t.muted),
-                        Cell::from(mmss(e.secs())).fg(t.dim),
+                        Cell::from(format!("{:>w$}", mmss(e.secs()), w = time_w as usize)).fg(t.dim),
                     ])
                     .style(stripe(t, i));
                     if here { row.fg(t.playing).bold() } else { row }
@@ -449,7 +452,7 @@ impl App {
                         Constraint::Length(1),
                         Constraint::Fill(2),
                         artist_width,
-                        Constraint::Length(5),
+                        Constraint::Length(time_w),
                     ],
                 )
                 .row_highlight_style(selection(t, focused));
