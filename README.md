@@ -33,7 +33,8 @@ doesn't.
   waveform, volume and mute, shuffle and repeat. Speed from 0.25× to 2×
   keeping the pitch, A-B repeat, fade out and crossfade between tracks.
   A 10-band equalizer with presets and your own. Nine visualizer looks,
-  from the spectrum to an oscilloscope and a VU meter. Album art in real
+  from the spectrum to an oscilloscope and a VU meter, and off: the name
+  in braille dots. Album art in real
   pixels in kitty and Ghostty, in blocks everywhere else. Now Playing
   shows the whole player and what comes up next, and on a phone the art
   big on top, like a phone's music app.

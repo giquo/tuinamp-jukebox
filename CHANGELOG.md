@@ -10,6 +10,13 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- An **off** look for the visualizer (`␣ v`, after lumi): no sound, only
+  the name in braille dots over the dot bars' unlit ones, and still:
+  "TUInamp Jukebox", "TUInamp" when the Player is narrower, the unlit
+  dots alone when even that doesn't fit. `visualizer = "off"` in the
+  config.
+
 ## [0.16.0] - 2026-12-04
 
 A SoundCloud user's likes and playlists, in the sidebar under Online.

@@ -16,6 +16,9 @@
 //!   at a time.
 //! - **Lumi**: every bar full height, only as bright as it's loud, over
 //!   the theme's colors; frequencies along the bottom if there's room.
+//! - **Off**: no sound, only the name, "TUInamp Jukebox", lit in braille
+//!   dots over the dot bars' unlit ones and still; "TUInamp" when that
+//!   doesn't fit, and the unlit dots alone when neither does.
 //!
 //! The spectrum looks are colored by height, from the theme's `playing`
 //! color through `volume` to `search` (green, yellow, orange in most
@@ -49,10 +52,11 @@ pub enum Mode {
     Led,
     Dots,
     Lumi,
+    Off,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 9] = [
+    pub const ALL: [Mode; 10] = [
         Mode::Bars,
         Mode::Mirror,
         Mode::MirrorLr,
@@ -62,6 +66,7 @@ impl Mode {
         Mode::Led,
         Mode::Dots,
         Mode::Lumi,
+        Mode::Off,
     ];
 
     pub fn next(self) -> Self {
@@ -81,6 +86,7 @@ impl Mode {
             Mode::Led => "led",
             Mode::Dots => "dots",
             Mode::Lumi => "lumi",
+            Mode::Off => "off",
         }
     }
 
@@ -100,14 +106,17 @@ impl Mode {
             Mode::Led => t!("LED bars"),
             Mode::Dots => t!("dot bars"),
             Mode::Lumi => t!("luminance bars"),
+            Mode::Off => t!("off, only the name"),
         }
     }
 
     /// How many spectrum bars it wants for `width` columns: the line has
     /// two dots per column, Lumi two bars, an LED bar takes two columns
-    /// (three dots and a gap), and Mirror L/R has a bar a row.
+    /// (three dots and a gap), and Mirror L/R has a bar a row. Off wants
+    /// none.
     pub fn bars_for(self, width: u16, height: u16) -> usize {
         match self {
+            Mode::Off => 0,
             Mode::MirrorLr => height as usize,
             Mode::Line | Mode::Lumi => width as usize * 2,
             Mode::Led | Mode::Dots => width as usize / 2,
@@ -170,6 +179,10 @@ impl Visualizer {
         if area.width == 0 || area.height == 0 {
             return false;
         }
+        if self.mode == Mode::Off {
+            self.draw_off(t, buf, area);
+            return false;
+        }
         let moving = self.update_peaks(bars, dt) | self.update_meter(samples, dt);
         match self.mode {
             Mode::Bars => self.draw_bars(t, buf, area, bars),
@@ -183,6 +196,7 @@ impl Visualizer {
             Mode::Led => self.draw_dot_bars(t, buf, area, bars, &[1, 3]),
             Mode::Dots => self.draw_dot_bars(t, buf, area, bars, &[0, 1, 2, 3]),
             Mode::Lumi => draw_lumi(t, buf, area, bars),
+            Mode::Off => {}
         }
         moving
     }
@@ -352,6 +366,40 @@ impl Visualizer {
         }
     }
 
+    /// Off: the dot bars, all unlit, and over them the name in braille
+    /// dots, as big as fits (a whole number of times the font), centered.
+    /// A cell has one color, so where a letter's dots are, the unlit ones
+    /// aren't drawn.
+    fn draw_off(&mut self, t: &Theme, buf: &mut Buffer, area: Rect) {
+        self.peaks.clear();
+        let unlit = vec![0.0; area.width as usize / 2];
+        self.peaks.resize(unlit.len(), 0.0);
+        self.draw_dot_bars(t, buf, area, &unlit, &[0, 1, 2, 3]);
+        let mut dots = Braille::new(area);
+        let Some((text, scale)) = name_fits(dots.width(), dots.height()) else {
+            return;
+        };
+        let (w, h) = (text_width(text) * scale, FONT_ROWS * scale);
+        let (left, top) = ((dots.width() - w) / 2, (dots.height() - h) / 2);
+        let mut x = left;
+        for c in text.chars() {
+            let rows = glyph(c);
+            for (r, row) in rows.iter().enumerate() {
+                for (k, b) in row.bytes().enumerate() {
+                    if b == b'#' {
+                        for dy in 0..scale {
+                            for dx in 0..scale {
+                                dots.set(x + k * scale + dx, top + r * scale + dy);
+                            }
+                        }
+                    }
+                }
+            }
+            x += (rows[0].len() + 1) * scale;
+        }
+        dots.render(buf, |_, _| t.accent);
+    }
+
     /// A horizontal bar of the loudness, two rows thick, with the peak
     /// mark, the numbers above and a dB scale below.
     fn draw_meter(&self, t: &Theme, buf: &mut Buffer, area: Rect) {
@@ -395,6 +443,46 @@ impl Visualizer {
             }
         }
     }
+}
+
+/// Off's font: 8 dots tall (two rows of braille), capitals 7, and the
+/// descender of `p` under them.
+const FONT_ROWS: usize = 8;
+const FONT: [(char, [&str; FONT_ROWS]); 15] = [
+    ('T', ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..", "....."]),
+    ('U', ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.", "....."]),
+    ('I', ["###", ".#.", ".#.", ".#.", ".#.", ".#.", "###", "..."]),
+    ('n', [".....", ".....", "####.", "#...#", "#...#", "#...#", "#...#", "....."]),
+    ('a', [".....", ".....", ".###.", "....#", ".####", "#...#", ".####", "....."]),
+    ('m', [".....", ".....", "##.#.", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "....."]),
+    ('p', [".....", ".....", "####.", "#...#", "#...#", "#...#", "####.", "#...."]),
+    ('J', ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##..", "....."]),
+    ('u', [".....", ".....", "#...#", "#...#", "#...#", "#..##", ".##.#", "....."]),
+    ('k', ["#...", "#...", "#..#", "#.#.", "##..", "#.#.", "#..#", "...."]),
+    ('e', [".....", ".....", ".###.", "#...#", "#####", "#....", ".###.", "....."]),
+    ('b', ["#....", "#....", "####.", "#...#", "#...#", "#...#", "####.", "....."]),
+    ('o', [".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###.", "....."]),
+    ('x', [".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "....."]),
+    (' ', ["...", "...", "...", "...", "...", "...", "...", "..."]),
+];
+
+fn glyph(c: char) -> &'static [&'static str; FONT_ROWS] {
+    &FONT.iter().find(|(k, _)| *k == c).unwrap_or(&FONT[FONT.len() - 1]).1
+}
+
+/// How many dots wide `text` is in Off's font, a dot between letters.
+fn text_width(text: &str) -> usize {
+    text.chars().map(|c| glyph(c)[0].len() + 1).sum::<usize>().saturating_sub(1)
+}
+
+/// What Off writes in `w` × `h` dots, and how many times the font's size:
+/// the whole name if it fits, else "TUInamp", else nothing. A dot left
+/// free all round, so it doesn't touch the edges.
+fn name_fits(w: usize, h: usize) -> Option<(&'static str, usize)> {
+    ["TUInamp Jukebox", "TUInamp"].into_iter().find_map(|text| {
+        let scale = ((w.saturating_sub(2)) / text_width(text)).min(h.saturating_sub(2) / FONT_ROWS).min(3);
+        (scale > 0).then_some((text, scale))
+    })
 }
 
 /// An LED's color by its height (0 bottom .. 1 top): the theme's green-ish
@@ -663,7 +751,9 @@ mod tests {
         for m in Mode::ALL {
             assert_eq!(Mode::parse(m.name()), Some(m));
         }
-        assert_eq!(Mode::Lumi.next(), Mode::Bars);
+        assert_eq!(Mode::Lumi.next(), Mode::Off);
+        assert_eq!(Mode::Off.next(), Mode::Bars);
+        assert_eq!(Mode::Off.bars_for(40, 5), 0);
         // Two columns a bar.
         assert_eq!(Mode::Led.bars_for(29, 7), 14);
         assert_eq!(Mode::Led.bars_for(30, 7), 15);
@@ -681,6 +771,22 @@ mod tests {
         // At the top, over a lower bar.
         assert_eq!(cap(10, 40, 5), Some((4, '▔')));
         assert_eq!(cap(40, 40, 5), None);
+    }
+
+    #[test]
+    fn off_writes_the_name_if_it_fits() {
+        assert_eq!(text_width("TUInamp"), 39);
+        assert_eq!(text_width("TUInamp Jukebox"), 84);
+        for (c, rows) in FONT {
+            assert!(rows.iter().all(|r| r.len() == rows[0].len()), "{c}");
+        }
+        // Columns and rows of braille: 2 and 4 dots each.
+        assert_eq!(name_fits(43 * 2, 3 * 4), Some(("TUInamp Jukebox", 1)));
+        assert_eq!(name_fits(85 * 2, 5 * 4), Some(("TUInamp Jukebox", 2)));
+        assert_eq!(name_fits(30 * 2, 5 * 4), Some(("TUInamp", 1)));
+        assert_eq!(name_fits(41 * 2, 5 * 4), Some(("TUInamp", 2)));
+        assert_eq!(name_fits(20 * 2, 5 * 4), None);
+        assert_eq!(name_fits(43 * 2, 2 * 4), None, "no room above and below");
     }
 
     #[test]

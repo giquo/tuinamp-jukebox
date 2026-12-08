@@ -25,7 +25,7 @@ waveform, the controls), and the whole Player is in Now Playing. (done, 0.13.0)
 #### Head unit
 - Show the current time of the playing track. Clicking it (or a key) cycles between **elapsed time** and **remaining time** (shown negative, e.g. `-02:47`).
 - Show the quality: bitrate in kbps (plus sample rate, e.g. `320 kbps · 44.1 kHz`; mark VBR).
-- Show a bar visualization (spectrum analyzer via FFT), plus other views: peak caps, mirror (up/down and left/right), line, oscilloscope, VU meter, LED, dots, luminance. (done, `␣ v` cycles them)
+- Show a bar visualization (spectrum analyzer via FFT), plus other views: peak caps, mirror (up/down and left/right), line, oscilloscope, VU meter, LED, dots, luminance, and off (the name in braille dots). (done, `␣ v` cycles them)
 - Show the track name (scroll/marquee if too long, Winamp style).
 - Show the album art, square and as tall as the visualizer: real pixels in kitty / Ghostty (kitty graphics protocol), half blocks elsewhere. (done)
 - Larry, the sheep, where a track has no art, centered in a square frame. (done, 0.10.1; centered in 0.13.0)

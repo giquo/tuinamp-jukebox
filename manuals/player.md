@@ -38,7 +38,9 @@ what follows.
 
 - **The visualizer**: the sound as it plays. `␣ v`, or a click on it,
   goes to the next look: bars, mirror, mirror left/right, line, scope
-  (an oscilloscope), meter (VU), LED, dots and lumi.
+  (an oscilloscope), meter (VU), LED, dots, lumi and off. Off shows no
+  sound, only the name, still, in braille dots: "TUInamp Jukebox", or
+  "TUInamp" when the Player is narrower, or the unlit dots alone.
 - **The quality**: bitrate and sample rate (`LIVE` on the radio), and the
   speed when it isn't 1×.
 - **The seek bar**: the track's waveform, the width of the Player (three
