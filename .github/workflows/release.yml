@@ -1,0 +1,128 @@
+# Release packages for Linux, built from a version tag (v0.16.0 and so on):
+# a .deb and an .rpm (for x86_64 and arm64) and a plain .tar.gz of the
+# binary, all attached to a GitHub release with the notes from CHANGELOG.md.
+#
+# arm64 is cross-compiled on the x86_64 runner: the arm64 runners are paid
+# for private repositories.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Test run from the Actions tab: builds the packages, releases nothing.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.arch }}
+    runs-on: ubuntu-22.04 # the oldest glibc we can get: the binaries run on newer systems too
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-gnu
+          - arch: arm64
+            target: aarch64-unknown-linux-gnu
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [[ $GITHUB_REF_TYPE == tag && "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "Tag $GITHUB_REF_NAME doesn't match Cargo.toml version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Install the ALSA libraries (native build)
+        if: matrix.arch == 'x86_64'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+
+      - name: Set up the arm64 cross toolchain
+        if: matrix.arch == 'arm64'
+        run: |
+          # Ubuntu's main mirror has no arm64: keep the default sources to
+          # amd64 and take arm64 from ports.ubuntu.com.
+          sudo dpkg --add-architecture arm64
+          sudo sed -i 's/^deb http/deb [arch=amd64] http/' /etc/apt/sources.list
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy main restricted universe multiverse" \
+            | sudo tee /etc/apt/sources.list.d/arm64.list
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-updates main restricted universe multiverse" \
+            | sudo tee -a /etc/apt/sources.list.d/arm64.list
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross libasound2-dev:arm64
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+          echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install the packaging tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb,cargo-generate-rpm
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Make the packages
+        run: |
+          cargo deb --no-build --target ${{ matrix.target }}
+          cargo generate-rpm --target ${{ matrix.target }}
+          # Plain binary, for any other distribution.
+          name="tuinamp-$VERSION-linux-${{ matrix.arch }}"
+          mkdir "$name"
+          cp "target/${{ matrix.target }}/release/tuinamp" assets/tuinamp.desktop \
+             assets/icons/hicolor/256x256/apps/tuinamp.png README.md LICENSE-MIT LICENSE-APACHE "$name/"
+          tar czf "$name.tar.gz" "$name"
+          mkdir -p dist
+          mv target/${{ matrix.target }}/debian/*.deb dist/
+          mv target/${{ matrix.target }}/generate-rpm/*.rpm dist/
+          mv "$name.tar.gz" dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: GitHub release
+    needs: linux
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          # The notes are the version's section of CHANGELOG.md.
+          awk -v v="$version" '
+              $0 ~ "^## \\[" v "\\]" { on = 1; next }
+              on && /^## / { exit }
+              on { print }' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "TUInamp $version" --notes-file notes.md

@@ -76,3 +76,47 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# Linux packages (the release workflow, .github/workflows/release.yml):
+# `cargo deb --no-build` and `cargo generate-rpm`, from the release binary.
+# The files are the ones install.sh puts in place. libasound comes from
+# the shared libraries the binary links to (depends = "$auto").
+[package.metadata.deb]
+maintainer = "Giquo"
+copyright = "2026 Giquo"
+section = "sound"
+priority = "optional"
+depends = "$auto"
+extended-description = "A music player for the terminal: your music, internet radio and YouTube."
+assets = [
+    ["target/release/tuinamp", "usr/bin/", "755"],
+    ["assets/tuinamp.desktop", "usr/share/applications/", "644"],
+    ["assets/icons/hicolor/16x16/apps/tuinamp.png", "usr/share/icons/hicolor/16x16/apps/", "644"],
+    ["assets/icons/hicolor/24x24/apps/tuinamp.png", "usr/share/icons/hicolor/24x24/apps/", "644"],
+    ["assets/icons/hicolor/32x32/apps/tuinamp.png", "usr/share/icons/hicolor/32x32/apps/", "644"],
+    ["assets/icons/hicolor/48x48/apps/tuinamp.png", "usr/share/icons/hicolor/48x48/apps/", "644"],
+    ["assets/icons/hicolor/64x64/apps/tuinamp.png", "usr/share/icons/hicolor/64x64/apps/", "644"],
+    ["assets/icons/hicolor/128x128/apps/tuinamp.png", "usr/share/icons/hicolor/128x128/apps/", "644"],
+    ["assets/icons/hicolor/256x256/apps/tuinamp.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
+    ["assets/icons/hicolor/512x512/apps/tuinamp.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    ["assets/icons/hicolor/scalable/apps/tuinamp.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["LICENSE-MIT", "usr/share/doc/tuinamp/", "644"],
+    ["LICENSE-APACHE", "usr/share/doc/tuinamp/", "644"],
+]
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/tuinamp", dest = "/usr/bin/tuinamp", mode = "755" },
+    { source = "assets/tuinamp.desktop", dest = "/usr/share/applications/tuinamp.desktop", mode = "644" },
+    { source = "assets/icons/hicolor/16x16/apps/tuinamp.png", dest = "/usr/share/icons/hicolor/16x16/apps/tuinamp.png", mode = "644" },
+    { source = "assets/icons/hicolor/24x24/apps/tuinamp.png", dest = "/usr/share/icons/hicolor/24x24/apps/tuinamp.png", mode = "644" },
+    { source = "assets/icons/hicolor/32x32/apps/tuinamp.png", dest = "/usr/share/icons/hicolor/32x32/apps/tuinamp.png", mode = "644" },
+    { source = "assets/icons/hicolor/48x48/apps/tuinamp.png", dest = "/usr/share/icons/hicolor/48x48/apps/tuinamp.png", mode = "644" },
+    { source = "assets/icons/hicolor/64x64/apps/tuinamp.png", dest = "/usr/share/icons/hicolor/64x64/apps/tuinamp.png", mode = "644" },
+    { source = "assets/icons/hicolor/128x128/apps/tuinamp.png", dest = "/usr/share/icons/hicolor/128x128/apps/tuinamp.png", mode = "644" },
+    { source = "assets/icons/hicolor/256x256/apps/tuinamp.png", dest = "/usr/share/icons/hicolor/256x256/apps/tuinamp.png", mode = "644" },
+    { source = "assets/icons/hicolor/512x512/apps/tuinamp.png", dest = "/usr/share/icons/hicolor/512x512/apps/tuinamp.png", mode = "644" },
+    { source = "assets/icons/hicolor/scalable/apps/tuinamp.svg", dest = "/usr/share/icons/hicolor/scalable/apps/tuinamp.svg", mode = "644" },
+    { source = "LICENSE-MIT", dest = "/usr/share/doc/tuinamp/LICENSE-MIT", mode = "644", doc = true },
+    { source = "LICENSE-APACHE", dest = "/usr/share/doc/tuinamp/LICENSE-APACHE", mode = "644", doc = true },
+]
