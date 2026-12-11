@@ -132,9 +132,37 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  windows:
+    name: Windows x86_64
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # On Windows the host is the MSVC target, so build.sh (run by Git Bash)
+      # makes the .exe and the ZIP with its TUInamp.bat, LEEME.txt and licenses.
+      - name: Build the ZIP
+        shell: bash
+        run: ./build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: dist/*.zip
+          if-no-files-found: error
+
   release:
     name: GitHub release
-    needs: linux
+    needs: [linux, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-22.04
     steps:

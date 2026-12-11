@@ -55,7 +55,10 @@ windows_zip() {
         sed 's/\r*$/\r/' "$f" >> "$out"
     done
     rm -f "$zip"
-    (cd "$tmp" && python3 -m zipfile -c "$OLDPWD/$zip" "TUInamp-$version")
+    # python3, or python where it's the only name (Windows).
+    local py
+    py=$(command -v python3 || command -v python)
+    (cd "$tmp" && "$py" -m zipfile -c "$OLDPWD/$zip" "TUInamp-$version")
     rm -rf "$tmp"
     echo "    $zip ($(du -h "$zip" | cut -f1))"
 }
