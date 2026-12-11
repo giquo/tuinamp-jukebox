@@ -105,6 +105,26 @@ jobs:
           mv target/${{ matrix.target }}/generate-rpm/*.rpm dist/
           mv "$name.tar.gz" dist/
 
+      - name: Make the AppImage
+        if: matrix.arch == 'x86_64'
+        run: |
+          # The binary, the desktop entry and the icon in an AppDir, packed
+          # by appimagetool into one file that runs without installing.
+          appdir=TUInamp.AppDir
+          mkdir -p "$appdir/usr/bin"
+          cp "target/${{ matrix.target }}/release/tuinamp" "$appdir/usr/bin/"
+          cp assets/tuinamp.desktop "$appdir/tuinamp.desktop"
+          cp assets/icons/hicolor/256x256/apps/tuinamp.png "$appdir/tuinamp.png"
+          cat > "$appdir/AppRun" <<'APPRUN'
+          #!/bin/sh
+          exec "$(dirname "$(readlink -f "$0")")/usr/bin/tuinamp" "$@"
+          APPRUN
+          chmod +x "$appdir/AppRun"
+          curl -fsSL -o appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool "$appdir" "dist/tuinamp-$VERSION-x86_64.AppImage"
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
