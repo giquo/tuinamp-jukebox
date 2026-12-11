@@ -9,6 +9,21 @@ use ratatui::{
     layout::{Position, Rect},
 };
 
+/// The Konami code, as keys.
+const KONAMI: [KeyCode; 11] = [
+    KeyCode::Up,
+    KeyCode::Up,
+    KeyCode::Down,
+    KeyCode::Down,
+    KeyCode::Left,
+    KeyCode::Right,
+    KeyCode::Left,
+    KeyCode::Right,
+    KeyCode::Char('b'),
+    KeyCode::Char('a'),
+    KeyCode::Enter,
+];
+
 impl App {
     /// Text pasted into the terminal: into the field being typed in. With
     /// none, a YouTube link plays; other text in the Youtube tab starts a
@@ -266,6 +281,7 @@ impl App {
                 self.press(b);
             }
             Hit::Visualizer => self.next_visualizer(),
+            Hit::Larry => self.larry_hop(),
             Hit::NowPlaying => self.go_now_playing(),
             Hit::SideRow { first } => self.tap_side(first + (pos.y - rect.y) as usize),
             Hit::NextKey(k) => self.tap_next_key(k),
@@ -475,7 +491,55 @@ impl App {
             || self.pl_searching.is_some()
     }
 
+    /// Larry hops: a row up and back, eyes happy, and a "baah" (silent
+    /// while muted).
+    pub(crate) fn larry_hop(&mut self) {
+        self.larry_hop = Some(Instant::now());
+        self.animating = true;
+        if !self.muted
+            && let Some(a) = &self.audio
+        {
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| u64::from(d.subsec_nanos()));
+            let i = crate::ui::larry::next_baah(self.baah_last, seed);
+            self.baah_last = Some(i);
+            a.effect(crate::ui::larry::BAAHS[i]);
+        }
+    }
+
+    /// Larry's hop now: how many rows he's up while one is on, else None.
+    pub(crate) fn larry_lift(&mut self) -> Option<u16> {
+        let ms = self.larry_hop?.elapsed().as_millis() as u64;
+        if ms >= crate::ui::larry::HOP_MS {
+            self.larry_hop = None;
+            return None;
+        }
+        self.animating = true;
+        Some(u16::from(ms < crate::ui::larry::HOP_UP_MS))
+    }
+
+    /// The Konami code (↑ ↑ ↓ ↓ ← → ← → B A Enter) makes Larry hop too. The
+    /// keys still do what they do otherwise.
+    fn konami(&mut self, code: KeyCode) {
+        let want = KONAMI[self.konami_at];
+        let same = match (code, want) {
+            (KeyCode::Char(a), KeyCode::Char(b)) => a.eq_ignore_ascii_case(&b),
+            _ => code == want,
+        };
+        if same {
+            self.konami_at += 1;
+            if self.konami_at == KONAMI.len() {
+                self.konami_at = 0;
+                self.larry_hop();
+            }
+        } else {
+            self.konami_at = usize::from(code == KONAMI[0]);
+        }
+    }
+
     pub(crate) fn on_key(&mut self, key: KeyEvent) {
+        self.konami(key.code);
         if self.confirm_quit {
             return self.on_confirm_quit_key(key.code);
         }

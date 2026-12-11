@@ -465,10 +465,16 @@ pub(crate) fn centered_message(t: &Theme, frame: &mut Frame, area: Rect, msg: &s
     frame.render_widget(Paragraph::new(msg.fg(t.dim)).centered().wrap(Wrap { trim: true }), mid);
 }
 
+/// `r` up by `lift` rows, as far as there is room above it in `area`: Larry's hop.
+fn lifted(r: Rect, area: Rect, lift: u16) -> Rect {
+    let up = lift.min(r.y.saturating_sub(area.y));
+    Rect { y: r.y - up, ..r }
+}
+
 /// Where the album art goes when there's none: Larry with `eyes`, in a
 /// frame the size of the art, or without it where it doesn't fit. Too
 /// small for Larry: a dotted box with `icon`.
-pub(crate) fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: &str) {
+pub(crate) fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &str, eyes: &str, lift: u16) {
     let (w, h) = (crate::ui::larry::WIDTH, crate::ui::larry::HEIGHT);
     // Larry in a square box, centered: the biggest that fits (twice as
     // wide as tall, since cells are about twice as tall as wide), as tall
@@ -484,6 +490,7 @@ pub(crate) fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &
     if cols >= w + 2 && rows >= h + 2 {
         let [row] = Layout::vertical([Constraint::Length(rows)]).flex(Flex::Center).areas(area);
         let [square] = Layout::horizontal([Constraint::Length(cols)]).flex(Flex::Center).areas(row);
+        let square = lifted(square, area, lift);
         let block = Block::bordered().border_type(BorderType::Rounded).border_style(Style::new().fg(t.dim));
         let inside = block.inner(square);
         frame.render_widget(block, square);
@@ -495,6 +502,7 @@ pub(crate) fn draw_placeholder(t: &Theme, frame: &mut Frame, area: Rect, icon: &
     }
     if area.width >= w && area.height >= h {
         let [row] = Layout::vertical([Constraint::Length(h)]).flex(Flex::Center).areas(area);
+        let row = lifted(row, area, lift);
         let [logo] = Layout::horizontal([Constraint::Length(w)]).flex(Flex::Center).areas(row);
         let lines: Vec<Line> = crate::ui::larry::rows(eyes).into_iter().map(|l| Line::from(l.fg(t.muted))).collect();
         frame.render_widget(Paragraph::new(lines), logo);
@@ -556,7 +564,7 @@ mod tests {
         for (w, h) in [(15, 7), (14, 7), (13, 7), (30, 15), (40, 12), (26, 13), (19, 9), (17, 8), (21, 10)] {
             let area = Rect::new(0, 0, w, h);
             let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
-            terminal.draw(|f| draw_placeholder(t, f, area, "♪", crate::ui::larry::EYES_OPEN)).unwrap();
+            terminal.draw(|f| draw_placeholder(t, f, area, "♪", crate::ui::larry::EYES_OPEN, 0)).unwrap();
             let buf = terminal.backend().buffer();
             let find = |sym: &str| {
                 (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).find(|&(x, y)| buf[(x, y)].symbol() == sym)

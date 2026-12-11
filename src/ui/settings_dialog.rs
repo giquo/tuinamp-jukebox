@@ -769,6 +769,9 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
         Line::default(),
         Line::from(t!("  Built with ratatui, rodio, symphonia, lofty and image;").fg(t.dim)),
         Line::from(t!("  YouTube and SoundCloud through yt-dlp.").fg(t.dim)),
+        Line::from(t!("  Sound effect by Maria Malm from Pixabay").fg(t.dim)),
+        Line::from(t!("  Sound effect by P F from Pixabay").fg(t.dim)),
+        Line::from(t!("  Sound effect by Universfield from Pixabay").fg(t.dim)),
     ];
     // Larry on top, happy, where there's room for him and all of it.
     if area.height as usize >= lines.len() + crate::ui::larry::HEIGHT as usize {

@@ -204,6 +204,8 @@ pub(crate) enum Hit {
     Search,
     /// A list's rows; `first` is the item in the area's top row.
     Rows { list: RowList, first: usize },
+    /// Larry, where the album art goes when there's none: a hop.
+    Larry,
     Prev,
     PlayPause,
     Stop,
@@ -461,6 +463,12 @@ pub(crate) struct App {
     pub(crate) started: Instant,
     /// Larry blinks and smiles while music plays (Settings → General).
     pub(crate) larry_animation: bool,
+    /// When Larry last hopped (a click on him, or the Konami code).
+    pub(crate) larry_hop: Option<Instant>,
+    /// How much of the Konami code is typed so far.
+    pub(crate) konami_at: usize,
+    /// Which "baah" the last hop played (see `larry::next_baah`).
+    pub(crate) baah_last: Option<usize>,
     /// See `Settings::radio_examples`.
     pub(crate) radio_examples: Option<Vec<String>>,
     pub(crate) show_remaining: bool,
@@ -786,6 +794,9 @@ impl App {
         let larry_animation = settings.larry_animation;
         Self {
             larry_animation,
+            larry_hop: None,
+            konami_at: 0,
+            baah_last: None,
             radio_examples,
             eq,
             record_back_minutes: settings.record_back_minutes,

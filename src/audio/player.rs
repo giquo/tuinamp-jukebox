@@ -336,6 +336,23 @@ impl Audio {
     /// `percent` from 0 to 100. Squared, because hearing isn't linear:
     /// with a straight line, the bottom half of the slider would be
     /// almost all of the useful range.
+    /// A short sound on top of what plays, at the volume set: its own
+    /// player on the same mixer, dropped once it's done (see `tick`).
+    pub fn effect(&self, bytes: &'static [u8]) {
+        let decoder = Decoder::builder()
+            .with_data(Cursor::new(bytes))
+            .with_byte_len(bytes.len() as u64)
+            .with_seekable(true)
+            .with_hint("mp3")
+            .build();
+        let Ok(source) = decoder else { return };
+        let player = Player::connect_new(&self.mixer);
+        let mut st = self.state.borrow_mut();
+        player.set_volume(st.volume);
+        player.append(source);
+        st.outgoing.push((player, Instant::now() + Duration::from_secs(5)));
+    }
+
     pub fn set_volume(&self, percent: u16) {
         let v = percent.min(100) as f32 / 100.0;
         let mut st = self.state.borrow_mut();

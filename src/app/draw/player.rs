@@ -141,7 +141,10 @@ impl App {
         let radio = self.radio_resume.is_some();
         // Larry, when there's no art: asleep without music, else going
         // round his looks (so the screen keeps being drawn).
-        let eyes = if !self.playing {
+        let hop = self.larry_lift();
+        let eyes = if hop.is_some() {
+            crate::ui::larry::EYES_HAPPY
+        } else if !self.playing {
             crate::ui::larry::EYES_ASLEEP
         } else if !self.larry_animation {
             crate::ui::larry::EYES_OPEN
@@ -149,14 +152,19 @@ impl App {
             self.animating |= radio || self.cover.is_none();
             crate::ui::larry::eyes_at(self.started.elapsed().as_millis() as u64)
         };
+        // Larry is there to click: a hop.
+        if radio || self.cover.is_none() {
+            self.hits.push((cover, Hit::Larry));
+        }
         let entry = if radio { None } else { self.queue().current_entry() };
+        let lift = hop.unwrap_or(0);
         match &self.cover {
-            _ if radio => draw_placeholder(t, frame, cover, self.g().radio, eyes),
+            _ if radio => draw_placeholder(t, frame, cover, self.g().radio, eyes, lift),
             // Half blocks under a dialog, so the backdrop dims them too.
             Some(c) => c.render(cover, frame.buffer_mut(), self.kitty.as_ref().filter(|_| !self.dialog_open())),
             None => {
                 let icon = entry.map_or(self.g().music, |e| track_icon(self.g(), &e.path));
-                draw_placeholder(t, frame, cover, icon, eyes)
+                draw_placeholder(t, frame, cover, icon, eyes, lift)
             }
         }
     }
