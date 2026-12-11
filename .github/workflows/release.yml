@@ -67,7 +67,12 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/arm64.list
           echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-updates main restricted universe multiverse" \
             | sudo tee -a /etc/apt/sources.list.d/arm64.list
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy-security main restricted universe multiverse" \
+            | sudo tee -a /etc/apt/sources.list.d/arm64.list
           sudo apt-get update
+          # libc6 from -updates needs a newer libgcc-s1 than the mirror may
+          # have at the same moment: take the runtime pair first, from one pocket.
+          sudo apt-get install -y libc6:arm64 libgcc-s1:arm64
           sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross libasound2-dev:arm64
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
           echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
