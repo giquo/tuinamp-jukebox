@@ -52,6 +52,10 @@ jobs:
           # Ubuntu's main mirror has no arm64: keep the default sources to
           # amd64 and take arm64 from ports.ubuntu.com.
           sudo dpkg --add-architecture arm64
+          # The runner's sources are in deb822 (ubuntu.sources), one stanza
+          # per suite: each gets Architectures: amd64. sources.list (one-line
+          # format) is older runners; the same for it, if it has lines.
+          sudo sed -i '/^Types:/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
           sudo sed -i 's/^deb http/deb [arch=amd64] http/' /etc/apt/sources.list
           echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports jammy main restricted universe multiverse" \
             | sudo tee /etc/apt/sources.list.d/arm64.list
