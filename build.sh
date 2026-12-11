@@ -49,7 +49,7 @@ windows_zip() {
     dir="$tmp/TUInamp-$version"
     mkdir "$dir"
     cp "$exe" "$dir/tuinamp.exe"
-    for f in windows/* LICENSE-MIT LICENSE-APACHE; do
+    for f in windows/* LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md; do
         out="$dir/$(basename "$f")"
         [[ $f == windows/*.txt ]] && printf '\xef\xbb\xbf' > "$out"
         sed 's/\r*$/\r/' "$f" >> "$out"
