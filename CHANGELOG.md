@@ -10,6 +10,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+
 ### Added
 - Media keys on Windows: the keyboard's play, pause, next and previous,
   and Windows' media overlay with the track, through the console window.
@@ -944,7 +946,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.17.0...v1.0.0
 [0.17.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.2...v0.15.0
