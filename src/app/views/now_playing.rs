@@ -223,8 +223,8 @@ impl App {
         let art_w = (art_rows * 2 + u16::from(larry)).min(left.width);
         let [_, cover, _] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(art_w), Constraint::Fill(1)]).areas(art);
-        self.draw_art(frame, cover);
         self.hits.push((left, Hit::Panel(Focus::Player)));
+        self.draw_art(frame, cover);
         self.draw_track_line(frame, track, true);
         if quality_row.height > 0 {
             let (bitrate, rate) = self.bitrate_rate();

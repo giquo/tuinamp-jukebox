@@ -157,7 +157,9 @@ impl App {
         } else if let Some(h) = &mut self.help {
             self.animating |= draw_help(t, frame, area, h, &self.keys);
         } else if self.settings_dialog.is_some() {
+            let larry_lift = self.larry_lift().unwrap_or(0);
             let view = crate::ui::settings_dialog::View {
+                larry_lift,
                 folders: self.folder_info(),
                 from_cli: self.roots_from_cli,
                 current_theme: self.theme,

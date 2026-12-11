@@ -424,6 +424,8 @@ pub struct FolderInfo {
 
 /// What the dialog shows from the app.
 pub struct View {
+    /// Rows Larry is up for a hop (0 or 1), see `App::larry_lift`.
+    pub larry_lift: u16,
     pub folders: Vec<FolderInfo>,
     /// The session scans folders from the command line, not these.
     pub from_cli: bool,
@@ -528,7 +530,7 @@ pub fn draw(
 
     match page {
         LIBRARY | RADIO | PLAYBACK => draw_general(t, frame, body, d, view, hits),
-        ABOUT => draw_about(t, frame, body, view),
+        ABOUT => draw_about(t, frame, body, view, hits),
         LANGUAGE => draw_languages(t, frame, body, d, hits),
         YOUTUBE => draw_youtube(t, frame, body, d, view, hits),
         _ => draw_themes(t, frame, body, d, view, hits),
@@ -746,7 +748,7 @@ fn playback_section<'a>(t: &Theme, d: &SettingsDialog, view: &View, w: usize) ->
 /// The About tab: the name and version, who made it and where it lives,
 /// then where this install keeps its files and what this terminal can do,
 /// for a bug report.
-fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
+fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View, hits: &mut Vec<(Rect, Hit)>) {
     let w = area.width as usize;
     let row = |label: &str, value: String| {
         let value = shorten(&value, w.saturating_sub(16));
@@ -769,16 +771,31 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View) {
         Line::default(),
         Line::from(t!("  Built with ratatui, rodio, symphonia, lofty and image;").fg(t.dim)),
         Line::from(t!("  YouTube and SoundCloud through yt-dlp.").fg(t.dim)),
-        Line::from(t!("  Sound effect by Maria Malm from Pixabay").fg(t.dim)),
-        Line::from(t!("  Sound effect by P F from Pixabay").fg(t.dim)),
-        Line::from(t!("  Sound effect by Universfield from Pixabay").fg(t.dim)),
+        Line::from(t!("  Sound effects from Pixabay: Maria Malm, P F, Universfield.").fg(t.dim)),
     ];
-    // Larry on top, happy, where there's room for him and all of it.
-    if area.height as usize >= lines.len() + crate::ui::larry::HEIGHT as usize {
-        let larry = crate::ui::larry::rows(crate::ui::larry::EYES_HAPPY);
-        lines.splice(1..1, larry.into_iter().map(|r| Line::from(r.fg(t.muted)).centered()));
+    // Larry on top, happy, where there's room for him and all of it. The
+    // text keeps his rows free, and he's drawn over them, so he can hop
+    // (a row up) and be clicked.
+    let larry = area.height as usize >= lines.len() + crate::ui::larry::HEIGHT as usize;
+    if larry {
+        lines.splice(1..1, (0..crate::ui::larry::HEIGHT).map(|_| Line::default()));
     }
     frame.render_widget(Paragraph::new(lines), area);
+    if larry {
+        let (w, h) = (crate::ui::larry::WIDTH, crate::ui::larry::HEIGHT);
+        let at = Rect {
+            x: area.x + area.width.saturating_sub(w) / 2,
+            y: area.y + 1 - view.larry_lift.min(1),
+            width: w.min(area.width),
+            height: h,
+        };
+        let rows: Vec<Line> = crate::ui::larry::rows(crate::ui::larry::EYES_HAPPY)
+            .into_iter()
+            .map(|r| Line::from(r.fg(t.muted)))
+            .collect();
+        frame.render_widget(Paragraph::new(rows), at);
+        hits.push((at, Hit::Larry));
+    }
 }
 
 /// "after 30 days unplayed" / "never".

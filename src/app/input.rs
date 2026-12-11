@@ -215,6 +215,7 @@ impl App {
                 (MouseEventKind::Down(MouseButton::Left), Some(h @ (Hit::SettingsTab(_) | Hit::SettingsRow(_) | Hit::SettingsGlyphs(_)))) => {
                     self.on_settings_tap(h)
                 }
+                (MouseEventKind::Down(MouseButton::Left), Some(Hit::Larry)) => self.larry_hop(),
                 (MouseEventKind::Down(MouseButton::Left), Some(Hit::Dialog)) => {}
                 // A tap outside closes it, like the cheatsheet (but not
                 // while typing a path or answering a question).
