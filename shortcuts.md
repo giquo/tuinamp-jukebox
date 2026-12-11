@@ -74,7 +74,7 @@ do it.
 | `␣ s t` / `␣ s y` | Sort albums by title / year | |
 | `␣ ,` | Settings | |
 | `F1` / `?` | Help: sections that fold (`h` `l`), `/` searches every key, `Enter` does it | `?` for keyboards without F1 (Termux) |
-| `q` | Quit | Asks while playing |
+| `q`, `Ctrl+c` | Quit | Asks while playing |
 
 Search terms: plain words match anywhere; `a:` artist, `aa:` album artist, `al:` album,
 `t:` title, `"…"` exact phrase. `Enter` keeps the filter, `Esc` clears it.

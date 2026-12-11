@@ -233,7 +233,7 @@ actions! {
     Settings: Global "settings" ["Space ,"] "settings";
     NextTheme: Global "next_theme" ["T"] "theme";
     Help: Global "help" ["F1", "?"] "help";
-    Quit: Global "quit" ["q"] "quit";
+    Quit: Global "quit" ["q", "Ctrl+c"] "quit";
 
     // Keys that do nothing in a place, so the global ones don't either:
     // the library's keys, where there's no library.

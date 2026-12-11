@@ -9,6 +9,9 @@ use ratatui::{
     layout::{Position, Rect},
 };
 
+/// How many keys of the Konami code are arrows (the first ones).
+const KONAMI_ARROWS: usize = 8;
+
 /// The Konami code, as keys.
 const KONAMI: [KeyCode; 11] = [
     KeyCode::Up,
@@ -519,27 +522,33 @@ impl App {
         Some(u16::from(ms < crate::ui::larry::HOP_UP_MS))
     }
 
-    /// The Konami code (↑ ↑ ↓ ↓ ← → ← → B A Enter) makes Larry hop too. The
-    /// keys still do what they do otherwise.
-    fn konami(&mut self, code: KeyCode) {
+    /// The Konami code (↑ ↑ ↓ ↓ ← → ← → B A Enter) makes Larry hop too.
+    /// Its arrows do what they do; once they're typed, B, A and Enter are
+    /// Larry's, and any other key does its own job and starts the code over.
+    /// Returns whether the key was the code's, so it has no other effect.
+    fn konami(&mut self, code: KeyCode) -> bool {
         let want = KONAMI[self.konami_at];
         let same = match (code, want) {
             (KeyCode::Char(a), KeyCode::Char(b)) => a.eq_ignore_ascii_case(&b),
             _ => code == want,
         };
-        if same {
-            self.konami_at += 1;
-            if self.konami_at == KONAMI.len() {
-                self.konami_at = 0;
-                self.larry_hop();
-            }
-        } else {
+        if !same {
             self.konami_at = usize::from(code == KONAMI[0]);
+            return false;
         }
+        self.konami_at += 1;
+        if self.konami_at == KONAMI.len() {
+            self.konami_at = 0;
+            self.larry_hop();
+            return true;
+        }
+        self.konami_at > KONAMI_ARROWS
     }
 
     pub(crate) fn on_key(&mut self, key: KeyEvent) {
-        self.konami(key.code);
+        if self.konami(key.code) {
+            return;
+        }
         if self.confirm_quit {
             return self.on_confirm_quit_key(key.code);
         }
