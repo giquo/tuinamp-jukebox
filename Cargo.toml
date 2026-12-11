@@ -102,6 +102,7 @@ assets = [
     ["assets/icons/hicolor/scalable/apps/tuinamp.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
     ["LICENSE-MIT", "usr/share/doc/tuinamp/", "644"],
     ["LICENSE-APACHE", "usr/share/doc/tuinamp/", "644"],
+    ["THIRD-PARTY-LICENSES.md", "usr/share/doc/tuinamp/", "644"],
 ]
 
 [package.metadata.generate-rpm]
@@ -119,4 +120,5 @@ assets = [
     { source = "assets/icons/hicolor/scalable/apps/tuinamp.svg", dest = "/usr/share/icons/hicolor/scalable/apps/tuinamp.svg", mode = "644" },
     { source = "LICENSE-MIT", dest = "/usr/share/doc/tuinamp/LICENSE-MIT", mode = "644", doc = true },
     { source = "LICENSE-APACHE", dest = "/usr/share/doc/tuinamp/LICENSE-APACHE", mode = "644", doc = true },
+    { source = "THIRD-PARTY-LICENSES.md", dest = "/usr/share/doc/tuinamp/THIRD-PARTY-LICENSES.md", mode = "644", doc = true },
 ]

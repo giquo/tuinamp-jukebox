@@ -98,7 +98,8 @@ jobs:
           name="tuinamp-$VERSION-linux-${{ matrix.arch }}"
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/tuinamp" assets/tuinamp.desktop \
-             assets/icons/hicolor/256x256/apps/tuinamp.png README.md LICENSE-MIT LICENSE-APACHE "$name/"
+             assets/icons/hicolor/256x256/apps/tuinamp.png README.md LICENSE-MIT LICENSE-APACHE \
+             THIRD-PARTY-LICENSES.md "$name/"
           tar czf "$name.tar.gz" "$name"
           mkdir -p dist
           mv target/${{ matrix.target }}/debian/*.deb dist/
