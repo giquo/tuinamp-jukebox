@@ -11,21 +11,25 @@
 //! - Desktop: bind the media keys to `tuinamp ctl …` in your desktop's
 //!   keyboard shortcut settings.
 //!
-//! The running app listens on a Unix socket; `ctl` connects and writes one
-//! line with the command.
+//! The running app listens on a Unix socket (on Windows, a port of
+//! 127.0.0.1 whose number is in a file, as Rust's standard library has no
+//! Unix sockets there); `ctl` connects and writes one line with the command.
 
 use std::{
     path::Path,
     process::{Command, Stdio},
     thread,
 };
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use std::{
     io::{BufRead, BufReader, Write},
     path::PathBuf,
-    os::unix::net::{UnixListener, UnixStream},
     time::Duration,
 };
+#[cfg(unix)]
+use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 
 /// What `tuinamp ctl` (or the desktop, through MPRIS) can ask for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,7 +67,7 @@ impl Cmd {
         })
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn name(self) -> &'static str {
         match self {
             // Not sent by `ctl`.
@@ -146,20 +150,89 @@ impl Drop for Server {
     }
 }
 
-// No Unix sockets in Rust's standard library on Windows, so no remote
+// ───────────────────── Windows: a local TCP port ─────────────────────
+// The app listens on a port of 127.0.0.1 and writes the number to a file in
+// the temp folder; `ctl` reads it from there. Nothing leaves the machine.
+
+/// Where the running app writes its port.
+#[cfg(windows)]
+fn port_path() -> PathBuf {
+    dirs::runtime_dir().unwrap_or_else(std::env::temp_dir).join("tuinamp.port")
+}
+
+/// The port the running app wrote, if the file is there.
+#[cfg(windows)]
+fn saved_port() -> Option<u16> {
+    std::fs::read_to_string(port_path()).ok()?.trim().parse().ok()
+}
+
+#[cfg(windows)]
+pub fn send(cmd: Cmd) -> Result<(), String> {
+    let port = saved_port().ok_or("tuinamp doesn't seem to be running (no port file)")?;
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .map_err(|e| format!("tuinamp doesn't seem to be running (port {port}: {e})"))?;
+    writeln!(stream, "{}", cmd.name()).map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+pub struct Server {
+    listener: TcpListener,
+    path: PathBuf,
+}
+
+#[cfg(windows)]
+impl Server {
+    /// Start listening. Fails if another tuinamp already is.
+    pub fn start() -> Result<Self, String> {
+        let path = port_path();
+        if let Some(port) = saved_port()
+            && TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_ok()
+        {
+            return Err("another tuinamp is already running".into());
+        }
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        std::fs::write(&path, port.to_string()).map_err(|e| e.to_string())?;
+        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+        Ok(Self { listener, path })
+    }
+
+    /// Commands that came in since the last call.
+    pub fn poll(&self) -> Vec<Cmd> {
+        let mut cmds = Vec::new();
+        while let Ok((stream, _)) = self.listener.accept() {
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+            let mut line = String::new();
+            if BufReader::new(stream).read_line(&mut line).is_ok() {
+                cmds.extend(Cmd::parse(&line));
+            }
+        }
+        cmds
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+// Other platforms without Unix sockets: no remote control (yet).
 // control there (yet). `Server::start` failing just turns media keys off.
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 const NOT_SUPPORTED: &str = "remote control isn't supported on this platform yet";
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub fn send(_cmd: Cmd) -> Result<(), String> {
     Err(NOT_SUPPORTED.into())
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub struct Server;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 impl Server {
     pub fn start() -> Result<Self, String> {
         Err(NOT_SUPPORTED.into())

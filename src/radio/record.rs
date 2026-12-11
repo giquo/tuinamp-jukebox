@@ -422,8 +422,33 @@ pub fn local_stamp() -> String {
     )
 }
 
-/// No libc time zones here: seconds since 1970 still sort and don't clash.
-#[cfg(not(unix))]
+/// Windows has the local time itself: `GetLocalTime` from kernel32, which
+/// every Windows program links to, so no crate is needed for it.
+#[cfg(windows)]
+pub fn local_stamp() -> String {
+    #[repr(C)]
+    #[derive(Default)]
+    struct SystemTime {
+        year: u16,
+        month: u16,
+        weekday: u16,
+        day: u16,
+        hour: u16,
+        minute: u16,
+        second: u16,
+        milliseconds: u16,
+    }
+    unsafe extern "system" {
+        fn GetLocalTime(time: *mut SystemTime);
+    }
+    let mut t = SystemTime::default();
+    // Safety: `GetLocalTime` only writes the struct we hand it.
+    unsafe { GetLocalTime(&mut t) };
+    format!("{:04}-{:02}-{:02} {:02}.{:02}.{:02}", t.year, t.month, t.day, t.hour, t.minute, t.second)
+}
+
+/// Anywhere else without libc: seconds since 1970 still sort and don't clash.
+#[cfg(not(any(unix, windows)))]
 pub fn local_stamp() -> String {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

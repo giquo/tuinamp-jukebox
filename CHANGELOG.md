@@ -10,6 +10,15 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- `tuinamp ctl` works on Windows too: the running app listens on a local
+  port (127.0.0.1, its number in a file in the temp folder), and `ctl`
+  finds it there. Nothing leaves the machine.
+
+### Fixed
+- On Windows, radio recordings are named with the local time, as on
+  Linux, not with seconds since 1970.
+
 ## [0.17.0] - 2026-12-11
 
 ### Added
