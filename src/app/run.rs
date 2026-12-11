@@ -14,7 +14,7 @@ impl App {
             Ok(server) => {
                 self.remote = Some(server);
                 // Only the first tuinamp registers, so media keys go to it.
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 {
                     self.mpris = crate::system::mpris::Mpris::start();
                 }
@@ -60,7 +60,7 @@ impl App {
             self.poll_tag_save();
             self.sync_notification();
             self.trim_memory();
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             self.sync_mpris();
             // Every few seconds too, not just on quit: closing the
             // terminal window kills tuinamp without letting it finish.
@@ -96,7 +96,7 @@ impl App {
     /// Returns whether there were any commands.
     pub(crate) fn poll_remote(&mut self) -> bool {
         let cmds = self.remote.as_ref().map(|s| s.poll()).unwrap_or_default();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let cmds = {
             let mut cmds = cmds;
             if let Some(m) = &self.mpris {
@@ -134,7 +134,7 @@ impl App {
 
     /// Keep the desktop's media controls showing the current track and
     /// play state. Also resent after a seek, so its progress bar follows.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) fn sync_mpris(&mut self) {
         // Taken out while we look at the queue (which borrows `self`),
         // and put back at the end.

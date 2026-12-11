@@ -57,6 +57,10 @@ ndk = { version = "0.9", default-features = false, features = ["audio", "api-lev
 [target.'cfg(target_os = "linux")'.dependencies]
 souvlaki = { version = "0.9.3", default-features = false, features = ["use_zbus"] }
 
+# Windows: the same controls through the system's media overlay (SMTC).
+[target.'cfg(windows)'.dependencies]
+souvlaki = { version = "0.9.3", default-features = false }
+
 # Release builds (build.sh): optimized across crates as a whole (LTO, one
 # codegen unit), so the program is smaller and a bit faster, at the cost
 # of a slower build. Debug info stripped: it's most of the file.

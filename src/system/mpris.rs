@@ -5,8 +5,12 @@
 //! active player), and it puts tuinamp in the desktop's media controls:
 //! GNOME's top bar, KDE's media widget, `playerctl` and so on.
 //!
-//! `souvlaki` runs the D-Bus side on its own thread; requests from the
-//! desktop arrive here as `remote::Cmd`s, the same ones `tuinamp ctl` sends.
+//! On Windows the same controls go to the system's media overlay and the
+//! keyboard's media keys, through the console window (the window the
+//! system attaches them to).
+//!
+//! `souvlaki` runs the D-Bus side (or Windows' side) on its own thread;
+//! requests arrive here as `remote::Cmd`s, the same ones `tuinamp ctl` sends.
 
 use std::{
     sync::mpsc::{self, Receiver},
@@ -42,11 +46,18 @@ impl Mpris {
     pub fn start() -> Option<Self> {
         // souvlaki's D-Bus thread panics if it can't connect, which would
         // print all over the TUI; don't start it without a session bus.
+        #[cfg(target_os = "linux")]
         std::env::var_os("DBUS_SESSION_BUS_ADDRESS")?;
+        // Windows' controls need a window: none (say, a launch without a
+        // console) means no media keys.
+        #[cfg(windows)]
+        let hwnd = Some(console_window()?);
+        #[cfg(not(windows))]
+        let hwnd: Option<*mut std::ffi::c_void> = None;
         let mut controls = MediaControls::new(PlatformConfig {
             display_name: "TUInamp Jukebox",
             dbus_name: "tuinamp",
-            hwnd: None,
+            hwnd,
         })
         .ok()?;
         let (tx, rx) = mpsc::channel();
@@ -90,6 +101,17 @@ impl Mpris {
             MediaPlayback::Stopped
         });
     }
+}
+
+/// The console's window, which Windows' media controls attach to.
+#[cfg(windows)]
+fn console_window() -> Option<*mut std::ffi::c_void> {
+    unsafe extern "system" {
+        fn GetConsoleWindow() -> *mut std::ffi::c_void;
+    }
+    // Safety: GetConsoleWindow takes no arguments; it's null without a console.
+    let hwnd = unsafe { GetConsoleWindow() };
+    (!hwnd.is_null()).then_some(hwnd)
 }
 
 fn to_cmd(event: MediaControlEvent) -> Option<Cmd> {

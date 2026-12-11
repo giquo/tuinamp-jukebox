@@ -3,6 +3,6 @@
 
 pub mod clipboard;
 pub mod memory;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub mod mpris;
 pub mod remote;

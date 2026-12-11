@@ -34,7 +34,7 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream};
 /// What `tuinamp ctl` (or the desktop, through MPRIS) can ask for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 // The MPRIS-only ones aren't sent on Android (no MPRIS there).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 pub enum Cmd {
     PlayPause,
     Play,

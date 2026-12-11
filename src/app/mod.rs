@@ -382,9 +382,9 @@ pub(crate) struct NowPlaying {
     // Only MPRIS (desktop Linux) shows these; Termux's notification has
     // just the title and artist. Windows and macOS get media controls in
     // 1.0.0.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     pub(crate) album: String,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     pub(crate) secs: f64,
 }
 
@@ -588,11 +588,11 @@ pub(crate) struct App {
     pub(crate) notified: Option<(Option<String>, bool)>,
     /// Registered with the desktop as an MPRIS player (media keys, GNOME's
     /// media controls). None without a desktop session.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) mpris: Option<crate::system::mpris::Mpris>,
     /// What MPRIS was last told: track, loaded, playing, and the position
     /// at that moment, to notice seeks.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     pub(crate) mpris_told: Option<(Option<String>, bool, bool, f64, Instant)>,
 
     // ── playback ──
@@ -918,9 +918,9 @@ impl App {
             remote: None,
             termux: crate::system::remote::in_termux(),
             notified: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             mpris: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             mpris_told: None,
             cover: None,
             cover_for: None,

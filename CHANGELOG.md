@@ -11,6 +11,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 ## [Unreleased]
 
 ### Added
+- Media keys on Windows: the keyboard's play, pause, next and previous,
+  and Windows' media overlay with the track, through the console window.
 - `tuinamp ctl` works on Windows too: the running app listens on a local
   port (127.0.0.1, its number in a file in the temp folder), and `ctl`
   finds it there. Nothing leaves the machine.
