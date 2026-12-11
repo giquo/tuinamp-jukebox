@@ -243,6 +243,16 @@ pub(crate) fn titled_pane(
     body
 }
 
+/// `title` in bold on the first row of `area` (`right` dimmed at its
+/// right edge) and a blank row under it, with no panel behind them: the
+/// wide Now Playing's. Returns the area left below.
+pub(crate) fn plain_title(t: &Theme, frame: &mut Frame, area: Rect, title: &str, right: &str) -> Rect {
+    let [head, _, body] = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+    frame.render_widget(Line::from(format!(" {title}").fg(t.title).bold()), head);
+    frame.render_widget(Line::from(format!("{right} ").fg(t.dim)).right_aligned(), head);
+    body
+}
+
 /// Which rows of a `len`-row list fit in `height`, scrolled so `selected`
 /// stays in view. `offset` (the first visible row) is kept between frames,
 /// so the list only scrolls when the selection reaches an edge.

@@ -15,6 +15,17 @@
 //!   │▶2 …             │
 //! ```
 //!
+//! On a wide screen the art sits left, Up next and the visualizer right,
+//! and the transport bar runs under all of it (`draw_np_wide`):
+//!
+//! ```text
+//!   ┌ art ──┐ ┌ Up next ───────────┐
+//!   │       │ │                    │
+//!   │       │ ├ visualizer ────────┤
+//!   └───────┘ └────────────────────┘
+//!   track · waveform seek · controls
+//! ```
+//!
 //! On a phone held upright (narrow and tall), the art goes big on top,
 //! like a phone's music app, with the track centered under it, the seek
 //! bar and the buttons; Up next under all that if there's room:
@@ -38,8 +49,8 @@ use crate::util::*;
 use crate::playlist::Entry;
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
-    style::Stylize,
+    layout::{Constraint, Layout, Margin, Rect},
+    style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::{Cell, Paragraph, Row, Table},
 };
@@ -56,6 +67,13 @@ const PLAYER_MAX_ROWS: u16 = 26;
 const MOBILE_FIXED_ROWS: u16 = 8 + SEEK_ROWS;
 /// The smallest the art gets on a phone: Larry's box.
 const MOBILE_MIN_ART_ROWS: u16 = 7;
+/// Wide: from this width and this many rows (the sidebar is hidden there),
+/// the art and Up next sit side by side, the visualizer under Up next and
+/// the transport bar across the bottom: see `draw_np_wide`.
+const WIDE_MIN_WIDTH: u16 = 90;
+const WIDE_MIN_ROWS: u16 = 22;
+/// The waveform in the wide layout: a row taller than the Player's.
+const WIDE_SEEK_ROWS: u16 = SEEK_ROWS + 1;
 
 impl App {
     /// The transport bar's height: the track, the seek bar and the
@@ -118,13 +136,22 @@ impl App {
         3 + if self.t().base.is_none() { 2 } else { 0 }
     }
 
+    /// Whether Now Playing in `area` (the view's, sidebar not counted) gets
+    /// the wide layout: see `draw_np_wide`.
+    pub fn np_wide(&self, area: Rect) -> bool {
+        area.width >= WIDE_MIN_WIDTH && area.height >= WIDE_MIN_ROWS
+    }
+
     pub fn draw_now_playing(&mut self, frame: &mut Frame, area: Rect) {
         if self.side.narrow && self.np_mobile(area) {
             return self.draw_np_mobile(frame, area);
         }
+        if self.np_wide(area) {
+            return self.draw_np_wide(frame, area);
+        }
         // The Player is on top already: Up next the whole view.
         if self.player_top {
-            return self.draw_up_next(frame, area);
+            return self.draw_up_next(frame, area, false);
         }
         // Up next under the Player, which takes up to about half the
         // height (a taller one only blows the cover up).
@@ -133,16 +160,94 @@ impl App {
             let [player, next] =
                 Layout::vertical([Constraint::Length(player_h), Constraint::Fill(1)]).areas(area);
             self.draw_player(frame, player);
-            return self.draw_up_next(frame, next);
+            return self.draw_up_next(frame, next, false);
         }
         // Short but wide: side by side.
         if area.width >= SIDE_BY_SIDE_MIN_WIDTH {
             let [player, next] =
                 Layout::horizontal([Constraint::Percentage(62), Constraint::Percentage(38)]).areas(area);
             self.draw_player(frame, player);
-            return self.draw_up_next(frame, next);
+            return self.draw_up_next(frame, next, false);
         }
         self.draw_player(frame, area);
+    }
+
+    /// Now Playing wide (the sidebar hidden, see `draw_bottom`): the album
+    /// art on the left with the track and bitrate under it, Up next beside
+    /// it with the visualizer under that, and the waveform and the
+    /// controls across the bottom. No panel backgrounds: everything sits
+    /// on the screen's own, with padding around and between the parts.
+    ///
+    /// ```text
+    ///   ┌ art ──┐   ┌ Up next ───────────────┐
+    ///   │       │   │                        │
+    ///   │       │   ├ visualizer ────────────┤
+    ///   └───────┘   └────────────────────────┘
+    ///   track
+    ///   ▁▃▅▇▆▄▂▁▃▅▇█▇▅▃▂▁▂▄▆▇▆▄▃▁▂▃▅▆▄▂▁▃▅▇▅
+    ///   ⏮  ⏸  ⏹  ⏭      ⇄  ↻  EQ          Vol ███
+    /// ```
+    fn draw_np_wide(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        // Two columns and a row of padding around everything.
+        let area = area.inner(Margin::new(2, 1));
+        let [main, _, bottom] = Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Length(1),
+            Constraint::Length(WIDE_SEEK_ROWS + 1),
+        ])
+        .areas(area);
+        // The art: square, at most two fifths of the width. Under it the
+        // track's title and the bitrate, a row apart, if the art leaves room.
+        let left_w = (main.height * 2).min(main.width * 2 / 5);
+        let [left, right] = Layout::horizontal([Constraint::Length(left_w), Constraint::Fill(1)])
+            .spacing(3)
+            .areas(main);
+        let art_rows = (left.width / 2).min(left.height.saturating_sub(3));
+        // The art with its lines under it, as one block centered in the column.
+        let [_, group, _] = Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Length(art_rows + 3),
+            Constraint::Fill(1),
+        ])
+        .areas(left);
+        let [art, _, track, quality_row, _] = Layout::vertical([
+            Constraint::Length(art_rows),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Fill(1),
+        ])
+        .areas(group);
+        let larry = self.radio_resume.is_some() || self.cover.is_none();
+        let art_w = (art_rows * 2 + u16::from(larry)).min(left.width);
+        let [_, cover, _] =
+            Layout::horizontal([Constraint::Fill(1), Constraint::Length(art_w), Constraint::Fill(1)]).areas(art);
+        self.draw_art(frame, cover);
+        self.hits.push((left, Hit::Panel(Focus::Player)));
+        self.draw_track_line(frame, track, true);
+        if quality_row.height > 0 {
+            let (bitrate, rate) = self.bitrate_rate();
+            let quality: Vec<String> = [bitrate, rate].into_iter().filter(|s| !s.is_empty()).collect();
+            frame.render_widget(Line::from(quality.join(" · ").fg(t.dim)).centered(), quality_row);
+        }
+
+        // Up next above the visualizer, which takes two fifths of the column.
+        let [next, _, viz] = Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Length(1),
+            Constraint::Length((right.height * 2 / 5).max(4)),
+        ])
+        .areas(right);
+        self.draw_up_next(frame, next, true);
+        self.hits.push((viz, Hit::Panel(Focus::Player)));
+        self.draw_visualizer(frame, viz.inner(Margin::new(1, 0)), false);
+
+        // The bottom: the waveform, then the controls.
+        let [seek, controls] = Layout::vertical([Constraint::Length(WIDE_SEEK_ROWS), Constraint::Length(1)]).areas(bottom);
+        self.hits.push((bottom, Hit::Panel(Focus::Player)));
+        self.draw_seek_or_live(frame, seek);
+        self.draw_controls_row(frame, controls, true);
     }
 
     /// Now Playing on a phone: see the module's notes.
@@ -257,7 +362,7 @@ impl App {
         self.draw_volume_right(frame, extras, used);
 
         if let Some(next) = next {
-            self.draw_up_next(frame, next);
+            self.draw_up_next(frame, next, false);
         }
     }
 
@@ -334,7 +439,53 @@ impl App {
         (items, at)
     }
 
-    fn draw_up_next(&mut self, frame: &mut Frame, area: Rect) {
+    /// Up next in `area`. `wide`: the wide layout's, with no panel behind
+    /// it, and the tracks after the current one dimmer toward the bottom.
+    /// The wide layout's Up next: each track one row, in the same form as
+    /// the track line under the art (title, artist, album). The playing one
+    /// slides when too long; the ones after it fade toward the bottom.
+    fn draw_up_next_lines(&mut self, frame: &mut Frame, body: Rect, shown: std::ops::Range<usize>, current: Option<usize>) {
+        let t = self.t();
+        let marked = self.g().t_queue;
+        let marked = if marked.is_empty() { "»" } else { marked };
+        // The visible rows, copied out so `self` is free to animate below.
+        let visible: Vec<(Entry, Option<usize>, Kind)> =
+            self.up_next().0[shown.clone()].iter().map(|&(e, n, k)| (e.clone(), n, k)).collect();
+        let depth_of = |i: usize| (i - shown.start) as f32 / (shown.len().max(2) - 1) as f32;
+        for (k, (i, (e, n, kind))) in shown.clone().zip(visible).enumerate() {
+            let row = Rect { y: body.y + k as u16, height: 1, ..body };
+            let number = n.map(|n| format!("{:>3}  ", n + 1)).unwrap_or_else(|| "     ".into());
+            let (mark, base, meta) = match kind {
+                Kind::Current => ("▶ ", Style::new().fg(t.playing).bold(), t.playing),
+                Kind::Next => (marked, Style::new().fg(t.accent), t.accent),
+                Kind::Played => ("  ", Style::new().fg(t.dim), t.dim),
+                Kind::Later => {
+                    let k = 1.0 - depth_of(i);
+                    let fg = crate::ui::visualizer::fade(t.dim, t.fg, k).unwrap_or(t.fg);
+                    let muted = crate::ui::visualizer::fade(t.dim, t.muted, k).unwrap_or(t.muted);
+                    ("  ", Style::new().fg(fg), muted)
+                }
+            };
+            let mut spans = vec![Span::raw(format!("{mark}{number}"))];
+            spans.extend(track_title_line(&e, meta).spans);
+            let line = Line::from(spans).style(base);
+            // The length at the right, as in the table, a column apart.
+            let [text, _, time] =
+                Layout::horizontal([Constraint::Fill(1), Constraint::Length(1), Constraint::Length(6)]).areas(row);
+            frame.render_widget(Line::from(mmss(e.secs())).style(base).right_aligned(), time);
+            // The playing track slides when it's too long, as the track line does.
+            let overflow = line.width().saturating_sub(text.width as usize);
+            let scroll = if kind == Kind::Current && current == Some(i) {
+                self.animating |= overflow > 0;
+                marquee_offset(overflow, self.marquee_start.elapsed())
+            } else {
+                0
+            };
+            frame.render_widget(Paragraph::new(line).scroll((0, scroll)), text);
+        }
+    }
+
+    fn draw_up_next(&mut self, frame: &mut Frame, area: Rect, wide: bool) {
         let t = self.t();
         let (len, current) = {
             let (items, at) = self.up_next();
@@ -346,7 +497,11 @@ impl App {
         if self.side.narrow && self.player_top {
             title = format!("☰ {title}");
         }
-        let body = titled_pane(t, frame, area, self.body, false, panel(t, "", false), &title, &right);
+        let body = if wide {
+            plain_title(t, frame, area.inner(Margin::new(1, 0)), &title, &right)
+        } else {
+            titled_pane(t, frame, area, self.body, false, panel(t, "", false), &title, &right)
+        };
         if self.radio_resume.is_some() || len == 0 {
             let msg = if self.radio_resume.is_some() {
                 t!("Live radio: nothing comes next")
@@ -364,6 +519,9 @@ impl App {
             self.np_offset = c.saturating_sub(2);
         }
         let shown = visible_rows(&mut self.np_offset, None, len, h);
+        if wide {
+            return self.draw_up_next_lines(frame, body, shown, current);
+        }
         let marked = if self.g().t_queue.is_empty() { "»" } else { self.g().t_queue };
         // Narrow (a phone): the titles alone, with room to read them.
         let artist_width = if body.width < 50 { Constraint::Length(0) } else { Constraint::Fill(2) };
@@ -382,6 +540,7 @@ impl App {
         let scroll = current.map(|_| self.marquee_start.elapsed());
         let mut moving = false;
         let (items, _) = self.up_next();
+        let depth_of = |i: usize| (i - shown.start) as f32 / (shown.len().max(2) - 1) as f32;
         let rows: Vec<Row> = items[shown.clone()].iter().zip(shown.clone()).map(|(&(e, n, kind), i)| {
             let sc = scroll.filter(|_| kind == Kind::Current);
             let (title, m1) = fit(&e.title, w[3], sc);
@@ -404,13 +563,31 @@ impl App {
                 Kind::Current => row.fg(t.playing).bold(),
                 Kind::Played => row.fg(t.dim),
                 Kind::Next => row.fg(t.accent),
-                Kind::Later => row.style(stripe(t, i)),
+                Kind::Later => {
+                    let mut style = stripe(t, i);
+                    if let Some(c) = wide.then(|| crate::ui::visualizer::fade(t.dim, t.fg, 1.0 - depth_of(i))).flatten() {
+                        style = style.fg(c);
+                    }
+                    row.style(style)
+                }
             }
         }).collect();
         self.animating |= moving;
         let table = Table::new(rows, cols).column_spacing(1);
         frame.render_widget(table, body);
     }
+}
+
+/// A track's title line, as under the art: the title in bold, then its
+/// artist and album in `meta`. Left out what's empty (online songs have no
+/// album).
+pub(crate) fn track_title_line(e: &Entry, meta: Color) -> Line<'static> {
+    let rest: String = [e.artist.as_str(), e.album.as_str()]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .map(|s| format!(" - {s}"))
+        .collect();
+    Line::from(vec![Span::from(e.title.clone()).bold(), Span::from(rest).fg(meta)])
 }
 
 /// A track of Up next: it, its number in its list, and where it is.

@@ -11,6 +11,10 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 ## [Unreleased]
 
 ### Added
+- Now Playing on a wide screen (from 90 columns, 22 rows, no sidebar): the album
+  art on the left, Up next beside it with the visualizer under it, and the
+  track, the waveform seek and the controls across the bottom. Up next
+  fades toward the end of the list.
 - An **off** look for the visualizer (`␣ v`, after lumi): no sound, only
   the name in braille dots over the dot bars' unlit ones, and still:
   "TUInamp Jukebox", "TUInamp" when the Player is narrower, the unlit

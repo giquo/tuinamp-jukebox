@@ -2,6 +2,7 @@ use crate::app::*;
 use crate::ui::widgets::*;
 use crate::util::*;
 
+use crate::app::views::now_playing::track_title_line;
 use crate::playlist::Entry;
 use crate::ui::theme::Theme;
 use ratatui::{
@@ -59,19 +60,7 @@ impl App {
             Layout::vertical([Constraint::Length(3), Constraint::Length(1), Constraint::Length(3)]).areas(quality);
         let cover = Rect { height: cover.height.min(cover.width.div_ceil(2)), ..cover };
 
-        // Before `entry` below borrows `self`, since this needs `&mut self`.
-        let bars = self.spectrum_bars(self.vis.mode.bars_for(viz.width, viz.height));
-        self.viz_bars = bars.iter().map(|&v| (v * 100.0) as u64).collect();
-        // The visualizer fades its bars into `bg`, so give it the panel's.
-        let lit;
-        let vis_theme = if focused && t.base.is_some() {
-            lit = Theme { bg: t.panel_focus, ..t.clone() };
-            &lit
-        } else {
-            t
-        };
-        self.animating |= self.vis.draw(vis_theme, frame.buffer_mut(), viz, &bars, &self.samples);
-        self.hits.push((viz, Hit::Visualizer));
+        self.draw_visualizer(frame, viz, focused);
         self.draw_art(frame, cover);
         // On the radio, the player shows the station instead of a track.
         let radio = self.radio_resume.is_some();
@@ -99,6 +88,25 @@ impl App {
 
         self.draw_track_seek(frame, track, seek);
         self.draw_controls_row(frame, controls, false);
+    }
+
+    /// The visualizer in `viz`, its bars from the spectrum; a tap on it
+    /// goes to the next look.
+    pub(crate) fn draw_visualizer(&mut self, frame: &mut Frame, viz: Rect, focused: bool) {
+        let t = self.t();
+        // Before `entry` below borrows `self`, since this needs `&mut self`.
+        let bars = self.spectrum_bars(self.vis.mode.bars_for(viz.width, viz.height));
+        self.viz_bars = bars.iter().map(|&v| (v * 100.0) as u64).collect();
+        // The visualizer fades its bars into `bg`, so give it the panel's.
+        let lit;
+        let vis_theme = if focused && t.base.is_some() {
+            lit = Theme { bg: t.panel_focus, ..t.clone() };
+            &lit
+        } else {
+            t
+        };
+        self.animating |= self.vis.draw(vis_theme, frame.buffer_mut(), viz, &bars, &self.samples);
+        self.hits.push((viz, Hit::Visualizer));
     }
 
     /// What's playing's bitrate and sample rate (on the radio, "LIVE"),
@@ -277,31 +285,28 @@ impl App {
     /// The track line (sliding when it's too long) and the seek bar under
     /// it; on the radio, the station and how long it's been on air.
     pub(crate) fn draw_track_seek(&mut self, frame: &mut Frame, track: Rect, seek: Rect) {
+        self.draw_track_line(frame, track, false);
+        self.draw_seek_or_live(frame, seek);
+    }
+
+    /// The track line in `track`, sliding when too long; `center` if it
+    /// fits (the wide Now Playing's, under the art).
+    pub(crate) fn draw_track_line(&mut self, frame: &mut Frame, track: Rect, center: bool) {
         let t = self.t();
         let radio = self.radio_resume.is_some();
         let entry = if radio { None } else { self.queue().current_entry() };
         // Track name
         let track_line = match entry {
             _ if radio => self.radio_track_line(),
-            Some(e) => Line::from(vec![
-                Span::from(e.title.as_str()).bold(),
-                // Leave out what's empty (online songs have no album).
-                Span::from(
-                    [e.artist.as_str(), e.album.as_str()]
-                        .iter()
-                        .filter(|s| !s.is_empty())
-                        .map(|s| format!(" - {s}"))
-                        .collect::<String>(),
-                )
-                .fg(t.muted),
-            ]),
+            Some(e) => track_title_line(e, t.muted),
             None => Line::from(t!("Nothing loaded: add tracks from the library with p").fg(t.dim)),
         };
         // Too long to fit: slide back and forth, resting at each end.
         let overflow = track_line.width().saturating_sub(track.width as usize);
         let offset = marquee_offset(overflow, self.marquee_start.elapsed());
-        frame.render_widget(Paragraph::new(track_line).scroll((0, offset)), track);
-        self.draw_seek_or_live(frame, seek);
+        let line = Paragraph::new(track_line).scroll((0, offset));
+        let line = if center && overflow == 0 { line.centered() } else { line };
+        frame.render_widget(line, track);
         self.animating |= overflow > 0;
     }
 

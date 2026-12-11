@@ -553,7 +553,7 @@ fn draw_lumi(t: &Theme, buf: &mut Buffer, area: Rect, bars: &[f32]) {
 
 /// `color` faded toward the background `bg`: all of it at `k` 1, none at
 /// 0. None if either isn't RGB (the Terminal theme).
-fn fade(bg: Color, color: Color, k: f32) -> Option<Color> {
+pub(crate) fn fade(bg: Color, color: Color, k: f32) -> Option<Color> {
     match (bg, color) {
         (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) => {
             let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * k).round() as u8;

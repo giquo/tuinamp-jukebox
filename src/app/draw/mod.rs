@@ -119,6 +119,12 @@ impl App {
                 self.player_top = false;
                 self.draw_bottom(frame, body)
             }
+            // Now Playing wide: the view has the whole Player itself (see
+            // `draw_np_wide`), so it isn't cut under a Player on top.
+            Tier::Full if self.side.now_playing && self.np_wide(body) => {
+                self.player_top = false;
+                self.draw_bottom(frame, body)
+            }
             Tier::Full if body.height >= PLAYER_HEIGHT + TOP_CONTENT_MIN_ROWS => {
                 self.player_top = true;
                 let [player, rest] =
@@ -235,6 +241,14 @@ impl App {
                 self.draw_sidebar(frame, drawer);
             }
             return;
+        }
+        // Now Playing wide: no sidebar, the view has the whole width. Esc
+        // or `g n` still goes back; focus can't stay on the hidden sidebar.
+        if self.side.now_playing && self.np_wide(area) {
+            if self.focus == Focus::Sidebar {
+                self.focus = self.content_focus();
+            }
+            return self.draw_view(frame, area);
         }
         let [side, content] =
             Layout::horizontal([Constraint::Length(crate::app::views::sidebar::width_for(area.width)), Constraint::Fill(1)]).areas(area);
