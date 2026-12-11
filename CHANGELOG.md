@@ -10,6 +10,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-11
+
 ### Added
 - Now Playing on a wide screen (from 90 columns, 22 rows, no sidebar): the album
   art on the left, Up next beside it with the visualizer under it, and the
@@ -931,7 +933,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.2...v0.15.0
 [0.14.2]: https://github.com/giquo/tuinamp-jukebox/compare/v0.14.1...v0.14.2

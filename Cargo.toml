@@ -1,6 +1,6 @@
 [package]
 name = "tuinamp"
-version = "0.16.0"
+version = "0.17.0"
 edition = "2024"
 description = "A music player for the terminal, in the spirit of Winamp and Musicmatch"
 license = "MIT OR Apache-2.0"
