@@ -98,14 +98,83 @@ Every key is also in the [shortcuts cheat sheet](shortcuts.md).
 
 ## Installing
 
-Ready-made packages (`.deb`, `.rpm`, Termux, Windows, macOS) come with
-1.0.0. Until then, TUInamp is built from source, which takes a few
-minutes once.
+Every release has ready-made packages on the
+[Releases page](https://github.com/giquo/tuinamp-jukebox/releases/latest):
+Linux (`.deb`, `.rpm`, AppImage, `.tar.gz`, for x86_64 and arm64) and
+Windows (a ZIP). On Termux and macOS, TUInamp is built from source for now.
+
+### Requirements
+
+- **[yt-dlp](https://github.com/yt-dlp/yt-dlp)**, on the `PATH`, for
+  YouTube and SoundCloud. Everything else (your music, internet radio)
+  works without it. YouTube changes often, so keep yt-dlp up to date:
+  distribution packages, Debian's and Ubuntu's in particular, can lag
+  behind and stop working.
+
+  ```sh
+  pipx install yt-dlp              # any Linux (or the official binary from its releases)
+  sudo pacman -S yt-dlp            # Arch
+  sudo dnf install yt-dlp          # Fedora
+  pkg install python && pip install yt-dlp   # Termux
+  winget install yt-dlp.yt-dlp     # Windows
+  brew install yt-dlp              # macOS
+  ```
+
+  TUInamp never comes with yt-dlp: you install it yourself.
 
 ### Linux
 
+Download the package for your system from the
+[latest release](https://github.com/giquo/tuinamp-jukebox/releases/latest)
+(`amd64`/`x86_64` for most PCs, `arm64`/`aarch64` for a Raspberry Pi and
+the like), then:
+
+```sh
+# Debian, Ubuntu
+sudo apt install ./tuinamp_*_amd64.deb
+# Fedora, openSUSE
+sudo dnf install ./tuinamp-*.x86_64.rpm
+```
+
+The packages put **TUInamp Jukebox** among your apps, with Larry as its
+icon, opening in your terminal.
+
+- **AppImage** (x86_64, any distribution, nothing to install):
+  `chmod +x tuinamp-*-x86_64.AppImage`, then run it from a terminal.
+- **`.tar.gz`**: the program, its desktop entry and icon. Put `tuinamp`
+  somewhere on your `PATH`.
+
+Run `tuinamp`, or open it from your apps. It starts with `~/Music`;
+Settings (`Space` `,`) takes other folders.
+
+### Windows
+
+Download `tuinamp-<version>-windows-x86_64.zip` from the
+[latest release](https://github.com/giquo/tuinamp-jukebox/releases/latest),
+unzip it anywhere, and open `TUInamp.bat`: it opens TUInamp in Windows
+Terminal. `LEEME.txt` in the ZIP has the details, in Spanish.
+
+The program isn't signed, so Windows may warn about it the first time
+(SmartScreen: **More info** → **Run anyway**).
+
+### Termux (Android)
+
+```sh
+pkg install rust git
+git clone https://github.com/giquo/tuinamp-jukebox
+cd tuinamp-jukebox
+cargo build --release
+cp target/release/tuinamp $PREFIX/bin/
+```
+
+For the media notification with its buttons, also install the
+[Termux:API](https://wiki.termux.com/wiki/Termux:API) app and
+`pkg install termux-api`.
+
+### From source (Linux)
+
 1. Install [Rust](https://rustup.rs), and what building needs: a C
-   compiler and the ALSA sound library's headers.
+   compiler and, on Linux, the ALSA sound library's headers.
 
    ```sh
    # Debian, Ubuntu
@@ -125,38 +194,19 @@ minutes once.
    ```
 
    `install.sh` builds TUInamp and puts it in `~/.local`: the program in
-   `~/.local/bin`, and **TUInamp Jukebox** among your apps, with Larry as
-   its icon, opening in your terminal. For everyone on the computer:
-   `cargo build --release`, then `sudo ./install.sh /usr/local`.
+   `~/.local/bin`, and the app entry with its icon. For everyone on the
+   computer: `cargo build --release`, then `sudo ./install.sh /usr/local`.
    `./install.sh --uninstall` takes it out again.
 
-3. Run `tuinamp`, or open it from your apps. It starts with `~/Music`;
-   Settings (`Space` `,`) takes other folders.
+   On macOS (untested so far), `cargo install --path .` builds it and
+   puts `tuinamp` in `~/.cargo/bin`; it needs no ALSA.
 
-### Termux (Android)
-
-```sh
-pkg install rust git
-git clone https://github.com/giquo/tuinamp-jukebox
-cd tuinamp-jukebox
-cargo build --release
-cp target/release/tuinamp $PREFIX/bin/
-```
-
-For the media notification with its buttons, also install the
-[Termux:API](https://wiki.termux.com/wiki/Termux:API) app and
-`pkg install termux-api`.
-
-### Windows
-
-`./build.sh x86_64-pc-windows-gnu` (on Linux, with that Rust target and
-MinGW) makes `dist/tuinamp-<version>-windows-x86_64.zip`: the program, a
-`TUInamp.bat` that opens it in Windows Terminal, and instructions in
-Spanish (`LEEME.txt`).
+   For the Windows ZIP from Linux: `./build.sh x86_64-pc-windows-gnu`
+   (with that Rust target and MinGW) makes
+   `dist/tuinamp-<version>-windows-x86_64.zip`.
 
 ### Optional
 
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp), on the `PATH`, for YouTube and SoundCloud.
 - A [Nerd Font](https://www.nerdfonts.com) in your terminal for the icons
   (without one, Settings → Theme `i` switches to plain symbols).
 - [kitty](https://sw.kovidgoyal.net/kitty/) or
