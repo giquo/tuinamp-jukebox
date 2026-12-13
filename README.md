@@ -101,7 +101,8 @@ Every key is also in the [shortcuts cheat sheet](shortcuts.md).
 Every release has ready-made packages on the
 [Releases page](https://github.com/giquo/tuinamp-jukebox/releases/latest):
 Linux (`.deb`, `.rpm`, AppImage, `.tar.gz`, for x86_64 and arm64) and
-Windows (a ZIP). On Termux and macOS, TUInamp is built from source for now.
+Windows (a ZIP) and Termux on Android (aarch64). On macOS, TUInamp is
+built from source for now.
 
 ### Requirements
 
@@ -158,6 +159,20 @@ The program isn't signed, so Windows may warn about it the first time
 (SmartScreen: **More info** → **Run anyway**).
 
 ### Termux (Android)
+
+Download `tuinamp-<version>-android-aarch64.tar.gz` from the
+[latest release](https://github.com/giquo/tuinamp-jukebox/releases/latest)
+into the phone's Downloads, then, in Termux (it needs Android 8 or newer
+and a 64-bit ARM phone, which is nearly all of them):
+
+```sh
+termux-setup-storage    # once, to reach Downloads
+tar xzf ~/storage/downloads/tuinamp-*-android-aarch64.tar.gz
+cp tuinamp-*-android-aarch64/tuinamp $PREFIX/bin/
+tuinamp
+```
+
+Or build it on the phone:
 
 ```sh
 pkg install rust git
