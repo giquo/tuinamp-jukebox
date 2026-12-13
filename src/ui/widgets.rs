@@ -150,7 +150,7 @@ pub(crate) fn dim_backdrop(t: &Theme, frame: &mut Frame) {
 
 /// Where the Player's centered title is, in its row, for taps.
 pub(crate) fn title_hit(row: Rect) -> Rect {
-    let width = (Span::raw(t!("TUInamp Jukebox")).width() as u16).min(row.width);
+    let width = (Span::raw(t!("Tuinamp Jukebox")).width() as u16).min(row.width);
     Rect { x: row.x + (row.width - width) / 2, width, ..row }
 }
 

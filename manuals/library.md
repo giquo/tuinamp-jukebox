@@ -19,7 +19,7 @@ Played**. Moving over them in the sidebar shows each one at once.
 
 ## Your music folders
 
-TUInamp starts with your Music folder (`~/Music`). Settings (`␣ ,`) →
+Tuinamp starts with your Music folder (`~/Music`). Settings (`␣ ,`) →
 General → Music folders takes others: `a` adds one (`Tab` completes the
 path), `d` takes one out. Or start with folders for this time:
 `tuinamp ~/Music ~/Downloads/albums`.

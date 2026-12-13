@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to TUInamp Jukebox. The format follows
+All notable changes to Tuinamp Jukebox. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
@@ -9,6 +9,12 @@ All notable changes to TUInamp Jukebox. The format follows
 without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
+
+### Changed
+- The name is written Tuinamp now, in the app, the docs and the packages
+  (Tuinamp Jukebox, the Windows ZIP's Tuinamp folder and Tuinamp.bat).
+  The command, the config folder and everything else already in lower
+  case stay as they are.
 
 ## [1.0.0] - 2026-12-11
 

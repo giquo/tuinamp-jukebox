@@ -55,7 +55,7 @@ impl Mpris {
         #[cfg(not(windows))]
         let hwnd: Option<*mut std::ffi::c_void> = None;
         let mut controls = MediaControls::new(PlatformConfig {
-            display_name: "TUInamp Jukebox",
+            display_name: "Tuinamp Jukebox",
             dbus_name: "tuinamp",
             hwnd,
         })

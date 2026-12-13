@@ -1,4 +1,4 @@
-# TUInamp in Español. Each line: "English" = "Español".
+# Tuinamp in Español. Each line: "English" = "Español".
 # The English text is the key; a text missing here shows in English.
 
 "    and {n} more" = "    y {n} más"
@@ -455,7 +455,7 @@
 "Speed {speed}× · same pitch · [ ] change it, Backspace back to 1×" = "Velocidad {speed}× · mismo tono · [ ] la cambian, Retroceso vuelve a 1×"
 "Stations" = "Emisoras"
 "Stopped · c to play" = "Detenida · c para reproducir"
-"TUInamp Jukebox" = "TUInamp Jukebox"
+"Tuinamp Jukebox" = "Tuinamp Jukebox"
 "Tab while typing: YouTube, its playlists, SoundCloud" = "Tab al escribir: YouTube, sus playlists, SoundCloud"
 "Tag editor   i" = "Editor de tags   i"
 "Tags from each file's name; a / takes folders too" = "Tags desde el nombre de cada archivo; una / toma también carpetas"

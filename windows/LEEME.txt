@@ -1,4 +1,4 @@
-TUInamp Jukebox para Windows
+Tuinamp Jukebox para Windows
 ============================
 
 Un reproductor de música que se maneja con el teclado (y también con el
@@ -26,13 +26,13 @@ c) Recomendado: instala "Windows Terminal". En Windows 11 ya viene
 2. ABRIRLO
 ----------
 
-Dentro de la carpeta, haz doble clic en "TUInamp" (el archivo TUInamp.bat).
+Dentro de la carpeta, haz doble clic en "Tuinamp" (el archivo Tuinamp.bat).
 
 Si sale una ventana azul que dice "Windows protegió su PC", pulsa
 "Más información" y después "Ejecutar de todas formas". Sale porque el
 programa es nuevo y Windows aún no lo conoce; solo pasa la primera vez.
 
-Truco: para tenerlo a mano, haz clic derecho en "TUInamp", elige
+Truco: para tenerlo a mano, haz clic derecho en "Tuinamp", elige
 "Mostrar más opciones" (en Windows 11) y "Enviar a" > "Escritorio (crear
 acceso directo)".
 
@@ -88,7 +88,7 @@ demás funciona sin él. Para instalarlo:
          winget install yt-dlp.yt-dlp
 
       (si pregunta algo, escribe  S  y Enter)
-   3. Cuando termine, cierra esa ventana y vuelve a abrir TUInamp.
+   3. Cuando termine, cierra esa ventana y vuelve a abrir Tuinamp.
 
 
 6. SI ALGO NO VA
@@ -99,18 +99,18 @@ demás funciona sin él. Para instalarlo:
   pulsa la letra  i  hasta que se vea bien. Esc para cerrar.
 - No suena: revisa el volumen de Windows y que esté elegido el altavoz o
   los auriculares correctos (icono del altavoz, abajo a la derecha). Si
-  cambias de altavoz, cierra y vuelve a abrir TUInamp.
+  cambias de altavoz, cierra y vuelve a abrir Tuinamp.
 - La ventana se abre y se cierra sola: asegúrate de haber descomprimido
   el ZIP (paso 1b) y de que tuinamp.exe está en la misma carpeta que
-  TUInamp.bat.
+  Tuinamp.bat.
 - Para empezar de cero, borra la carpeta de ajustes: pulsa Windows + R,
   escribe  %APPDATA%\tuinamp  y pulsa Enter, y borra lo que haya dentro
-  (con TUInamp cerrado). Tu música no se toca: solo se borran los ajustes
+  (con Tuinamp cerrado). Tu música no se toca: solo se borran los ajustes
   y las playlists guardadas; al abrirlo vuelve a leer tus canciones.
 
 Cualquier problema o idea, cuéntaselo a quien te pasó el programa: ¡ayuda
 mucho!
 
-TUInamp es software libre: puedes usarlo, copiarlo y compartirlo. Su
+Tuinamp es software libre: puedes usarlo, copiarlo y compartirlo. Su
 licencia es MIT o Apache-2.0, la que prefieras (LICENSE-MIT y
 LICENSE-APACHE, en esta carpeta).

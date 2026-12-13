@@ -15,9 +15,9 @@
 Online, in the sidebar (`5`, or `g y`), searches YouTube and SoundCloud
 and plays their songs like any other. It's optional: it needs
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) installed and on the `PATH`,
-and everything else in TUInamp works without it.
+and everything else in Tuinamp works without it.
 
-There's no official way for a player to do this, so TUInamp asks yt-dlp,
+There's no official way for a player to do this, so Tuinamp asks yt-dlp,
 which reads both sites the way a browser does. When one of them changes
 something, updating yt-dlp (`yt-dlp -U`, or your package manager) usually
 fixes it.
@@ -71,7 +71,7 @@ needed for a public playlist.
 `Tab` once more while typing searches SoundCloud (the label says
 **SOUNDCLOUD**). Its songs play, add and copy like YouTube's. A
 SoundCloud link (`soundcloud.com/<artist>/<song>`, or a share link from
-`on.soundcloud.com`) plays when pasted, like a YouTube one: TUInamp looks
+`on.soundcloud.com`) plays when pasted, like a YouTube one: Tuinamp looks
 it up first, so it takes a second longer to start.
 
 SoundCloud has no playlist search here (yt-dlp can't do one), but a
@@ -115,15 +115,15 @@ red on the usual background if you haven't liked the song on YouTube,
 white on red if you have. It only shows: liking is done on YouTube
 itself.
 
-To know your likes, TUInamp reads all of your **Liked videos** in the
+To know your likes, Tuinamp reads all of your **Liked videos** in the
 background once each time it starts, and again with `␣ y u` (some 15
 seconds for 1,500 likes). It keeps them in
 `~/.cache/tuinamp/youtube-liked.txt`, so the heart is right as soon as
-TUInamp opens. Opening Liked videos brings in the newest likes at once.
+Tuinamp opens. Opening Liked videos brings in the newest likes at once.
 
 ### Signing in
 
-TUInamp never asks for your password. Settings → Online → Profile
+Tuinamp never asks for your password. Settings → Online → Profile
 (`␣ y p` from anywhere) picks where yt-dlp takes your sign-in from:
 
 - **A browser** you're signed in to YouTube with: the picker lists the

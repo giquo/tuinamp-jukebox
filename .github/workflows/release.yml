@@ -117,7 +117,7 @@ jobs:
         run: |
           # The binary, the desktop entry and the icon in an AppDir, packed
           # by appimagetool into one file that runs without installing.
-          appdir=TUInamp.AppDir
+          appdir=Tuinamp.AppDir
           mkdir -p "$appdir/usr/bin"
           cp "target/${{ matrix.target }}/release/tuinamp" "$appdir/usr/bin/"
           cp assets/tuinamp.desktop "$appdir/tuinamp.desktop"
@@ -155,7 +155,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       # On Windows the host is the MSVC target, so build.sh (run by Git Bash)
-      # makes the .exe and the ZIP with its TUInamp.bat, LEEME.txt and licenses.
+      # makes the .exe and the ZIP with its Tuinamp.bat, LEEME.txt and licenses.
       - name: Build the ZIP
         shell: bash
         run: ./build.sh
@@ -237,4 +237,4 @@ jobs:
               on && /^## / { exit }
               on { print }' CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "TUInamp $version" --notes-file notes.md
+            --title "Tuinamp $version" --notes-file notes.md

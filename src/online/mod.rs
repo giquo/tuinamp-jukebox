@@ -515,7 +515,7 @@ fn run_fetch(track: &TrackId, download: &Download) -> Result<(), String> {
     // own while it's joined, named after the output: `--Frag1`, … in the
     // folder yt-dlp runs in. Each download gets a folder of its own, so
     // two at once don't take each other's, and none are left where
-    // TUInamp was started from.
+    // Tuinamp was started from.
     let pieces = std::env::temp_dir().join(format!("tuinamp-{}-{}-{}", std::process::id(), track.source.name(), track.id));
     let _ = std::fs::create_dir_all(&pieces);
     let child = yt_dlp()

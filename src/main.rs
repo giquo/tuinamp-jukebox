@@ -1,4 +1,4 @@
-//! TUInamp Jukebox.
+//! Tuinamp Jukebox.
 //!
 //! - `app/`: the app's state (`App`) and what it does, one file per area;
 //!   `app/draw/` draws it, `app/views/` holds the views with their own keys.

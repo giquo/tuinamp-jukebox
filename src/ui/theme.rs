@@ -168,7 +168,7 @@ const TERMINAL: Theme = Theme {
 pub const THEMES: &[Theme] = &[
     TERMINAL,
 
-    // TUInamp's own: green segments on a dark glass, like the display of
+    // Tuinamp's own: green segments on a dark glass, like the display of
     // an old hardware player, with amber for search like a warning light.
     //  roles:  bg       surface  fg       muted    dim      border   accent   search   playing  volume
     palette("Green LCD",
@@ -432,7 +432,7 @@ fn parse(text: &str) -> Result<(String, [u32; 10]), String> {
 pub fn file_text(name: &str, colors: &[u32; 10]) -> String {
     let mut doc = toml_edit::DocumentMut::new();
     doc.decor_mut().set_prefix(
-        "# A TUInamp theme, made in Settings → Theme (e there edits it).\n\
+        "# A Tuinamp theme, made in Settings → Theme (e there edits it).\n\
          # Colors as \"#rrggbb\". bg is the background, surface the selected row\n\
          # and buttons, fg the text, muted and dim fainter text, border the\n\
          # borders; then the accents: accent (focus and titles), search,\n\

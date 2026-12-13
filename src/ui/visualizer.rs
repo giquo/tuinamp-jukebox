@@ -16,8 +16,8 @@
 //!   at a time.
 //! - **Lumi**: every bar full height, only as bright as it's loud, over
 //!   the theme's colors; frequencies along the bottom if there's room.
-//! - **Off**: no sound, only the name, "TUInamp Jukebox", lit in braille
-//!   dots over the dot bars' unlit ones and still; "TUInamp" when that
+//! - **Off**: no sound, only the name, "Tuinamp Jukebox", lit in braille
+//!   dots over the dot bars' unlit ones and still; "Tuinamp" when that
 //!   doesn't fit, and the unlit dots alone when neither does.
 //!
 //! The spectrum looks are colored by height, from the theme's `playing`
@@ -448,10 +448,9 @@ impl Visualizer {
 /// Off's font: 8 dots tall (two rows of braille), capitals 7, and the
 /// descender of `p` under them.
 const FONT_ROWS: usize = 8;
-const FONT: [(char, [&str; FONT_ROWS]); 15] = [
+const FONT: [(char, [&str; FONT_ROWS]); 14] = [
     ('T', ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..", "....."]),
-    ('U', ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###.", "....."]),
-    ('I', ["###", ".#.", ".#.", ".#.", ".#.", ".#.", "###", "..."]),
+    ('i', [".#.", "...", "##.", ".#.", ".#.", ".#.", "###", "..."]),
     ('n', [".....", ".....", "####.", "#...#", "#...#", "#...#", "#...#", "....."]),
     ('a', [".....", ".....", ".###.", "....#", ".####", "#...#", ".####", "....."]),
     ('m', [".....", ".....", "##.#.", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "....."]),
@@ -476,10 +475,10 @@ fn text_width(text: &str) -> usize {
 }
 
 /// What Off writes in `w` × `h` dots, and how many times the font's size:
-/// the whole name if it fits, else "TUInamp", else nothing. A dot left
+/// the whole name if it fits, else "Tuinamp", else nothing. A dot left
 /// free all round, so it doesn't touch the edges.
 fn name_fits(w: usize, h: usize) -> Option<(&'static str, usize)> {
-    ["TUInamp Jukebox", "TUInamp"].into_iter().find_map(|text| {
+    ["Tuinamp Jukebox", "Tuinamp"].into_iter().find_map(|text| {
         let scale = ((w.saturating_sub(2)) / text_width(text)).min(h.saturating_sub(2) / FONT_ROWS).min(3);
         (scale > 0).then_some((text, scale))
     })
@@ -775,16 +774,16 @@ mod tests {
 
     #[test]
     fn off_writes_the_name_if_it_fits() {
-        assert_eq!(text_width("TUInamp"), 39);
-        assert_eq!(text_width("TUInamp Jukebox"), 84);
+        assert_eq!(text_width("Tuinamp"), 39);
+        assert_eq!(text_width("Tuinamp Jukebox"), 84);
         for (c, rows) in FONT {
             assert!(rows.iter().all(|r| r.len() == rows[0].len()), "{c}");
         }
         // Columns and rows of braille: 2 and 4 dots each.
-        assert_eq!(name_fits(43 * 2, 3 * 4), Some(("TUInamp Jukebox", 1)));
-        assert_eq!(name_fits(85 * 2, 5 * 4), Some(("TUInamp Jukebox", 2)));
-        assert_eq!(name_fits(30 * 2, 5 * 4), Some(("TUInamp", 1)));
-        assert_eq!(name_fits(41 * 2, 5 * 4), Some(("TUInamp", 2)));
+        assert_eq!(name_fits(43 * 2, 3 * 4), Some(("Tuinamp Jukebox", 1)));
+        assert_eq!(name_fits(85 * 2, 5 * 4), Some(("Tuinamp Jukebox", 2)));
+        assert_eq!(name_fits(30 * 2, 5 * 4), Some(("Tuinamp", 1)));
+        assert_eq!(name_fits(41 * 2, 5 * 4), Some(("Tuinamp", 2)));
         assert_eq!(name_fits(20 * 2, 5 * 4), None);
         assert_eq!(name_fits(43 * 2, 2 * 4), None, "no room above and below");
     }

@@ -24,7 +24,7 @@ Live radio can't pause, so `c` stops it and `x` plays it again, picking
 up what's on now. Speed and A-B repeat don't apply either. The equalizer
 does.
 
-TUInamp gathers a second and a half of sound before it starts, so a slow
+Tuinamp gathers a second and a half of sound before it starts, so a slow
 network doesn't stutter at once. If the station falls behind anyway, it
 says "Buffering…" until a second has come in again.
 
@@ -32,10 +32,10 @@ says "Buffering…" until a second has come in again.
 
 - **Icecast and Shoutcast** streams, the usual internet radio, in MP3,
   AAC, HE-AAC (AAC+, v1 and v2), Opus, Ogg Vorbis and FLAC.
-- **Playlist links** (`.m3u`, `.pls`) that point at the stream: TUInamp
+- **Playlist links** (`.m3u`, `.pls`) that point at the stream: Tuinamp
   follows them.
 - **HLS** (`.m3u8`), the way Radio France, RTL or NHK World send their
-  stations: in pieces of a few seconds that TUInamp fetches as they come,
+  stations: in pieces of a few seconds that Tuinamp fetches as they come,
   starting a few pieces back from the live end. Of a playlist with
   several qualities it takes the best one without video.
 
@@ -43,7 +43,7 @@ The song title is shown when the station sends one: in the stream (the
 ICY titles most stations use), in each song's tags (Ogg stations), or in
 ID3 tags in HLS pieces. Not every station sends titles.
 
-The line under the radio says what TUInamp found: `128 kbps · MP3`,
+The line under the radio says what Tuinamp found: `128 kbps · MP3`,
 `32 kbps · HE-AAC`, `Opus`, `HLS · AAC`.
 
 Not yet: encrypted HLS streams, and HLS in fragmented MP4 pieces (rare

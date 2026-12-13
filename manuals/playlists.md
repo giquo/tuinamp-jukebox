@@ -99,7 +99,7 @@ repeat one does repeat the one playing.
 
 ## Your session
 
-TUInamp keeps where you were: when you open it again, the playlist, the
+Tuinamp keeps where you were: when you open it again, the playlist, the
 tracks marked to play next, the track that was playing and where in it,
 the volume, shuffle and repeat are all as you left them.
 

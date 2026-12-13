@@ -28,7 +28,7 @@ impl App {
             Constraint::Length(1),
         ])
         .areas(inner);
-        frame.render_widget(Line::from(t!("TUInamp Jukebox").fg(t.accent).bold()).centered(), title_bar);
+        frame.render_widget(Line::from(t!("Tuinamp Jukebox").fg(t.accent).bold()).centered(), title_bar);
         self.hits.push((title_hit(title_bar), Hit::About));
 
         // revamp-ui: the head unit on top (art, visualizer, the track's
@@ -187,7 +187,7 @@ impl App {
         constraints.extend([Constraint::Length(1), Constraint::Length(seek_rows), Constraint::Length(1)]);
         let areas = Layout::vertical(constraints).spacing(spacing).flex(Flex::Center).split(inner);
         if title > 0 {
-            frame.render_widget(Line::from(t!("TUInamp Jukebox").fg(t.accent).bold()).centered(), areas[0]);
+            frame.render_widget(Line::from(t!("Tuinamp Jukebox").fg(t.accent).bold()).centered(), areas[0]);
             self.hits.push((title_hit(areas[0]), Hit::About));
         }
         self.draw_track_seek(frame, areas[1], areas[2]);

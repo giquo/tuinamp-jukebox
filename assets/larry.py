@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Larry, TUInamp's sheep (art by giquo), as pictures.
+"""Larry, Tuinamp's sheep (art by giquo), as pictures.
 
     python3 assets/larry.py     (needs Pillow: pip install pillow)
 

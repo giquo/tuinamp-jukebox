@@ -183,7 +183,7 @@ impl App {
         }
         match np {
             Some(n) => crate::system::remote::notify(&n.title, &n.artist, self.playing),
-            None => crate::system::remote::notify("TUInamp Jukebox", t!("Nothing loaded"), false),
+            None => crate::system::remote::notify("Tuinamp Jukebox", t!("Nothing loaded"), false),
         }
         self.notified = Some(now);
     }

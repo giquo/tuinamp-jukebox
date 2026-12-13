@@ -12,7 +12,7 @@
 //!   │   open the artist: its albums           Enter l        │
 //!   │   next / previous album                 } {            │
 //!   │ ▸ Normal                                            36 │
-//!   ╰ TUInamp Jukebox 0.12.0  ↑↓ move · Enter run/open · … ─╯
+//!   ╰ Tuinamp Jukebox 0.12.0  ↑↓ move · Enter run/open · … ─╯
 //! ```
 
 use crate::app::*;
@@ -497,7 +497,7 @@ fn draw_help_box(t: &Theme, frame: &mut Frame, area: Rect, h: &mut Help, keymap:
         t!(" ↑↓ move · Enter run/open · l/h open/close · Esc close ")
     };
     let block = dialog_box(t, Line::from(format!(" {} ", t!("Keys: {where}", where = context))))
-        .title_bottom(Line::from(format!(" TUInamp Jukebox {} ", env!("CARGO_PKG_VERSION")).fg(t.dim)).left_aligned())
+        .title_bottom(Line::from(format!(" Tuinamp Jukebox {} ", env!("CARGO_PKG_VERSION")).fg(t.dim)).left_aligned())
         .title_bottom(Line::from(hint.fg(t.dim)).right_aligned());
     let inner = block.inner(dialog);
     frame.render_widget(block, dialog);

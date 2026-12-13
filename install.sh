@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install TUInamp from this folder: the program, its menu entry
+# Install Tuinamp from this folder: the program, its menu entry
 # (tuinamp.desktop, so it shows up among your apps and opens in a
 # terminal) and Larry as its icon. Linux and other freedesktop systems.
 #
@@ -40,7 +40,7 @@ if $uninstall; then
     rm -fv "$icons"/*/apps/tuinamp.png "$icons/scalable/apps/tuinamp.svg"
     rm -rfv "$doc"
     refresh
-    echo "TUInamp uninstalled from $prefix."
+    echo "Tuinamp uninstalled from $prefix."
     exit 0
 fi
 
@@ -71,7 +71,7 @@ install -Dm644 -t "$doc" LICENSE-MIT LICENSE-APACHE
 refresh
 
 echo "    $bin"
-echo "    $apps/tuinamp.desktop (TUInamp Jukebox, among your apps)"
+echo "    $apps/tuinamp.desktop (Tuinamp Jukebox, among your apps)"
 echo "    $icons/…/apps/tuinamp.png, .svg"
 case ":$PATH:" in
     *":$prefix/bin:"*) ;;

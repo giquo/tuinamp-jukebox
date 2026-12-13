@@ -1,4 +1,4 @@
-# TUInamp in Français. Each line: "English" = "Français".
+# Tuinamp in Français. Each line: "English" = "Français".
 # The English text is the key; a text missing here shows in English.
 
 "    and {n} more" = "    et {n} de plus"
@@ -455,7 +455,7 @@
 "Speed {speed}× · same pitch · [ ] change it, Backspace back to 1×" = "Vitesse {speed}× · même hauteur · [ ] la changent, Retour arrière revient à 1×"
 "Stations" = "Stations"
 "Stopped · c to play" = "Arrêtée · c pour lancer"
-"TUInamp Jukebox" = "TUInamp Jukebox"
+"Tuinamp Jukebox" = "Tuinamp Jukebox"
 "Tab while typing: YouTube, its playlists, SoundCloud" = "Tab en tapant : YouTube, ses playlists, SoundCloud"
 "Tag editor   i" = "Éditeur de tags   i"
 "Tags from each file's name; a / takes folders too" = "Tags tirés du nom de chaque fichier ; un / prend aussi les dossiers"

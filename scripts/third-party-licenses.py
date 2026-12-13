@@ -19,7 +19,7 @@ crates = sorted(
 lines = [
     "# Third-party licenses",
     "",
-    "TUInamp Jukebox is MIT or Apache-2.0 (see `LICENSE-MIT` and",
+    "Tuinamp Jukebox is MIT or Apache-2.0 (see `LICENSE-MIT` and",
     "`LICENSE-APACHE`). It is built from the crates below, each under the",
     "license shown. Where a crate offers a choice (`A OR B`), it is used",
     "under the permissive one.",

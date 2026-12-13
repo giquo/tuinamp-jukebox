@@ -68,7 +68,7 @@ volume and visualizer). Each theme of yours is a file in the `themes`
 folder next to `config.toml`; the editor's last field shows its path,
 where `v` selects and `y` copies.
 
-**Icons**: TUInamp's buttons use [Nerd Font](https://www.nerdfonts.com)
+**Icons**: Tuinamp's buttons use [Nerd Font](https://www.nerdfonts.com)
 icons. Without a Nerd Font in your terminal they show as boxes: switch to
 Unicode symbols, or plain ASCII.
 
@@ -91,7 +91,7 @@ For [Online](online.md):
 ## Language
 
 English, Español, Deutsch, Français, Italiano or Português: `j` `k` and
-`Enter`, and TUInamp switches at once. The first time, it starts in your
+`Enter`, and Tuinamp switches at once. The first time, it starts in your
 system's language.
 
 ## About
@@ -103,7 +103,7 @@ whether it shows real-pixel art, the icons). Handy for a bug report.
 ## config.toml
 
 Your settings, in `~/.config/tuinamp/config.toml` (see
-[where things are kept](../README.md#where-things-are-kept)). TUInamp
+[where things are kept](../README.md#where-things-are-kept)). Tuinamp
 writes it with a comment on each setting, and keeps your own comments and
 order when it saves a change. What it changes as you use it (volume,
 shuffle, repeat, the equalizer's curve…) goes to `state.toml` instead,

@@ -36,11 +36,11 @@ impl Station {
     }
 }
 
-/// The stations TUInamp comes with, URL and name: one of each format it
+/// The stations Tuinamp comes with, URL and name: one of each format it
 /// plays. A first start begins with all of them; an update adds the ones
 /// that are new since (see `Stations::load`), once.
 const EXAMPLES: [(&str, &str); 10] = [
-    // MP3, from radio-tui: every TUInamp before 0.11.0 started with these.
+    // MP3, from radio-tui: every Tuinamp before 0.11.0 started with these.
     ("https://play10.tikast.com:20113/stream", "Radio Autentica Cali"),
     ("http://stream.live.vc.bbcmedia.co.uk/bbc_world_service", "BBC World Service"),
     ("http://ice1.somafm.com/groovesalad-256-mp3", "SomaFM Groove Salad"),
@@ -54,7 +54,7 @@ const EXAMPLES: [(&str, &str); 10] = [
     ("https://stream.radiofrance.fr/fip/fip.m3u8", "FIP (HLS)"),
 ];
 
-/// How many of `EXAMPLES` came before TUInamp kept track of which ones it
+/// How many of `EXAMPLES` came before Tuinamp kept track of which ones it
 /// had added: anyone updating from then has had those already.
 const FIRST_EXAMPLES: usize = 4;
 
@@ -131,7 +131,7 @@ fn parse(text: &str) -> Vec<Station> {
 
 fn to_text(list: &[Station]) -> String {
     let mut s = String::from(
-        "# TUInamp radio stations, one per line: the stream URL, a space, then the name.\n\
+        "# Tuinamp radio stations, one per line: the stream URL, a space, then the name.\n\
          # Edited in the Radio tab (a add, e edit, d delete), or right here.\n",
     );
     for st in list {

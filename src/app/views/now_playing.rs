@@ -31,7 +31,7 @@
 //! bar and the buttons; Up next under all that if there's room:
 //!
 //! ```text
-//!   ☰   TUInamp Jukebox
+//!   ☰   Tuinamp Jukebox
 //!     ┌──────────────┐
 //!     │     art      │
 //!     └──────────────┘
@@ -286,7 +286,7 @@ impl App {
             one,
         ])
         .areas(inner);
-        frame.render_widget(Line::from(t!("TUInamp Jukebox").fg(t.accent).bold()).centered(), title_bar);
+        frame.render_widget(Line::from(t!("Tuinamp Jukebox").fg(t.accent).bold()).centered(), title_bar);
         self.hits.push((title_hit(title_bar), Hit::About));
 
         // The art, square (twice as wide as tall), in the middle. Larry

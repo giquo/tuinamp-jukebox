@@ -8,7 +8,7 @@
 # Gives e.g. dist/tuinamp-0.1.0-linux-x86_64 and
 # dist/tuinamp-0.1.0-windows-x86_64.exe, and for Windows also
 # dist/tuinamp-0.1.0-windows-x86_64.zip to hand out: the .exe, a
-# TUInamp.bat that opens it in Windows Terminal, LEEME.txt (windows/) and
+# Tuinamp.bat that opens it in Windows Terminal, LEEME.txt (windows/) and
 # the licenses.
 # The version comes from Cargo.toml, so bump it there.
 set -euo pipefail
@@ -39,14 +39,14 @@ platform() {
     echo "$os-$arch"
 }
 
-# The ZIP for Windows: one folder, TUInamp-<version>, with tuinamp.exe, the
+# The ZIP for Windows: one folder, Tuinamp-<version>, with tuinamp.exe, the
 # licenses and the files in windows/, given Windows line endings (cmd misreads a .bat
 # without them), and the .txt a UTF-8 BOM so every Notepad shows its
 # accents.
 windows_zip() {
     local exe=$1 zip=$2 tmp dir out
     tmp=$(mktemp -d)
-    dir="$tmp/TUInamp-$version"
+    dir="$tmp/Tuinamp-$version"
     mkdir "$dir"
     cp "$exe" "$dir/tuinamp.exe"
     for f in windows/* LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.md; do
@@ -58,7 +58,7 @@ windows_zip() {
     # python3, or python where it's the only name (Windows).
     local py
     py=$(command -v python3 || command -v python)
-    (cd "$tmp" && "$py" -m zipfile -c "$OLDPWD/$zip" "TUInamp-$version")
+    (cd "$tmp" && "$py" -m zipfile -c "$OLDPWD/$zip" "Tuinamp-$version")
     rm -rf "$tmp"
     echo "    $zip ($(du -h "$zip" | cut -f1))"
 }

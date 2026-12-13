@@ -9,7 +9,7 @@
 - [Fades](#fades)
 - [Now Playing](#now-playing)
 - [The screen, by size](#the-screen-by-size)
-- [Outside TUInamp](#outside-tuinamp)
+- [Outside Tuinamp](#outside-tuinamp)
 
 The Player shows what's playing, how it sounds, and the buttons to
 control it. On a tall screen it runs across the top, the width of the
@@ -18,7 +18,7 @@ bar at the bottom (the track, the waveform and the controls), and the
 whole Player is in [Now Playing](#now-playing). Everything in it works
 with the keyboard from anywhere, and with the mouse on the Player itself.
 
-`␣` below is the Space bar: TUInamp's leader key. Press it and wait to see
+`␣` below is the Space bar: Tuinamp's leader key. Press it and wait to see
 what follows.
 
 ## What it shows
@@ -39,8 +39,8 @@ what follows.
 - **The visualizer**: the sound as it plays. `␣ v`, or a click on it,
   goes to the next look: bars, mirror, mirror left/right, line, scope
   (an oscilloscope), meter (VU), LED, dots, lumi and off. Off shows no
-  sound, only the name, still, in braille dots: "TUInamp Jukebox", or
-  "TUInamp" when the Player is narrower, or the unlit dots alone.
+  sound, only the name, still, in braille dots: "Tuinamp Jukebox", or
+  "Tuinamp" when the Player is narrower, or the unlit dots alone.
 - **The quality**: bitrate and sample rate (`LIVE` on the radio), and the
   speed when it isn't 1×.
 - **The seek bar**: the track's waveform, the width of the Player (three
@@ -154,7 +154,7 @@ shows; liking is done on YouTube. See [Online](online.md#the-heart).
 
 ## The screen, by size
 
-TUInamp fits itself to the terminal:
+Tuinamp fits itself to the terminal:
 
 - **Height:** with 39 rows or more, the whole Player goes on top, and
   the sidebar and the view under it. With fewer, the Player is a bar at
@@ -176,7 +176,7 @@ TUInamp fits itself to the terminal:
 `Ctrl+h` `j` `k` `l` (or `Ctrl` and the arrows) move between the Player,
 the sidebar and the view.
 
-## Outside TUInamp
+## Outside Tuinamp
 
 - **Linux desktop:** media keys and the desktop's media controls (GNOME,
   KDE) work through MPRIS, and show the track.
@@ -184,7 +184,7 @@ the sidebar and the view.
   with the [Termux:API](https://wiki.termux.com/wiki/Termux:API) app and
   `pkg install termux-api`.
 - **Anywhere:** `tuinamp ctl play-pause|play|pause|stop|next|prev`
-  controls the running TUInamp: bind your media keys to it, or use it in
+  controls the running Tuinamp: bind your media keys to it, or use it in
   scripts.
 
 ---

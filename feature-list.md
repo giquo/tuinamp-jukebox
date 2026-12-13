@@ -1,6 +1,6 @@
-# TUInamp Jukebox — Feature List
+# Tuinamp Jukebox — Feature List
 
-TUInamp Jukebox is inspired by Winamp, Musicmatch Jukebox and Windows Media Player. It aims to bring a modern TUI look to playing local audio and streams from the terminal.
+Tuinamp Jukebox is inspired by Winamp, Musicmatch Jukebox and Windows Media Player. It aims to bring a modern TUI look to playing local audio and streams from the terminal.
 
 - Built in **Rust** with **Ratatui** (+ crossterm), as a project to learn the language.
 - AI assisted, for production speed and for explanations during development.
@@ -277,7 +277,7 @@ Release builds made by GitHub Actions from a version tag, attached to the GitHub
 | Fedora, openSUSE | `.rpm` (x86_64, arm64) | `cargo-generate-rpm` |
 | Other Linux | `.tar.gz` binary (x86_64, arm64) | Built on an old glibc so it runs on older distributions; needs ALSA (`libasound`) |
 | Termux | Android arm64 binary | Target `aarch64-linux-android` with the Android NDK (`cargo-ndk`). Termux uses Android's libc, so a Linux arm64 binary doesn't run there. Later maybe the Termux package repository |
-| Windows | `.zip` with `tuinamp.exe`, `TUInamp.bat` and `LEEME.txt` (x86_64) | `build.sh` makes it since 0.9.2. Still to port: `tuinamp ctl` off Unix sockets (named pipe, or leave it out) and the local time in recording names (seconds since 1970 for now) |
+| Windows | `.zip` with `tuinamp.exe`, `Tuinamp.bat` and `LEEME.txt` (x86_64) | `build.sh` makes it since 0.9.2. Still to port: `tuinamp ctl` off Unix sockets (named pipe, or leave it out) and the local time in recording names (seconds since 1970 for now) |
 | macOS | universal binary `.tar.gz` (Apple Silicon + Intel) and a Homebrew tap | Built on GitHub's macOS runners. Unsigned: signing and notarizing need a paid Apple developer account; Homebrew installs don't hit the "unidentified developer" warning |
 
 - Media keys outside Linux: souvlaki (MPRIS here) also drives Windows' and macOS' media controls.

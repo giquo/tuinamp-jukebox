@@ -329,7 +329,7 @@ fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
 /// on each. `config_text` then puts the actual values in.
 fn template() -> String {
     format!(
-        "# TUInamp config. Edit it by hand, or in the app (Space , opens Settings):\n\
+        "# Tuinamp config. Edit it by hand, or in the app (Space , opens Settings):\n\
          # the app changes only the values you change there, and keeps your comments.\n\
          # A bad value is ignored (that setting keeps its default).\n\
          # Volume, shuffle and the like are kept in state.toml instead.\n\
@@ -593,7 +593,7 @@ fn read_config(text: &str, s: &mut Settings) -> Result<(), String> {
 fn state_text(s: &Settings) -> String {
     let mut doc = DocumentMut::new();
     doc.decor_mut().set_prefix(
-        "# Kept by TUInamp as you use it: rewritten whenever one of these changes.\n\
+        "# Kept by Tuinamp as you use it: rewritten whenever one of these changes.\n\
          # Your own settings are in config.toml.\n",
     );
     doc["volume"] = toml_edit::value(s.volume as i64);

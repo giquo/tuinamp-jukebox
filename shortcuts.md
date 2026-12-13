@@ -1,4 +1,4 @@
-# TUInamp shortcuts
+# Tuinamp shortcuts
 
 Every key, in one place. The [manuals](README.md#manuals) explain them section by section.
 `␣` is Space (the leader key). "Anywhere" means in NORMAL mode, whatever has focus,

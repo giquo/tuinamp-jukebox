@@ -342,7 +342,7 @@ pub struct TagEditor {
     /// Why the last key didn't do anything. Cleared by the next one.
     pub error: Option<String>,
     /// Single track: play count and when it was last played, from the
-    /// library (they belong to TUInamp, not the file).
+    /// library (they belong to Tuinamp, not the file).
     pub plays: Option<(u32, Option<i64>)>,
     /// First line shown, when the dialog is taller than the screen.
     pub top: usize,

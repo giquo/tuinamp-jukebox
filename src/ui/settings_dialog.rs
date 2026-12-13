@@ -756,7 +756,7 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View, hits: &mut 
     };
     let mut lines = vec![
         Line::default(),
-        Line::from("TUInamp Jukebox".fg(t.accent).bold()).centered(),
+        Line::from("Tuinamp Jukebox".fg(t.accent).bold()).centered(),
         Line::from(view.version.clone().fg(t.fg)).centered(),
         Line::default(),
         Line::from(t!("A music player for the terminal, in the spirit of Winamp and Musicmatch.").fg(t.muted)).centered(),

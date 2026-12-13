@@ -1,4 +1,4 @@
-//! Larry, TUInamp's sheep (art by giquo). He stands where the album art
+//! Larry, Tuinamp's sheep (art by giquo). He stands where the album art
 //! goes when there's none (`draw_placeholder` in `ui/widgets.rs`), on Settings →
 //! About, and over `tuinamp --version` in a terminal.
 

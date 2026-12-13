@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="assets/larry.png" alt="Larry, TUInamp's sheep, drawn in block characters" width="240">
+  <img src="assets/larry.png" alt="Larry, Tuinamp's sheep, drawn in block characters" width="240">
 </p>
 
-<h1 align="center">TUInamp Jukebox</h1>
+<h1 align="center">Tuinamp Jukebox</h1>
 
 <p align="center">
   A music player for the terminal, in the spirit of Winamp and Musicmatch Jukebox.<br>
@@ -11,7 +11,7 @@
 
 ---
 
-TUInamp plays your music folders from a library you browse like Windows
+Tuinamp plays your music folders from a library you browse like Windows
 Media Player's, artists and then their albums, each with its cover. A
 sidebar, like Winamp's media library, picks what you see. A Winamp-style
 player sits on top: the spectrum analyzer, the track's waveform as the
@@ -23,7 +23,7 @@ plays internet radio in every common format and records it, and, with
 YouTube and SoundCloud. It runs in any terminal on Linux, on Android through
 [Termux](https://termux.dev), and on Windows.
 
-Larry, up there, is TUInamp's sheep. He stands where the album art goes
+Larry, up there, is Tuinamp's sheep. He stands where the album art goes
 when a track has none, blinking while the music plays and asleep when it
 doesn't.
 
@@ -101,7 +101,7 @@ Every key is also in the [shortcuts cheat sheet](shortcuts.md).
 Every release has ready-made packages on the
 [Releases page](https://github.com/giquo/tuinamp-jukebox/releases/latest):
 Linux (`.deb`, `.rpm`, AppImage, `.tar.gz`, for x86_64 and arm64) and
-Windows (a ZIP) and Termux on Android (aarch64). On macOS, TUInamp is
+Windows (a ZIP) and Termux on Android (aarch64). On macOS, Tuinamp is
 built from source for now.
 
 ### Requirements
@@ -121,7 +121,7 @@ built from source for now.
   brew install yt-dlp              # macOS
   ```
 
-  TUInamp never comes with yt-dlp: you install it yourself.
+  Tuinamp never comes with yt-dlp: you install it yourself.
 
 ### Linux
 
@@ -137,7 +137,7 @@ sudo apt install ./tuinamp_*_amd64.deb
 sudo dnf install ./tuinamp-*.x86_64.rpm
 ```
 
-The packages put **TUInamp Jukebox** among your apps, with Larry as its
+The packages put **Tuinamp Jukebox** among your apps, with Larry as its
 icon, opening in your terminal.
 
 - **AppImage** (x86_64, any distribution, nothing to install):
@@ -152,7 +152,7 @@ Settings (`Space` `,`) takes other folders.
 
 Download `tuinamp-<version>-windows-x86_64.zip` from the
 [latest release](https://github.com/giquo/tuinamp-jukebox/releases/latest),
-unzip it anywhere, and open `TUInamp.bat`: it opens TUInamp in Windows
+unzip it anywhere, and open `Tuinamp.bat`: it opens Tuinamp in Windows
 Terminal. `LEEME.txt` in the ZIP has the details, in Spanish.
 
 The program isn't signed, so Windows may warn about it the first time
@@ -200,7 +200,7 @@ For the media notification with its buttons, also install the
    sudo pacman -S base-devel alsa-lib
    ```
 
-2. Get TUInamp and install it:
+2. Get Tuinamp and install it:
 
    ```sh
    git clone https://github.com/giquo/tuinamp-jukebox
@@ -208,7 +208,7 @@ For the media notification with its buttons, also install the
    ./install.sh
    ```
 
-   `install.sh` builds TUInamp and puts it in `~/.local`: the program in
+   `install.sh` builds Tuinamp and puts it in `~/.local`: the program in
    `~/.local/bin`, and the app entry with its icon. For everyone on the
    computer: `cargo build --release`, then `sudo ./install.sh /usr/local`.
    `./install.sh --uninstall` takes it out again.
@@ -240,10 +240,10 @@ Settings → About shows the exact folders.
 ## Command line
 
 ```text
-tuinamp [FOLDER...]          open TUInamp, scanning these folders
+tuinamp [FOLDER...]          open Tuinamp, scanning these folders
 tuinamp scan [FOLDER...]     scan only, print a report
 tuinamp ctl play-pause|play|pause|stop|next|prev
-                             control the running TUInamp (for media keys)
+                             control the running Tuinamp (for media keys)
 tuinamp --theme NAME         start with a theme (remembered)
 tuinamp --glyphs nerd|unicode|ascii
 tuinamp --keys               list every key
@@ -252,7 +252,7 @@ tuinamp --version
 
 ## License
 
-TUInamp is free software, under the [MIT](LICENSE-MIT) or
+Tuinamp is free software, under the [MIT](LICENSE-MIT) or
 [Apache 2.0](LICENSE-APACHE) license, at your choice: use it, change it,
 share it. Larry's art is by giquo.
 
