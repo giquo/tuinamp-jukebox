@@ -45,6 +45,7 @@ const GENERAL: usize = 0;
 pub const FADE_OUT: usize = 0;
 pub const CROSSFADE: usize = 1;
 pub const LARRY_ANIMATION: usize = 2;
+pub const UPDATE_CHECK: usize = 3;
 /// Radio tab rows.
 pub const RECORD_DIR: usize = 0;
 pub const BACK_MINUTES: usize = 1;
@@ -219,7 +220,7 @@ impl SettingsDialog {
     }
 
     /// General's rows, top to bottom: the folders and "+ Add folder", the
-    /// two of Recordings, the three of Player. Which one is selected.
+    /// two of Recordings, the four of Player. Which one is selected.
     pub fn general_row(&self, folders: usize) -> usize {
         match self.section {
             LIBRARY => self.folder,
@@ -230,7 +231,7 @@ impl SettingsDialog {
 
     /// Select General's row `row` (see `general_row`), and its section.
     pub fn select_general(&mut self, row: usize, folders: usize) {
-        let row = row.min(folders + 5);
+        let row = row.min(folders + 6);
         if row <= folders {
             self.section = LIBRARY;
             self.folder = row;
@@ -245,7 +246,7 @@ impl SettingsDialog {
 
     /// j / k on the General tab: from section to section.
     pub fn move_general(&mut self, delta: isize, folders: usize) {
-        let row = (self.general_row(folders) as isize).saturating_add(delta).clamp(0, folders as isize + 5);
+        let row = (self.general_row(folders) as isize).saturating_add(delta).clamp(0, folders as isize + 6);
         self.select_general(row as usize, folders);
     }
 
@@ -439,6 +440,9 @@ pub struct View {
     pub fade_out: u16,
     pub crossfade: u16,
     pub larry_animation: bool,
+    /// Asking GitHub for a newer version, and the newer one it found.
+    pub check_updates: bool,
+    pub newer_version: Option<String>,
     /// Days unplayed before a cached online song is deleted (0: never).
     pub yt_clean_days: u32,
     /// The YouTube profile (empty: none), and how it's shown.
@@ -477,7 +481,7 @@ pub fn draw(
         t!(" a add · d remove · Tab next · Esc close ")
     } else if page == RADIO {
         t!(" Enter edit · d default · - + minutes · Esc close ")
-    } else if page == PLAYBACK && d.playback_row == LARRY_ANIMATION {
+    } else if page == PLAYBACK && matches!(d.playback_row, LARRY_ANIMATION | UPDATE_CHECK) {
         t!(" j k move · Enter on / off · Esc close ")
     } else if page == PLAYBACK {
         t!(" j k move · - + 0.1 s · d off · Esc close ")
@@ -654,10 +658,14 @@ fn library_section<'a>(t: &Theme, d: &SettingsDialog, folders: &[FolderInfo], fr
 /// A row of Recordings or Fades: the label, the value, a note on the
 /// right.
 fn setting_line<'a>(t: &Theme, selected: bool, label: &str, value: String, note: &str, w: usize) -> Line<'a> {
-    let value = shorten(&value, w.saturating_sub(note.chars().count() + 22));
-    let pad = w.saturating_sub(18 + value.chars().count() + note.chars().count() + 2);
+    // The label in 16 columns, and always a space after it, even when a
+    // translation is longer.
+    let label = format!("  {label:<15} ");
+    let label_w = cols(&label);
+    let value = shorten(&value, w.saturating_sub(note.chars().count() + label_w + 4));
+    let pad = w.saturating_sub(label_w + value.chars().count() + note.chars().count() + 2);
     let line = Line::from(vec![
-        Span::from(format!("  {label:<16}")).fg(if selected { t.accent } else { t.muted }).bold(),
+        Span::from(label).fg(if selected { t.accent } else { t.muted }).bold(),
         Span::from(value).fg(t.fg),
         Span::raw(" ".repeat(pad)),
         Span::from(note.to_string()).fg(t.dim),
@@ -721,9 +729,22 @@ fn playback_section<'a>(t: &Theme, d: &SettingsDialog, view: &View, w: usize) ->
             "⏎",
             w,
         ),
+        setting_line(
+            t,
+            active && d.playback_row == UPDATE_CHECK,
+            t!("Update check"),
+            if view.check_updates { t!("on") } else { t!("off") }.to_string(),
+            "⏎",
+            w,
+        ),
     ];
     let help: &[&str] = if !active {
         &[]
+    } else if d.playback_row == UPDATE_CHECK {
+        &[
+            t!("  Once a day, ask GitHub whether there's a newer version,"),
+            t!("  and say so here and in About. Nothing is downloaded."),
+        ]
     } else if d.playback_row == LARRY_ANIMATION {
         &[
             t!("  Larry, the sheep in place of missing album art, blinks"),
@@ -742,7 +763,7 @@ fn playback_section<'a>(t: &Theme, d: &SettingsDialog, view: &View, w: usize) ->
         ]
     };
     let notes = help.iter().map(|&l| Line::from(l.fg(t.dim))).collect();
-    Section { lines, rows: vec![1, 2, 3], notes }
+    Section { lines, rows: vec![1, 2, 3, 4], notes }
 }
 
 /// The About tab: the name and version, who made it and where it lives,
@@ -759,6 +780,15 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View, hits: &mut 
         Line::from("Tuinamp Jukebox".fg(t.accent).bold()).centered(),
         Line::from(view.version.clone().fg(t.fg)).centered(),
         Line::default(),
+    ];
+    // A newer version: what it is and where to get it, under this one's.
+    if let Some(v) = &view.newer_version {
+        lines.push(Line::from(t!("New version: {version}", version = v).fg(t.accent).bold()).centered());
+        lines.push(Line::from(crate::system::update::RELEASES.fg(t.fg)).centered());
+        lines.push(Line::from(t!("Update it the way you installed it (winget, apt, the AppImage…).").fg(t.dim)).centered());
+        lines.push(Line::default());
+    }
+    lines.extend([
         Line::from(t!("A music player for the terminal, in the spirit of Winamp and Musicmatch.").fg(t.muted)).centered(),
         Line::default(),
         row(t!("Author"), "Giquo".into()),
@@ -772,7 +802,7 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View, hits: &mut 
         Line::from(t!("  Built with ratatui, rodio, symphonia, lofty and image;").fg(t.dim)),
         Line::from(t!("  YouTube and SoundCloud through yt-dlp.").fg(t.dim)),
         Line::from(t!("  Sound effects from Pixabay: Maria Malm, P F, Universfield.").fg(t.dim)),
-    ];
+    ]);
     // Larry on top, happy, where there's room for him and all of it. The
     // text keeps his rows free, and he's drawn over them, so he can hop
     // (a row up) and be clicked.
@@ -1295,8 +1325,8 @@ mod tests {
     #[test]
     fn general_rows_run_across_its_sections() {
         let mut d = SettingsDialog::new(0);
-        // Two folders: rows 0 1, "+ Add folder" 2, Recordings 3 4, Player 5 6 7.
-        for row in 0..8 {
+        // Two folders: rows 0 1, "+ Add folder" 2, Recordings 3 4, Player 5 6 7 8.
+        for row in 0..9 {
             d.select_general(row, 2);
             assert_eq!(d.general_row(2), row);
         }
@@ -1307,7 +1337,7 @@ mod tests {
         d.move_general(2, 2);
         assert_eq!((d.page(), d.playback_row), (PLAYBACK, FADE_OUT));
         d.move_general(isize::MAX / 2, 2);
-        assert_eq!((d.page(), d.playback_row), (PLAYBACK, LARRY_ANIMATION));
+        assert_eq!((d.page(), d.playback_row), (PLAYBACK, UPDATE_CHECK));
         d.show(ABOUT);
         assert_eq!(d.page(), ABOUT);
         d.show(RADIO);

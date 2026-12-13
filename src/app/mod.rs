@@ -15,6 +15,7 @@ mod session;
 mod settings;
 mod tags;
 mod online;
+mod update;
 
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
@@ -463,6 +464,14 @@ pub(crate) struct App {
     pub(crate) started: Instant,
     /// Larry blinks and smiles while music plays (Settings → General).
     pub(crate) larry_animation: bool,
+    /// Ask GitHub once a day for a newer version (Settings → General),
+    /// and what the last check found (see `system::update`).
+    pub(crate) check_updates: bool,
+    pub(crate) update_checked: Option<u64>,
+    pub(crate) update_latest: Option<String>,
+    pub(crate) update_told: Option<String>,
+    /// The check's answer, while it's underway.
+    pub(crate) update_rx: Option<Receiver<Result<String, String>>>,
     /// When Larry last hopped (a click on him, or the Konami code).
     pub(crate) larry_hop: Option<Instant>,
     /// How much of the Konami code is typed so far.
@@ -794,6 +803,11 @@ impl App {
         let larry_animation = settings.larry_animation;
         Self {
             larry_animation,
+            check_updates: settings.check_updates,
+            update_checked: settings.update_checked,
+            update_latest: settings.update_latest.clone(),
+            update_told: settings.update_told.clone(),
+            update_rx: None,
             larry_hop: None,
             konami_at: 0,
             baah_last: None,

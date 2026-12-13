@@ -10,11 +10,20 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- A newer version is announced: once a day Tuinamp asks GitHub for its
+  latest release, in the background. The status line says so once per new
+  version, and Settings → About shows it with where to get it. Nothing is
+  downloaded. Settings → General → Update check (`check_updates` in
+  config.toml) turns it off.
+
 ### Changed
 - The name is written Tuinamp now, in the app, the docs and the packages
   (Tuinamp Jukebox, the Windows ZIP's Tuinamp folder and Tuinamp.bat).
   The command, the config folder and everything else already in lower
   case stay as they are.
+- Settings → General: a label longer than its column (German's "Larry
+  bewegt sich") keeps a space before its value.
 
 ## [1.0.0] - 2026-12-11
 

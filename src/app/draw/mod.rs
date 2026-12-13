@@ -170,6 +170,8 @@ impl App {
                 fade_out: self.fade_out,
                 crossfade: self.crossfade,
                 larry_animation: self.larry_animation,
+                check_updates: self.check_updates,
+                newer_version: self.newer_version().map(String::from),
                 yt_clean_days: self.yt_clean_days,
                 yt_profile: self.yt_profile.clone(),
                 yt_profile_label: self.yt_profile_label.clone(),
@@ -439,7 +441,7 @@ impl App {
                 ("Tab", n!("next tab")),
                 ("Esc", n!("close")),
             ],
-            Some(d) if d.page() == crate::ui::settings_dialog::PLAYBACK && d.playback_row == crate::ui::settings_dialog::LARRY_ANIMATION => &[
+            Some(d) if d.page() == crate::ui::settings_dialog::PLAYBACK && matches!(d.playback_row, crate::ui::settings_dialog::LARRY_ANIMATION | crate::ui::settings_dialog::UPDATE_CHECK) => &[
                 ("jk", n!("move")),
                 ("⏎", n!("on / off")),
                 ("Tab", n!("next tab")),

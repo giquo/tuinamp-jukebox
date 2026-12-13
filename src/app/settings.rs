@@ -224,6 +224,10 @@ impl App {
                 KeyCode::Enter | KeyCode::Char(' ' | '+' | '=' | '-' | 'd') | KeyCode::Delete => self.toggle_larry(),
                 _ => {}
             },
+            _ if d.page() == PLAYBACK && d.playback_row == crate::ui::settings_dialog::UPDATE_CHECK => match key.code {
+                KeyCode::Enter | KeyCode::Char(' ' | '+' | '=' | '-' | 'd') | KeyCode::Delete => self.toggle_update_check(),
+                _ => {}
+            },
             _ if d.page() == PLAYBACK => match key.code {
                 KeyCode::Char('+' | '=') => self.change_fade(1),
                 KeyCode::Char('-') => self.change_fade(-1),
@@ -572,6 +576,8 @@ impl App {
                     d.adding = Some(Field::new(&crate::ui::settings_dialog::tilde(&dir)));
                 } else if d.section == PLAYBACK && d.playback_row == crate::ui::settings_dialog::LARRY_ANIMATION {
                     self.toggle_larry();
+                } else if d.section == PLAYBACK && d.playback_row == crate::ui::settings_dialog::UPDATE_CHECK {
+                    self.toggle_update_check();
                 }
             }
             _ => {}

@@ -42,6 +42,7 @@ out (it asks first).
 | Fade out | `-` `+`, `d` | The fade when you pause or stop, 0 to 5 s in tenths (`d`: off) |
 | Crossfade | `-` `+`, `d` | Between tracks, 0 to 5 s in tenths (off at first) |
 | Larry moves | `Enter` | Larry's blinks and smiles on / off |
+| Update check | `Enter` | Once a day, ask GitHub whether there's a newer version (on at first) |
 
 ## Theme
 
@@ -99,6 +100,17 @@ system's language.
 The version, the author, the source code's home, the license, and where
 this install keeps its files, plus what your terminal can do (its size,
 whether it shows real-pixel art, the icons). Handy for a bug report.
+
+When there's a newer version, About shows it under this one's, with
+where to get it. The status line says so too, once per new version, when
+Tuinamp starts. Nothing is downloaded: update the way you installed it
+(winget, apt or dnf, a new AppImage, a new download on Termux).
+
+To find out, Tuinamp asks GitHub for its latest release, at most once a
+day, in the background: without a connection, it just says nothing.
+GitHub sees the request come from your IP address, as with any page you
+open. General → Player → Update check (or `check_updates = false` in
+config.toml) turns it off.
 
 ## config.toml
 

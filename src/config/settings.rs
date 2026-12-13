@@ -92,6 +92,14 @@ pub struct Settings {
     /// The example stations' URLs the station list has had (see
     /// `radio::Stations::load`). `None` from before 0.11.0.
     pub radio_examples: Option<Vec<String>>,
+    /// Ask GitHub once a day whether there's a newer version (see
+    /// `system::update`).
+    pub check_updates: bool,
+    /// When it last asked (seconds since 1970), the latest version it
+    /// heard of, and the last one the status line told about.
+    pub update_checked: Option<u64>,
+    pub update_latest: Option<String>,
+    pub update_told: Option<String>,
 }
 
 /// How many earlier YouTube profiles are kept.
@@ -148,6 +156,10 @@ impl Default for Settings {
             eq_presets: Vec::new(),
             larry_animation: true,
             radio_examples: None,
+            check_updates: true,
+            update_checked: None,
+            update_latest: None,
+            update_told: None,
         }
     }
 }
@@ -351,6 +363,9 @@ fn template() -> String {
          # Larry, in place of missing album art, blinks and smiles while music\n\
          # plays (false: he keeps still).\n\
          larry_animation = true\n\
+         # Once a day, ask GitHub whether there's a newer version, and say so\n\
+         # (nothing is downloaded). false: never ask.\n\
+         check_updates = true\n\
          \n\
          [radio]\n\
          # R records from this many minutes back (1-{MAX_BACK_MINUTES}), kept in\n\
@@ -427,6 +442,7 @@ fn config_text(doc: Option<DocumentMut>, s: &Settings) -> String {
     set(root, "fade_out", (s.fade_out as f64 / 10.0).into());
     set(root, "crossfade", (s.crossfade as f64 / 10.0).into());
     set(root, "larry_animation", s.larry_animation.into());
+    set(root, "check_updates", s.check_updates.into());
     let record_dir = s.record_dir.as_deref().map(tilde).unwrap_or_default();
     let radio = table(&mut doc, "radio");
     set(radio, "record_back_minutes", (s.record_back_minutes as i64).into());
@@ -556,6 +572,9 @@ fn read_config(text: &str, s: &mut Settings) -> Result<(), String> {
     if let Some(b) = doc.get("larry_animation").and_then(Item::as_bool) {
         s.larry_animation = b;
     }
+    if let Some(b) = doc.get("check_updates").and_then(Item::as_bool) {
+        s.check_updates = b;
+    }
     if let Some(radio) = doc.get("radio").and_then(Item::as_table_like) {
         if let Some(m) = whole(radio.get("record_back_minutes")) {
             s.record_back_minutes = m.clamp(1, MAX_BACK_MINUTES);
@@ -619,6 +638,14 @@ fn state_text(s: &Settings) -> String {
             "  # example stations already added to the list, so deleted ones stay deleted",
         );
     }
+    if let Some(at) = s.update_checked {
+        let mut update = toml_edit::Table::new();
+        update["checked"] = toml_edit::value(i64::try_from(at).unwrap_or(i64::MAX));
+        update["latest"] = toml_edit::value(s.update_latest.as_deref().unwrap_or(""));
+        update["told"] = toml_edit::value(s.update_told.as_deref().unwrap_or(""));
+        update.decor_mut().set_prefix("\n# The check for a newer version: when, what it found, what was said.\n");
+        doc["update"] = Item::Table(update);
+    }
     doc.to_string()
 }
 
@@ -647,6 +674,12 @@ fn read_state(text: &str, s: &mut Settings) -> Result<(), toml_edit::TomlError> 
     }
     if let Some(urls) = doc.get("radio_examples").and_then(Item::as_array) {
         s.radio_examples = Some(urls.iter().filter_map(|u| u.as_str()).map(String::from).collect());
+    }
+    if let Some(update) = doc.get("update").and_then(Item::as_table_like) {
+        s.update_checked = update.get("checked").and_then(Item::as_integer).and_then(|i| u64::try_from(i).ok());
+        let text = |key| update.get(key).and_then(Item::as_str).filter(|v| !v.is_empty()).map(String::from);
+        s.update_latest = text("latest");
+        s.update_told = text("told");
     }
     if let Some(eq) = doc.get("eq").and_then(Item::as_table_like) {
         s.eq_on = eq.get("on").and_then(Item::as_bool).unwrap_or(s.eq_on);
@@ -753,6 +786,10 @@ mod tests {
             ],
             larry_animation: false,
             radio_examples: Some(vec!["https://a.example/live".into(), "http://b.example/x.m3u8".into()]),
+            check_updates: false,
+            update_checked: Some(1_765_500_000),
+            update_latest: Some("1.2.0".into()),
+            update_told: Some("1.1.0".into()),
         }
     }
 

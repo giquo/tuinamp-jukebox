@@ -237,6 +237,10 @@ For the media notification with its buttons, also install the
 
 Settings → About shows the exact folders.
 
+Once a day Tuinamp asks GitHub whether there's a newer version, and says
+so (it downloads nothing). Settings → General → Update check turns that
+off.
+
 ## Command line
 
 ```text

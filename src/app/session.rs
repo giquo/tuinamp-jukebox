@@ -34,6 +34,10 @@ impl App {
             eq_presets: self.eq.presets.clone(),
             larry_animation: self.larry_animation,
             radio_examples: self.radio_examples.clone(),
+            check_updates: self.check_updates,
+            update_checked: self.update_checked,
+            update_latest: self.update_latest.clone(),
+            update_told: self.update_told.clone(),
         }
     }
 

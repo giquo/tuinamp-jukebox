@@ -21,6 +21,7 @@ impl App {
             }
             Err(e) => self.status = t!("Media keys off: {e}", e = e),
         }
+        self.start_update_check();
         // Keys, media keys and background work are looked at every tick,
         // but the screen is only drawn when something may have changed:
         // a key (or mouse, paste, resize), a command, background work
@@ -58,6 +59,7 @@ impl App {
             dirty |= self.album_art.poll();
             self.sync_waveform();
             self.poll_tag_save();
+            dirty |= self.poll_update();
             self.sync_notification();
             self.trim_memory();
             #[cfg(any(target_os = "linux", windows))]
