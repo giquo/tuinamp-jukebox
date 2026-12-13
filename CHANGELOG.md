@@ -10,12 +10,16 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-13
+
 ### Added
 - A newer version is announced: once a day Tuinamp asks GitHub for its
   latest release, in the background. The status line says so once per new
   version, and Settings → About shows it with where to get it. Nothing is
   downloaded. Settings → General → Update check (`check_updates` in
   config.toml) turns it off.
+- A package for Termux on Android (aarch64) with each release:
+  `tuinamp-<version>-android-aarch64.tar.gz`, no building on the phone.
 
 ### Changed
 - The name is written Tuinamp now, in the app, the docs and the packages
@@ -961,7 +965,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/giquo/tuinamp-jukebox/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.17.0...v1.0.0
 [0.17.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.15.0...v0.16.0
