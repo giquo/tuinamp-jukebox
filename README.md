@@ -105,6 +105,18 @@ Windows (a ZIP) and Termux on Android (aarch64). With Rust, `cargo install tuina
 [crates.io](https://crates.io/crates/tuinamp), also on macOS (see
 [From source](#from-source-linux)).
 
+On Linux (x86_64, arm64) and Termux, one line installs the latest
+release, with no Rust and no sudo, in `~/.local` (on Termux, in `$PREFIX`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/giquo/tuinamp-jukebox/master/get.sh | sh
+```
+
+It checks the download against the release's `SHA256SUMS`, and puts
+Tuinamp among your apps with its icon. For everyone on the computer:
+`… | sudo sh -s -- --prefix /usr/local`; to take it out again,
+`… | sh -s -- --uninstall`.
+
 ### Requirements
 
 - **[yt-dlp](https://github.com/yt-dlp/yt-dlp)**, on the `PATH`, for

@@ -236,5 +236,7 @@ jobs:
               $0 ~ "^## \\[" v "\\]" { on = 1; next }
               on && /^## / { exit }
               on { print }' CHANGELOG.md > notes.md
+          # get.sh checks what it downloads against these.
+          (cd dist && sha256sum -- * > SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" dist/* \
             --title "Tuinamp $version" --notes-file notes.md
