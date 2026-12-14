@@ -9,6 +9,10 @@
   Your music, internet radio, YouTube and SoundCloud, with the keyboard (vim keys) or the mouse.
 </p>
 
+<p align="center">
+  <img src="assets/demo.gif" alt="Tuinamp playing: the library, the playlist, the visualizer and the player" width="720">
+</p>
+
 ---
 
 Tuinamp plays your music folders from a library you browse like Windows
