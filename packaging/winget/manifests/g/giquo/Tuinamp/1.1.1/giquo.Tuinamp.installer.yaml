@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: giquo.Tuinamp
+PackageVersion: 1.1.1
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: Tuinamp-1.1.1\tuinamp.exe
+    PortableCommandAlias: tuinamp
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/giquo/tuinamp-jukebox/releases/download/v1.1.1/tuinamp-1.1.1-windows-x86_64.zip
+    InstallerSha256: 1006F82736FB3EDCA3AE2FC7768063AA8AAB02BB9E41488F60ADF2C0AEAD45FC
+ManifestType: installer
+ManifestVersion: 1.10.0
