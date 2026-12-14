@@ -979,7 +979,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/giquo/tuinamp-jukebox/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.17.0...v1.0.0
 [0.17.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.16.0...v0.17.0
