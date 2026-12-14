@@ -101,8 +101,9 @@ Every key is also in the [shortcuts cheat sheet](shortcuts.md).
 Every release has ready-made packages on the
 [Releases page](https://github.com/giquo/tuinamp-jukebox/releases/latest):
 Linux (`.deb`, `.rpm`, AppImage, `.tar.gz`, for x86_64 and arm64) and
-Windows (a ZIP) and Termux on Android (aarch64). On macOS, Tuinamp is
-built from source for now.
+Windows (a ZIP) and Termux on Android (aarch64). With Rust, `cargo install tuinamp` builds it from
+[crates.io](https://crates.io/crates/tuinamp), also on macOS (see
+[From source](#from-source-linux)).
 
 ### Requirements
 
@@ -200,7 +201,14 @@ For the media notification with its buttons, also install the
    sudo pacman -S base-devel alsa-lib
    ```
 
-2. Get Tuinamp and install it:
+2. Install it from [crates.io](https://crates.io/crates/tuinamp):
+
+   ```sh
+   cargo install tuinamp
+   ```
+
+   That puts `tuinamp` in `~/.cargo/bin`. For the app entry with its
+   icon too, build it from the repository instead:
 
    ```sh
    git clone https://github.com/giquo/tuinamp-jukebox
@@ -213,7 +221,7 @@ For the media notification with its buttons, also install the
    computer: `cargo build --release`, then `sudo ./install.sh /usr/local`.
    `./install.sh --uninstall` takes it out again.
 
-   On macOS (untested so far), `cargo install --path .` builds it and
+   On macOS (untested so far), `cargo install tuinamp` builds it and
    puts `tuinamp` in `~/.cargo/bin`; it needs no ALSA.
 
    For the Windows ZIP from Linux: `./build.sh x86_64-pc-windows-gnu`
