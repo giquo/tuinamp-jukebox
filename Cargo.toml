@@ -5,6 +5,19 @@ edition = "2024"
 description = "A music player for the terminal, in the spirit of Winamp and Musicmatch"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/giquo/tuinamp-jukebox"
+readme = "README.md"
+keywords = ["music", "player", "tui", "radio", "terminal"]
+categories = ["multimedia::audio", "command-line-utilities"]
+# What crates.io gets: the code, the sounds it embeds, and the docs.
+include = [
+    "src/**",
+    "assets/sounds/*.mp3",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "THIRD-PARTY-LICENSES.md",
+]
 
 [dependencies]
 color-eyre = "0.6.5"
