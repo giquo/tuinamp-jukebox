@@ -10,6 +10,20 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-14
+
+### Added
+- On crates.io: `cargo install tuinamp`.
+- `get.sh`, to install the latest release in one line, no Rust needed
+  (Linux x86_64 and arm64, Termux):
+  `curl -fsSL https://raw.githubusercontent.com/giquo/tuinamp-jukebox/master/get.sh | sh`.
+  It checks the download against the `SHA256SUMS` each release now has.
+- A demo GIF in the README.
+
+### Changed
+- Updated serde and pin-project-lite, whose versions in Cargo.lock had
+  been yanked.
+
 ## [1.1.0] - 2026-12-13
 
 ### Added
