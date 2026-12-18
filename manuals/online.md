@@ -92,6 +92,7 @@ the first time the branch opens).
 | Keys | Does |
 |---|---|
 | `Enter` (in the sidebar) | Open the list: its songs show on the right |
+| `h` / `l` (on a playlist or **Playlists**) | Fold / unfold the playlists; `Enter` on **Playlists** does either. They stay that way the next time |
 | `Enter` on the profile | Choose another one (same as `␣ y p`) |
 | `/` | On an open list, filter its songs |
 | `␣ y u` | Load your lists again (also `Enter` on Playlists if they failed) |
@@ -152,7 +153,7 @@ in `soundcloud.com/<name>`, or paste a link to their page. Yours, or
 anybody's: likes and playlists are public on SoundCloud. Their name
 shows under Online in the sidebar, after YouTube's lists, and under it
 their **Likes** and their **Playlists**. `Enter` on the name types
-another; `Enter` on a list opens it.
+another; `Enter` on a list opens it. Their playlists fold like YouTube's.
 
 ```text
 ▾ Online
@@ -160,7 +161,7 @@ another; `Enter` on a list opens it.
     …
     ☁ hephestosmusic           the SoundCloud user
     ♥ Likes
-    Playlists
+  ▾ Playlists
       Modern Comfort (Album)
       …
 ```

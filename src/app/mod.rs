@@ -801,6 +801,7 @@ impl App {
             presets: settings.eq_presets.clone(),
         };
         let larry_animation = settings.larry_animation;
+        let side = Sidebar::new(settings.yt_playlists_open, settings.sc_playlists_open);
         Self {
             larry_animation,
             check_updates: settings.check_updates,
@@ -908,7 +909,7 @@ impl App {
             cut: Vec::new(),
             pl_query: String::new(),
             pl_searching: None,
-            side: Sidebar::new(),
+            side,
             album_offset: 0,
             album_stacked: false,
             np_offset: 0,

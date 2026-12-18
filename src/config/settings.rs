@@ -92,6 +92,9 @@ pub struct Settings {
     /// The example stations' URLs the station list has had (see
     /// `radio::Stations::load`). `None` from before 0.11.0.
     pub radio_examples: Option<Vec<String>>,
+    /// The sidebar's YouTube and SoundCloud playlists are unfolded.
+    pub yt_playlists_open: bool,
+    pub sc_playlists_open: bool,
     /// Ask GitHub once a day whether there's a newer version (see
     /// `system::update`).
     pub check_updates: bool,
@@ -156,6 +159,8 @@ impl Default for Settings {
             eq_presets: Vec::new(),
             larry_animation: true,
             radio_examples: None,
+            yt_playlists_open: true,
+            sc_playlists_open: true,
             check_updates: true,
             update_checked: None,
             update_latest: None,
@@ -624,6 +629,8 @@ fn state_text(s: &Settings) -> String {
     doc["track_sort"] = toml_edit::value(s.track_sort.name());
     doc["track_desc"] = toml_edit::value(s.track_desc);
     doc["artist_mode"] = toml_edit::value(artist_mode_name(s.artist_mode));
+    doc["youtube_playlists_open"] = toml_edit::value(s.yt_playlists_open);
+    doc["soundcloud_playlists_open"] = toml_edit::value(s.sc_playlists_open);
     let recent: Array = s.yt_recent.iter().map(String::as_str).collect();
     doc["youtube_recent"] = toml_edit::value(recent);
     let mut eq = toml_edit::Table::new();
@@ -664,6 +671,8 @@ fn read_state(text: &str, s: &mut Settings) -> Result<(), toml_edit::TomlError> 
     s.track_sort = str_of("track_sort").and_then(TrackSort::parse).unwrap_or(s.track_sort);
     s.track_desc = bool_of("track_desc").unwrap_or(s.track_desc);
     s.artist_mode = str_of("artist_mode").and_then(artist_mode_parse).unwrap_or(s.artist_mode);
+    s.yt_playlists_open = bool_of("youtube_playlists_open").unwrap_or(s.yt_playlists_open);
+    s.sc_playlists_open = bool_of("soundcloud_playlists_open").unwrap_or(s.sc_playlists_open);
     for p in doc.get("youtube_recent").and_then(Item::as_array).into_iter().flatten() {
         if let Some(p) = p.as_str().filter(|p| !p.is_empty())
             && !s.yt_recent.iter().any(|r| r == p)
@@ -786,6 +795,8 @@ mod tests {
             ],
             larry_animation: false,
             radio_examples: Some(vec!["https://a.example/live".into(), "http://b.example/x.m3u8".into()]),
+            yt_playlists_open: false,
+            sc_playlists_open: false,
             check_updates: false,
             update_checked: Some(1_765_500_000),
             update_latest: Some("1.2.0".into()),

@@ -15,6 +15,9 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
   whose TERM names sixel), and inside tmux when its `allow-passthrough`
   is on (`set -g allow-passthrough on`). kitty and Ghostty are as before.
   While a dialog is open, the art is drawn in blocks, as it already was.
+- YouTube's and SoundCloud's **Playlists** fold in the sidebar (`h` / `l`,
+  `Enter` or a tap), so a long list isn't in the way of what's under it.
+  They stay as you left them the next time.
 
 ### Changed
 - An album with no album artist in its tags and tracks by different

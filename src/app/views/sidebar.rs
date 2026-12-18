@@ -166,6 +166,10 @@ pub struct Sidebar {
     /// The view shown before Now Playing, for Esc (or `g n` again).
     pub before_np: Option<Node>,
     pub pl_open: bool,
+    /// YouTube's playlists, and SoundCloud's, under their headings. Kept
+    /// between runs: a long list folded stays out of the way of j/k.
+    pub yt_playlists_open: bool,
+    pub sc_playlists_open: bool,
     /// In the Playlists view: the saved playlist whose tracks show.
     pub preview: Option<String>,
     /// Scroll position.
@@ -173,8 +177,21 @@ pub struct Sidebar {
 }
 
 impl Sidebar {
-    pub fn new() -> Self {
-        Self { sel: 2, lib_open: true, yt_open: true, playlists: false, now_playing: false, narrow: false, before_np: None, pl_open: true, preview: None, offset: 0 }
+    pub fn new(yt_playlists_open: bool, sc_playlists_open: bool) -> Self {
+        Self {
+            sel: 2,
+            lib_open: true,
+            yt_open: true,
+            playlists: false,
+            now_playing: false,
+            narrow: false,
+            before_np: None,
+            pl_open: true,
+            yt_playlists_open,
+            sc_playlists_open,
+            preview: None,
+            offset: 0,
+        }
     }
 }
 
@@ -245,7 +262,7 @@ impl App {
                 rows.push(SideRow { node: Node::YtPlaylists, depth: 1, label: heading });
                 // No icon: the heading over them says what they are, and
                 // the names need the room.
-                for l in mine {
+                for l in mine.into_iter().filter(|_| self.side.yt_playlists_open) {
                     rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 2, label: l.title.clone() });
                 }
             }
@@ -266,12 +283,46 @@ impl App {
                     t!("Playlists").to_string()
                 };
                 rows.push(SideRow { node: Node::ScPlaylists, depth: 1, label: heading });
-                for l in sets {
+                for l in sets.into_iter().filter(|_| self.side.sc_playlists_open) {
                     rows.push(SideRow { node: Node::YtList(l.id.clone()), depth: 2, label: l.title.clone() });
                 }
             }
         }
         rows
+    }
+
+    /// The "Playlists" heading an online list is under, if it's under one
+    /// (Liked videos, Likes and so on aren't).
+    fn list_heading(&self, id: &str) -> Option<Node> {
+        use crate::online::ListKind;
+        if self.yt_lists_all.iter().any(|l| l.kind == ListKind::Playlist && l.id == id) {
+            Some(Node::YtPlaylists)
+        } else if self.sc_lists.iter().any(|l| l.kind != ListKind::Likes && l.id == id) {
+            Some(Node::ScPlaylists)
+        } else {
+            None
+        }
+    }
+
+    /// Whether the branch `node` heads is open; `None` if it isn't one.
+    /// The online "Playlists" are only with playlists to show: without,
+    /// Enter on them loads.
+    fn branch_open(&self, node: &Node) -> Option<bool> {
+        use crate::online::ListKind;
+        match node {
+            Node::Library => Some(self.side.lib_open),
+            Node::Youtube => Some(self.side.yt_open),
+            Node::Playlists => Some(self.side.pl_open),
+            Node::YtPlaylists => {
+                let any = self.yt_lists_all.iter().any(|l| l.kind == ListKind::Playlist);
+                any.then_some(self.side.yt_playlists_open)
+            }
+            Node::ScPlaylists => {
+                let any = self.sc_lists.iter().any(|l| l.kind != ListKind::Likes);
+                any.then_some(self.side.sc_playlists_open)
+            }
+            _ => None,
+        }
     }
 
     /// The row of the view shown on the right.
@@ -406,10 +457,12 @@ impl App {
                 self.focus = self.content_focus();
             }
             Node::YtProfile => self.quick_yt_profile(),
-            Node::YtPlaylists => self.load_yt_lists(),
+            // Failed, or none yet: ask for them (again).
+            Node::YtPlaylists if self.yt_lists_error.is_some() || self.branch_open(&node).is_none() => self.load_yt_lists(),
+            Node::YtPlaylists => self.side.yt_playlists_open = !self.side.yt_playlists_open,
             Node::ScUser => self.quick_sc_user(),
-            Node::ScPlaylists if self.sc_lists_error.is_some() || self.sc_lists.len() <= 1 => self.load_sc_lists(),
-            Node::ScPlaylists => {}
+            Node::ScPlaylists if self.sc_lists_error.is_some() || self.branch_open(&node).is_none() => self.load_sc_lists(),
+            Node::ScPlaylists => self.side.sc_playlists_open = !self.side.sc_playlists_open,
             Node::YtList(id) => {
                 if let Some(list) = self.find_list(id) {
                     self.side_show(&Node::Youtube, true);
@@ -428,7 +481,10 @@ impl App {
     /// the first time).
     fn side_expand(&mut self) {
         let rows = self.side_rows();
-        match rows.get(self.side.sel).map(|r| &r.node) {
+        let node = rows.get(self.side.sel).map(|r| &r.node);
+        match node {
+            Some(n @ Node::YtPlaylists) if self.branch_open(n).is_some() => self.side.yt_playlists_open = true,
+            Some(n @ Node::ScPlaylists) if self.branch_open(n).is_some() => self.side.sc_playlists_open = true,
             Some(Node::Library) => self.side.lib_open = true,
             Some(Node::Playlists) => self.side.pl_open = true,
             Some(Node::Youtube) => {
@@ -449,18 +505,24 @@ impl App {
     fn side_collapse(&mut self) {
         let rows = self.side_rows();
         let Some(row) = rows.get(self.side.sel) else { return };
-        let heading = match row.node {
+        let heading = match &row.node {
+            // A playlist, or its heading: that heading's branch first, then
+            // (it's shut) Online.
+            Node::YtList(id) => self.list_heading(id).or(Some(Node::Youtube)),
+            h @ (Node::YtPlaylists | Node::ScPlaylists) if self.branch_open(h) == Some(true) => Some(h.clone()),
             Node::Library => Some(Node::Library),
             Node::Youtube => Some(Node::Youtube),
             Node::Playlists | Node::PlCurrent | Node::PlSaved(_) => Some(Node::Playlists),
             Node::Lib(_) => Some(Node::Library),
-            Node::YtProfile | Node::YtList(_) | Node::YtPlaylists | Node::ScUser | Node::ScPlaylists => Some(Node::Youtube),
+            Node::YtProfile | Node::YtPlaylists | Node::ScUser | Node::ScPlaylists => Some(Node::Youtube),
             _ => None,
         };
         match heading {
             Some(Node::Library) => self.side.lib_open = false,
             Some(Node::Playlists) => self.side.pl_open = false,
             Some(Node::Youtube) => self.side.yt_open = false,
+            Some(Node::YtPlaylists) => self.side.yt_playlists_open = false,
+            Some(Node::ScPlaylists) => self.side.sc_playlists_open = false,
             _ => return,
         }
         let heading = heading.unwrap();
@@ -478,6 +540,13 @@ impl App {
                 self.side.yt_open = true
             }
             _ => {}
+        }
+        if let Node::YtList(id) = node {
+            match self.list_heading(id) {
+                Some(Node::YtPlaylists) => self.side.yt_playlists_open = true,
+                Some(Node::ScPlaylists) => self.side.sc_playlists_open = true,
+                _ => {}
+            }
         }
         if let Some(i) = self.side_rows().iter().position(|r| r.node == *node) {
             self.side.sel = i;
@@ -530,12 +599,7 @@ impl App {
         for (y, i) in shown.clone().enumerate() {
             let r = &rows[i];
             let line_area = Rect { y: inner.y + y as u16, height: 1, ..inner };
-            let branch = match r.node {
-                Node::Library => Some(self.side.lib_open),
-                Node::Youtube => Some(self.side.yt_open),
-                Node::Playlists => Some(self.side.pl_open),
-                _ => None,
-            };
+            let branch = self.branch_open(&r.node);
             // Rows inside a branch that aren't one themselves take one
             // column for the arrow they don't have, not two.
             let arrow = match branch {
@@ -548,6 +612,8 @@ impl App {
             let is_active = r.node == active
                 || (r.node == Node::Library && !self.side.lib_open && matches!(active, Node::Lib(_)))
                 || (r.node == Node::Youtube && !self.side.yt_open && matches!(active, Node::YtList(_)))
+                || (branch == Some(false)
+                    && matches!(&active, Node::YtList(id) if self.list_heading(id).as_ref() == Some(&r.node)))
                 || (r.node == Node::Playlists
                     && !self.side.pl_open
                     && matches!(active, Node::PlCurrent | Node::PlSaved(_)));

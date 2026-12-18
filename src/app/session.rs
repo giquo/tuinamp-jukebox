@@ -34,6 +34,8 @@ impl App {
             eq_presets: self.eq.presets.clone(),
             larry_animation: self.larry_animation,
             radio_examples: self.radio_examples.clone(),
+            yt_playlists_open: self.side.yt_playlists_open,
+            sc_playlists_open: self.side.sc_playlists_open,
             check_updates: self.check_updates,
             update_checked: self.update_checked,
             update_latest: self.update_latest.clone(),
