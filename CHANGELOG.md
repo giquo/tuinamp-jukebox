@@ -10,6 +10,12 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- Album art in real pixels in foot, through sixel (also any terminal
+  whose TERM names sixel), and inside tmux when its `allow-passthrough`
+  is on (`set -g allow-passthrough on`). kitty and Ghostty are as before.
+  While a dialog is open, the art is drawn in blocks, as it already was.
+
 ## [1.1.1] - 2026-12-14
 
 ### Added

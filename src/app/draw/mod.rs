@@ -180,10 +180,13 @@ impl App {
                 config_file: self.settings_files.config.clone(),
                 data_dir: self.settings_files.state.parent().map(std::path::Path::to_path_buf).unwrap_or_default(),
                 terminal: t!(
-                    "{w}×{h} · kitty graphics: {kitty} · icons: {icons}",
+                    "{w}×{h} · graphics: {graphics} · icons: {icons}",
                     w = area.width,
                     h = area.height,
-                    kitty = if self.kitty.is_some() { t!("yes") } else { t!("no") },
+                    graphics = match &self.graphics {
+                        Some(p) => crate::ui::art::graphics_name(Some(p)).to_string(),
+                        None => t!("no").to_string(),
+                    },
                     icons = self.glyphs.label()
                 ),
             };

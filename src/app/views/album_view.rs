@@ -367,7 +367,7 @@ impl App {
         } else {
             info_col
         };
-        let kitty = self.kitty.as_ref().filter(|_| !self.dialog_open());
+        let graphics = self.graphics.as_ref().filter(|_| !self.dialog_open());
         let scroll = self.scroll_for("albums", Some(sel), focused);
         let mut moving = false;
         let album_icon = self.g().t_album;
@@ -433,7 +433,7 @@ impl App {
                         height: (y1 - y0 + 1) as u16,
                     };
                     let cover = self.album_art.get(&key, &first.track.path);
-                    draw_album_cover(t, frame, place, y0 - grp.top, cover, kitty, album_icon);
+                    draw_album_cover(t, frame, place, y0 - grp.top, cover, graphics, album_icon);
                     shown_albums.insert(key);
                 }
             }
@@ -500,7 +500,7 @@ impl App {
 }
 
 /// An album's cover in `place`: whole, or cut, `skip` of its rows being
-/// above the screen's top (then in half blocks: kitty images can't be
+/// above the screen's top (then in half blocks: graphics images can't be
 /// cut). While it's read, an empty square; without one, the album icon.
 #[allow(clippy::too_many_arguments)]
 fn draw_album_cover(
@@ -509,12 +509,12 @@ fn draw_album_cover(
     place: Rect,
     skip: usize,
     cover: Option<Option<&Cover>>,
-    kitty: Option<&ratatui_image::picker::Picker>,
+    graphics: Option<&ratatui_image::picker::Picker>,
     icon: &str,
 ) {
     let full = Rect { height: ART_ROWS as u16, ..place };
     match cover {
-        Some(Some(c)) if skip == 0 && place.height == full.height => c.render(place, frame.buffer_mut(), kitty),
+        Some(Some(c)) if skip == 0 && place.height == full.height => c.render(place, frame.buffer_mut(), graphics),
         Some(Some(c)) => {
             // Drawn whole off screen, then the rows that show copied over.
             let mut scratch = ratatui::buffer::Buffer::empty(Rect { x: 0, y: 0, ..full });

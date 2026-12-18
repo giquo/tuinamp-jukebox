@@ -1,5 +1,5 @@
-//! Album art. In kitty, as real pixels through its graphics protocol
-//! (see `kitty_picker`); elsewhere shrunk to a handful of pixels and drawn
+//! Album art. In kitty (or Ghostty) and in sixel terminals such as foot, as
+//! real pixels (see `graphics_picker`); elsewhere shrunk to a handful of pixels and drawn
 //! with half blocks: each terminal cell is a `▀` whose foreground is the
 //! top pixel and whose background is the bottom one, so `w × h` cells show
 //! `w × 2h` pixels.
@@ -38,64 +38,107 @@ pub const ROWS: u16 = 5;
 /// Enough for kitty's real pixels at a large Player.
 const SOURCE: u32 = 512;
 
-/// Ask the terminal (once, at startup) whether it speaks kitty's graphics
-/// protocol, and its cell size in pixels. Only kitty's: sixel and iTerm2
-/// images are drawn outside ratatui's cells, so dialogs couldn't cover
-/// them. None elsewhere: half blocks.
+/// Ask the terminal (once, at startup) whether it draws images, kitty's
+/// graphics protocol or sixel, and its cell size in pixels. None elsewhere:
+/// half blocks.
+///
+/// Images like these are drawn outside ratatui's cells, so while a dialog
+/// is open the art is drawn in half blocks instead (see `dialog_open`
+/// users in the draw code).
 ///
 /// Only asked where the environment says kitty (or Ghostty, which speaks
-/// it too): a terminal that doesn't answer (tmux, for one) would hold up
-/// the start until the wait runs out.
-pub fn kitty_picker() -> Option<Picker> {
+/// it too) or foot, or any TERM naming sixel, or inside tmux with its
+/// `allow-passthrough` on (tmux then passes the images to the terminal
+/// it runs in). Elsewhere the wait for an answer could hold up the start.
+pub fn graphics_picker() -> Option<Picker> {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let term = var("TERM");
     let kitty = !var("KITTY_WINDOW_ID").is_empty()
-        || var("TERM").contains("kitty")
+        || term.contains("kitty")
         || var("TERM_PROGRAM").eq_ignore_ascii_case("ghostty");
-    if !kitty {
+    // foot's TERM is `foot` or `foot-extra`; inside tmux it's tmux's own.
+    let sixel = term.starts_with("foot") || term.contains("sixel");
+    let tmux = !var("TMUX").is_empty() && tmux_passthrough_on();
+    if !kitty && !sixel && !tmux {
         return None;
     }
     let options = QueryStdioOptions { timeout: Duration::from_millis(500), ..Default::default() };
     let picker = Picker::from_query_stdio_with_options(options).ok()?;
-    (picker.protocol_type() == ProtocolType::Kitty).then_some(picker)
+    matches!(picker.protocol_type(), ProtocolType::Kitty | ProtocolType::Sixel).then_some(picker)
+}
+
+/// Whether tmux, this window's, lets programs pass data through to the
+/// terminal (`set -g allow-passthrough on`, or per window). Asked once at
+/// startup, inside tmux only.
+fn tmux_passthrough_on() -> bool {
+    // `-A` gives the value the window inherits from the global setting
+    // (a plain `-wv` is empty unless the window sets it); older tmux
+    // without `-A` gets the global value.
+    let read = |args: &[&str]| {
+        std::process::Command::new("tmux")
+            .arg("show-options")
+            .args(args)
+            .arg("allow-passthrough")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    let mut value = read(&["-Awv"]);
+    if value.is_empty() {
+        value = read(&["-gwv"]);
+    }
+    value == "on"
+}
+
+/// The name of the protocol a picker draws with, for the settings and
+/// the info line.
+pub fn graphics_name(picker: Option<&Picker>) -> &'static str {
+    match picker.map(Picker::protocol_type) {
+        Some(ProtocolType::Kitty) => "kitty",
+        Some(ProtocolType::Sixel) => "sixel",
+        _ => "",
+    }
 }
 
 /// Image files looked for next to the track when it has no embedded art.
 const FOLDER_NAMES: &[&str] = &["cover", "folder", "front", "album", "albumart"];
 
 /// A cover shrunk to `SOURCE` pixels a side, and what it was last drawn
-/// as (half blocks, or a kitty image), so it's only resized again when
-/// the Player is.
+/// as (half blocks, or a kitty or sixel image), so it's only resized again
+/// when the Player is.
 pub struct Cover {
     source: RgbImage,
     fitted: RefCell<Option<RgbImage>>,
-    kitty: RefCell<Option<(Size, Protocol)>>,
+    graphics: RefCell<Option<(Size, Protocol)>>,
 }
 
 impl Cover {
-    /// Paint filling `area`: with `kitty`, as a kitty image; else in half
+    /// Paint filling `area`: with `graphics`, as an image; else in half
     /// blocks, `width × 2·height` pixels.
-    pub fn render(&self, area: Rect, buf: &mut Buffer, kitty: Option<&Picker>) {
-        if let Some(picker) = kitty
-            && self.render_kitty(area, buf, picker)
+    pub fn render(&self, area: Rect, buf: &mut Buffer, graphics: Option<&Picker>) {
+        if let Some(picker) = graphics
+            && self.render_graphics(area, buf, picker)
         {
             return;
         }
         self.render_blocks(area, buf);
     }
 
-    /// As a kitty image, sent to the terminal once per size. False if it
-    /// couldn't be made.
-    fn render_kitty(&self, area: Rect, buf: &mut Buffer, picker: &Picker) -> bool {
+    /// As an image (kitty or sixel), sent to the terminal once per size.
+    /// False if it couldn't be made.
+    fn render_graphics(&self, area: Rect, buf: &mut Buffer, picker: &Picker) -> bool {
         let size = area.as_size();
-        let mut kitty = self.kitty.borrow_mut();
-        if kitty.as_ref().is_none_or(|(s, _)| *s != size) {
+        let mut graphics = self.graphics.borrow_mut();
+        if graphics.as_ref().is_none_or(|(s, _)| *s != size) {
             let img = DynamicImage::ImageRgb8(self.source.clone());
-            *kitty = picker
+            *graphics = picker
                 .new_protocol(img, size, Resize::Scale(Some(FilterType::Triangle)))
                 .ok()
                 .map(|p| (size, p));
         }
-        match kitty.as_ref() {
+        match graphics.as_ref() {
             Some((_, protocol)) => {
                 Image::new(protocol).render(area, buf);
                 true
@@ -155,7 +198,7 @@ fn load_at(track: &Path, size: u32) -> Option<Cover> {
     Some(Cover {
         source: img.thumbnail_exact(size, size).into_rgb8(),
         fitted: RefCell::new(None),
-        kitty: RefCell::new(None),
+        graphics: RefCell::new(None),
     })
 }
 
@@ -277,7 +320,7 @@ mod tests {
 
     fn cover() -> Cover {
         let img = RgbImage::from_fn(SOURCE, SOURCE, |x, y| image::Rgb([x as u8, y as u8, 128]));
-        Cover { source: img, fitted: RefCell::new(None), kitty: RefCell::new(None) }
+        Cover { source: img, fitted: RefCell::new(None), graphics: RefCell::new(None) }
     }
 
     #[test]
@@ -293,5 +336,21 @@ mod tests {
         let mut buf = Buffer::empty(area);
         cover().render(area, &mut buf, None);
         assert!(buf.content.iter().all(|c| c.symbol() == "▀"));
+    }
+
+    #[test]
+    fn sixel_draws_one_image_over_the_area() {
+        let area = Rect::new(0, 0, 14, 7);
+        let mut picker = Picker::halfblocks();
+        picker.set_protocol_type(ProtocolType::Sixel);
+        let mut buf = Buffer::empty(area);
+        cover().render(area, &mut buf, Some(&picker));
+        // The sixel data sits in the first cell; the rest of the area is
+        // skipped by the diff, so nothing else is written over it.
+        let first = buf.cell((0, 0)).expect("cell").symbol().to_string();
+        assert!(first.contains("\x1bP"), "sixel data, got {first:?}");
+        assert!(!buf.content.iter().skip(1).any(|c| c.symbol() == "▀"));
+        assert_eq!(graphics_name(Some(&picker)), "sixel");
+        assert_eq!(graphics_name(None), "");
     }
 }

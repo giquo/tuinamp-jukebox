@@ -39,7 +39,7 @@ doesn't.
   A 10-band equalizer with presets and your own. Nine visualizer looks,
   from the spectrum to an oscilloscope and a VU meter, and off: the name
   in braille dots. Album art in real
-  pixels in kitty and Ghostty, in blocks everywhere else. Now Playing
+  pixels in kitty, Ghostty and foot (sixel), in blocks everywhere else. Now Playing
   shows the whole player and what comes up next, and on a phone the art
   big on top, like a phone's music app.
   → [Player manual](manuals/player.md)
@@ -248,8 +248,8 @@ For the media notification with its buttons, also install the
 
 - A [Nerd Font](https://www.nerdfonts.com) in your terminal for the icons
   (without one, Settings → Theme `i` switches to plain symbols).
-- [kitty](https://sw.kovidgoyal.net/kitty/) or
-  [Ghostty](https://ghostty.org) to see album art in real pixels.
+- [kitty](https://sw.kovidgoyal.net/kitty/), [Ghostty](https://ghostty.org)
+  or [foot](https://codeberg.org/dnkl/foot) to see album art in real pixels.
 
 ## Where things are kept
 

@@ -161,7 +161,7 @@ impl App {
         match &self.cover {
             _ if radio => draw_placeholder(t, frame, cover, self.g().radio, eyes, lift),
             // Half blocks under a dialog, so the backdrop dims them too.
-            Some(c) => c.render(cover, frame.buffer_mut(), self.kitty.as_ref().filter(|_| !self.dialog_open())),
+            Some(c) => c.render(cover, frame.buffer_mut(), self.graphics.as_ref().filter(|_| !self.dialog_open())),
             None => {
                 let icon = entry.map_or(self.g().music, |e| track_icon(self.g(), &e.path));
                 draw_placeholder(t, frame, cover, icon, eyes, lift)

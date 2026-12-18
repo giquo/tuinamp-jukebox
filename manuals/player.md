@@ -27,8 +27,11 @@ what follows.
   under the art. A line too long for its space slides back and forth.
 - **The album art**: the picture embedded in the file, or a `cover.jpg` /
   `folder.jpg` next to it. In [kitty](https://sw.kovidgoyal.net/kitty/)
-  and [Ghostty](https://ghostty.org) it's drawn in real pixels, elsewhere
-  in colored blocks.
+  [Ghostty](https://ghostty.org) and [foot](https://codeberg.org/dnkl/foot)
+  (sixel) it's drawn in real pixels, elsewhere in colored blocks. While a
+  dialog is open it's drawn in blocks. Inside tmux it's drawn in pixels
+  too, but only with `set -g allow-passthrough on` in `~/.tmux.conf`
+  (tmux 3.3 or newer); without it, blocks.
 - **Larry**, the sheep, where a track has no art (and on the radio):
   centered in a square frame where the art would be. Asleep (`U U`) while nothing plays;
   with music he looks around, blinks, and now and then smiles (`^ ^`).

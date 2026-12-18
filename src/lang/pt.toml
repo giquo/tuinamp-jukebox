@@ -867,7 +867,7 @@
 "{source} playlists" = "Playlists do {source}"
 "{source} search failed: {e}" = "A busca no {source} falhou: {e}"
 "{source}: {e}" = "{source}: {e}"
-"{w}×{h} · kitty graphics: {kitty} · icons: {icons}" = "{w}×{h} · gráficos kitty: {kitty} · ícones: {icons}"
+"{w}×{h} · graphics: {graphics} · icons: {icons}" = "{w}×{h} · gráficos: {graphics} · ícones: {icons}"
 "“Get cookies.txt LOCALLY”, allowed in" = "“Get cookies.txt LOCALLY”, permitida em"
 "“{title}” is already in the playlist" = "“{title}” já está na playlist"
 "■ STOPPED " = "■ PARADA "
