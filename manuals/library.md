@@ -31,7 +31,10 @@ tracks, and look for changes in the background. `u` rescans now.
 Tags are shown exactly as they are in the files: "THE MIDNIGHT FOXES"
 and "The Midnight Foxes" are two artists until you fix one with the
 [tag editor](#track-info-and-the-tag-editor). Tracks with no album artist go under their
-artist; compilations under "Various Artists".
+artist; compilations under "Various Artists". When an album has no album
+artist and its tracks (in the same folder) are by different artists, it
+goes under the artist of more than half of them, or else under "Various
+Artists".
 
 ## Artists and albums
 

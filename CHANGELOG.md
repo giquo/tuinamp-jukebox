@@ -16,6 +16,13 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
   is on (`set -g allow-passthrough on`). kitty and Ghostty are as before.
   While a dialog is open, the art is drawn in blocks, as it already was.
 
+### Changed
+- An album with no album artist in its tags and tracks by different
+  artists (a soundtrack) is one album now, not one per artist: it goes
+  under the artist of more than half its tracks, else under "Various
+  Artists". Only tracks in the same folder are put together, and the
+  files aren't touched.
+
 ## [1.1.1] - 2026-12-14
 
 ### Added
