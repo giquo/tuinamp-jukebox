@@ -18,11 +18,13 @@ pub enum ArtistMode {
     Artist,
 }
 
-/// What the library shows (the sidebar's entries under Library): the
+/// What the library shows (the sidebar's Library and the entries under
+/// it): all the music, album by album (`Music`), the
 /// Artist → Album → Tracks browser (Artist or Album Artist, see
 /// `ArtistMode`), Album → Tracks, or a single list of tracks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LibView {
+    Music,
     Browse,
     Album,
     RecentlyAdded,
@@ -559,7 +561,7 @@ impl Browser {
                 matching.sort_by_key(|&i| std::cmp::Reverse(track(i).last_played));
             }
             LibView::NeverPlayed => matching.retain(|&i| track(i).play_count == 0),
-            LibView::Browse | LibView::Album => {}
+            LibView::Music | LibView::Browse | LibView::Album => {}
         }
         self.tracks = matching;
         self.sort_tracks(lib);

@@ -13,9 +13,11 @@
   - [From file names, and to them](#from-file-names-and-to-them)
 
 Library, in the sidebar (`2`, or `Ctrl+h` and `Enter`), is your music.
-Like Windows Media Player's, it opens on its views: **Artist**, **Album
-Artist**, **Album**, **Recently Added**, **Recently Played** and **Never
-Played**. Moving over them in the sidebar shows each one at once.
+Like Windows Media Player's, **Library** itself is all of it, album by
+album, and under it are its views: **Artist**, **Album Artist**,
+**Album**, **Recently Added**, **Recently Played** and **Never Played**.
+Moving over them in the sidebar shows each one at once. `h` and `l` (or a
+tap on the arrow) fold and unfold them.
 
 ## Your music folders
 
@@ -42,7 +44,7 @@ Artists".
 list the artists, with **All** on top. `Enter` (or `l`, or a second tap)
 opens one: its albums. `h` or `Backspace` goes back to the list.
 
-**Album** (`g l`) goes straight to every album. Either way each album is
+**Library** and **Album** (`g l`) go straight to every album. Either way each album is
 a block, one under the other:
 
 ```text

@@ -115,7 +115,7 @@ impl App {
             .side
             .before_np
             .take()
-            .unwrap_or(crate::app::views::sidebar::Node::Lib(crate::app::views::sidebar::LibEntry::of(&self.browser)));
+            .unwrap_or(crate::app::views::sidebar::Node::of(&self.browser));
         self.side_show(&back, false);
         self.focus = self.content_focus();
     }

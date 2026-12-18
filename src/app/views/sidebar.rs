@@ -24,6 +24,9 @@
 //!         …
 //! ```
 //!
+//! Library itself is all the music, album by album; h / l (or a tap on
+//! the arrow) close and open a branch.
+//!
 //! Moving the cursor over a local view (the library's, Radio, Playlists)
 //! shows it right away; the lists under Online (YouTube's, after your
 //! profile, and SoundCloud's, after the user) load from the network, so
@@ -112,18 +115,6 @@ impl LibEntry {
             LibEntry::NeverPlayed => (LibView::NeverPlayed, mode),
         }
     }
-
-    /// The entry showing the browser's current view.
-    pub fn of(b: &Browser) -> Self {
-        match (b.view, b.mode) {
-            (LibView::Browse, ArtistMode::Artist) => LibEntry::Artist,
-            (LibView::Browse, ArtistMode::AlbumArtist) => LibEntry::AlbumArtist,
-            (LibView::Album, _) => LibEntry::Album,
-            (LibView::RecentlyAdded, _) => LibEntry::RecentlyAdded,
-            (LibView::RecentlyPlayed, _) => LibEntry::RecentlyPlayed,
-            (LibView::NeverPlayed, _) => LibEntry::NeverPlayed,
-        }
-    }
 }
 
 /// A row of the sidebar.
@@ -131,6 +122,7 @@ impl LibEntry {
 pub enum Node {
     /// The big Player and Up next.
     NowPlaying,
+    /// All the music, album by album; its entries are under it.
     Library,
     Lib(LibEntry),
     Radio,
@@ -150,6 +142,21 @@ pub enum Node {
     ScUser,
     /// The heading over their playlists.
     ScPlaylists,
+}
+
+impl Node {
+    /// The entry showing the library browser's current view.
+    pub fn of(b: &Browser) -> Self {
+        Node::Lib(match (b.view, b.mode) {
+            (LibView::Music, _) => return Node::Library,
+            (LibView::Browse, ArtistMode::Artist) => LibEntry::Artist,
+            (LibView::Browse, ArtistMode::AlbumArtist) => LibEntry::AlbumArtist,
+            (LibView::Album, _) => LibEntry::Album,
+            (LibView::RecentlyAdded, _) => LibEntry::RecentlyAdded,
+            (LibView::RecentlyPlayed, _) => LibEntry::RecentlyPlayed,
+            (LibView::NeverPlayed, _) => LibEntry::NeverPlayed,
+        })
+    }
 }
 
 /// The sidebar's state: the cursor and which branches are open.
@@ -343,7 +350,7 @@ impl App {
                 Some(id) => Node::YtList(id.clone()),
                 None => Node::Youtube,
             },
-            _ => Node::Lib(LibEntry::of(&self.browser)),
+            _ => Node::of(&self.browser),
         }
     }
 
@@ -384,13 +391,16 @@ impl App {
             self.side.playlists = false;
             return true;
         }
-        if matches!(node, Node::Lib(_) | Node::Radio | Node::Playlists | Node::PlCurrent | Node::PlSaved(_) | Node::Youtube) {
+        if matches!(node, Node::Library | Node::Lib(_) | Node::Radio | Node::Playlists | Node::PlCurrent | Node::PlSaved(_) | Node::Youtube) {
             self.side.now_playing = false;
         }
         match node {
-            Node::Lib(e) => {
-                let (view, mode) = e.view(self.browser.mode);
-                if back || LibEntry::of(&self.browser) != *e || self.main_tab != 0 || self.side.playlists {
+            Node::Library | Node::Lib(_) => {
+                let (view, mode) = match node {
+                    Node::Lib(e) => e.view(self.browser.mode),
+                    _ => (LibView::Music, self.browser.mode),
+                };
+                if back || Node::of(&self.browser) != *node || self.main_tab != 0 || self.side.playlists {
                     self.browser.artist_open = false;
                 }
                 self.browser.set_view(&self.lib, view, mode);
@@ -449,7 +459,6 @@ impl App {
         let Some(row) = rows.get(self.side.sel) else { return };
         let node = row.node.clone();
         match &node {
-            Node::Library => self.side.lib_open = !self.side.lib_open,
             Node::Playlists => self.side.pl_open = !self.side.pl_open,
             Node::Youtube if !self.side.yt_open => self.side_expand(),
             Node::Youtube => {
@@ -569,14 +578,20 @@ impl App {
         true
     }
 
-    /// A tap on row `i`: it's selected and does what Enter does, but focus
-    /// stays in the sidebar.
-    pub fn tap_side(&mut self, i: usize) {
+    /// A tap on row `i`, `x` columns in: on a branch's arrow it opens or
+    /// closes it; elsewhere the row is selected and does what Enter does,
+    /// but focus stays in the sidebar.
+    pub fn tap_side(&mut self, i: usize, x: u16) {
         self.focus = Focus::Sidebar;
-        if i >= self.side_rows().len() {
-            return;
-        }
+        let rows = self.side_rows();
+        let Some(row) = rows.get(i) else { return };
         self.side.sel = i;
+        let indent = row.depth * 2;
+        if (indent..indent + 2).contains(&x)
+            && let Some(open) = self.branch_open(&row.node)
+        {
+            return if open { self.side_collapse() } else { self.side_expand() };
+        }
         let focus = self.focus;
         self.side_enter();
         self.focus = focus;
@@ -660,6 +675,7 @@ impl App {
     fn view_title(&self) -> String {
         let g = self.g();
         match self.side_active() {
+            Node::Library => Glyphs::title(g.t_library, t!("Library")),
             Node::Lib(e) => {
                 let mut title = format!("{} › {}", Glyphs::title(g.t_library, t!("Library")), e.label());
                 if self.browser.view == LibView::Browse && self.browser.artist_open {

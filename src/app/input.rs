@@ -287,7 +287,7 @@ impl App {
             Hit::Visualizer => self.next_visualizer(),
             Hit::Larry => self.larry_hop(),
             Hit::NowPlaying => self.go_now_playing(),
-            Hit::SideRow { first } => self.tap_side(first + (pos.y - rect.y) as usize),
+            Hit::SideRow { first } => self.tap_side(first + (pos.y - rect.y) as usize, pos.x - rect.x),
             Hit::NextKey(k) => self.tap_next_key(k),
             Hit::Prev => self.step(false),
             Hit::PlayPause => self.toggle_play(),
@@ -675,7 +675,7 @@ impl App {
             // Youtube (the main panel, on the left), 7-9 Playlist / Manage
             // / Queue (the panel on the right). Focus goes there too.
             A::TabNowPlaying => self.go_now_playing_view(),
-            A::TabLibrary => self.go_view(crate::app::views::sidebar::Node::Lib(crate::app::views::sidebar::LibEntry::of(&self.browser))),
+            A::TabLibrary => self.go_view(crate::app::views::sidebar::Node::of(&self.browser)),
             A::TabRadio | A::GoRadio => self.go_view(crate::app::views::sidebar::Node::Radio),
             A::TabPlaylists | A::GoPlaylist => self.go_view(crate::app::views::sidebar::Node::PlCurrent),
             A::TabYoutube | A::GoYoutube => self.go_view(crate::app::views::sidebar::Node::Youtube),

@@ -18,6 +18,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 - YouTube's and SoundCloud's **Playlists** fold in the sidebar (`h` / `l`,
   `Enter` or a tap), so a long list isn't in the way of what's under it.
   They stay as you left them the next time.
+- **Library**, in the sidebar, shows all your music, album by album.
+- A tap on an arrow in the sidebar folds or unfolds its branch.
 
 ### Changed
 - An album with no album artist in its tags and tracks by different
@@ -25,6 +27,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
   under the artist of more than half its tracks, else under "Various
   Artists". Only tracks in the same folder are put together, and the
   files aren't touched.
+- `Enter` on **Library**, in the sidebar, goes into its view; `h` and `l`
+  fold and unfold it.
 
 ## [1.1.1] - 2026-12-14
 

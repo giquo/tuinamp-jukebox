@@ -367,7 +367,7 @@ impl App {
             _ => {}
         }
         // Like Windows Media Player: the artists, then an artist's albums
-        // (Enter); Album straight to every album.
+        // (Enter); Library and Album straight to every album.
         use crate::library::browse::LibView;
         if self.browser.view == LibView::Browse && !self.browser.artist_open {
             return self.draw_artists(frame, inner);
@@ -383,7 +383,7 @@ impl App {
             inner
         };
         match self.browser.view {
-            LibView::Browse | LibView::Album => self.draw_album_view(frame, inner),
+            LibView::Music | LibView::Browse | LibView::Album => self.draw_album_view(frame, inner),
             _ => self.draw_tracks(frame, inner),
         }
     }
