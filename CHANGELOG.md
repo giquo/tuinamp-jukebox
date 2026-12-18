@@ -10,6 +10,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-18
+
 ### Added
 - Album art in real pixels in foot, through sixel (also any terminal
   whose TERM names sixel), and inside tmux when its `allow-passthrough`
@@ -1004,7 +1006,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/giquo/tuinamp-jukebox/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/giquo/tuinamp-jukebox/compare/v0.17.0...v1.0.0
