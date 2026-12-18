@@ -261,10 +261,14 @@ impl AlbumArt {
         let (tx, jobs) = mpsc::channel::<(AlbumKey, PathBuf)>();
         let (done, rx) = mpsc::channel();
         thread::spawn(move || {
-            for (key, track) in jobs {
+            // The latest asked for first: after scrolling past many, the
+            // ones on screen don't wait for those gone by.
+            let mut waiting = Vec::new();
+            while let Some((key, track)) = waiting.pop().or_else(|| jobs.recv().ok()) {
                 if done.send((key, load_at(&track, ALBUM_SOURCE))).is_err() {
                     break;
                 }
+                waiting.extend(jobs.try_iter());
             }
         });
         Self { covers: HashMap::new(), pending: HashSet::new(), tx, rx }

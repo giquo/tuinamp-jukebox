@@ -1,4 +1,5 @@
-//! The album view (revamp-ui), like Windows Media Player's: every album
+//! Albums with their tracks (Library, an artist's albums, an album opened
+//! from the covers; see `album_grid`), like Windows Media Player's: every album
 //! as a block, its details on the left and its tracks on the right, one
 //! album under the other.
 //!
@@ -128,6 +129,12 @@ impl App {
     pub fn jump_album(&mut self, forward: bool) {
         let (groups, _) = self.album_groups(INFO_ROWS);
         let sel = self.browser.sel[2];
+        // An album opened from the covers is alone: the next one opens.
+        if self.browser.album_open && (forward || sel == 0) {
+            self.browser.move_selection(&self.lib, 1, if forward { 1 } else { -1 });
+            self.album_offset = 0;
+            return;
+        }
         let Some(g) = groups.iter().rposition(|g| g.start <= sel) else { return };
         let to = if forward {
             groups.get(g + 1).map(|g| g.start)
@@ -147,7 +154,7 @@ impl App {
         use crate::library::browse::LibView;
         let b = &self.browser;
         let artists = self.focus == Focus::Library(0);
-        let albums = self.focus == Focus::Library(2) && (b.view != LibView::Browse || b.artist_open);
+        let albums = matches!(self.focus, Focus::Library(1 | 2)) && (b.view != LibView::Browse || b.artist_open);
         if self.main_tab != 0 || self.side.playlists || !(artists || albums) || b.view.is_list() {
             self.status = t!("f jumps by letter in the artist list and the album view").into();
             return;
@@ -160,6 +167,7 @@ impl App {
     /// starting with it, round and round. Accents and case don't count;
     /// leading signs (¡, ", …) are skipped.
     pub fn find_letter_key(&mut self, forward: bool, key: KeyEvent) {
+        use crate::library::browse::LibView;
         self.status.clear();
         let KeyCode::Char(c) = key.code else { return };
         let want = crate::library::normalize(&c.to_string());
@@ -175,6 +183,9 @@ impl App {
         let (names, at): (Vec<std::sync::Arc<str>>, usize) = if self.focus == Focus::Library(0) {
             // Row 0 is "All".
             (self.browser.artists.clone(), self.browser.sel[0].saturating_sub(1))
+        } else if self.browser.view == LibView::Album {
+            // The covers, or one of them opened.
+            (self.browser.albums.iter().map(|a| a.name.clone()).collect(), self.browser.sel[1].saturating_sub(1))
         } else {
             let (groups, _) = self.album_groups(INFO_ROWS);
             let b = &self.browser;
@@ -197,6 +208,9 @@ impl App {
         };
         if self.focus == Focus::Library(0) {
             self.browser.select(&self.lib, 0, hit + 1);
+        } else if self.browser.view == LibView::Album {
+            self.browser.select(&self.lib, 1, hit + 1);
+            self.album_offset = 0;
         } else {
             self.browser.sel[2] = firsts[hit];
             self.album_snap = true;
@@ -220,7 +234,8 @@ impl App {
     }
 
     /// The artist list's and the album view's own keys, before the
-    /// keymap: `l` / → opens an artist, `h` / ← / Backspace goes back.
+    /// keymap: `l` / → opens an artist, `h` / ← / Backspace goes back (to
+    /// the artists, or the covers), and the covers' left and right.
     /// Returns whether it took the key.
     pub fn on_library_key(&mut self, key: KeyEvent) -> bool {
         use crate::library::browse::LibView;
@@ -237,6 +252,10 @@ impl App {
             {
                 self.close_artist()
             }
+            (Focus::Library(2), KeyCode::Char('h') | KeyCode::Left | KeyCode::Backspace) if b.album_open => {
+                self.close_album()
+            }
+            (Focus::Library(1), code) => return self.on_album_grid_key(code),
             _ => return false,
         }
         true
@@ -255,7 +274,7 @@ impl App {
             Span::from(tr.display_title()).fg(t.fg).bold(),
             Span::from(format!("  ·  {}  ·  {}", it.artist, it.album)).fg(t.dim),
         ]);
-        let mut facts = vec![quality(std::iter::once(tr)), mmss(tr.duration_ms as f64 / 1000.0)];
+        let mut facts = vec![album_quality(std::iter::once(tr)), mmss(tr.duration_ms as f64 / 1000.0)];
         if tr.size > 0 {
             facts.push(format!("{:.1} MB", tr.size as f64 / 1_048_576.0));
         }
@@ -267,21 +286,20 @@ impl App {
         });
         facts.push(t!("added {when}", when = crate::ui::tag_edit::ago(tr.date_added)));
         facts.push(t!("modified {when}", when = crate::ui::tag_edit::ago(tr.mtime)));
-        // The path from home, cut on the left if it doesn't fit.
-        let mut path = tr.path.display().to_string();
-        if let Some(home) = std::env::var_os("HOME").map(|h| h.to_string_lossy().into_owned())
-            && !home.is_empty()
-            && let Some(rest) = path.strip_prefix(&home)
-        {
-            path = format!("~{rest}");
-        }
-        let room = inner.width as usize;
-        let n = path.chars().count();
-        if n > room && room > 1 {
-            path = format!("…{}", path.chars().skip(n + 1 - room).collect::<String>());
-        }
+        let path = short_path(&tr.path, inner.width as usize);
         let lines = vec![title, Line::from(facts.join("  ·  ").fg(t.dim)), Line::from(path.fg(t.dim))];
         frame.render_widget(Paragraph::new(lines), inner);
+    }
+
+    /// Why there's nothing to show.
+    pub(crate) fn no_tracks_message(&self) -> &'static str {
+        if self.scan_rx.is_some() && self.lib.len() == 0 {
+            t!("Scanning your music for the first time…")
+        } else if !self.browser.query.is_empty() {
+            t!("No matches")
+        } else {
+            t!("No tracks found")
+        }
     }
 
     pub fn draw_album_view(&mut self, frame: &mut Frame, area: Rect) {
@@ -290,6 +308,8 @@ impl App {
         let b = &self.browser;
         let title = if b.artist_open {
             b.selected_artist().map_or_else(|| t!("All albums").to_string(), str::to_owned)
+        } else if let Some(al) = b.selected_album().filter(|_| b.album_open) {
+            al.name.to_string()
         } else {
             Glyphs::title(self.g().t_album, t!("Albums"))
         };
@@ -307,7 +327,7 @@ impl App {
             focused,
             panel(t, "", focused),
             &title,
-            &t!("{n} albums", n = groups.len()),
+            &if b.album_open { String::new() } else { t!("{n} albums", n = groups.len()) },
         );
         self.hits.push((area, Hit::Panel(Focus::Library(2))));
         let b = &self.browser;
@@ -325,14 +345,7 @@ impl App {
             Line::from(t!("{n} tracks · {time} ", n = n_tracks, time = hmmss((total_ms / 1000) as u32)).fg(t.dim)),
         );
         if n_tracks == 0 {
-            let msg = if self.scan_rx.is_some() && self.lib.len() == 0 {
-                t!("Scanning your music for the first time…")
-            } else if !b.query.is_empty() {
-                t!("No matches")
-            } else {
-                t!("No tracks found")
-            };
-            return centered_message(t, frame, body, msg);
+            return centered_message(t, frame, body, self.no_tracks_message());
         }
 
         // Scroll so the cursor's row shows; at an album's first track,
@@ -411,7 +424,7 @@ impl App {
                     Line::from(Span::from(first.album_artist.to_string()).fg(t.fg)),
                     Line::from(Span::from(year_genre).fg(t.dim)),
                     Line::from(Span::from(tracks_line).fg(t.dim)),
-                    Line::from(Span::from(quality(tracks.iter().map(|&i| &self.lib.items[i].track))).fg(t.dim)),
+                    Line::from(Span::from(album_quality(tracks.iter().map(|&i| &self.lib.items[i].track))).fg(t.dim)),
                     Line::from(plays_span(t, tracks.iter().map(|&i| &self.lib.items[i].track))),
                 ]
             };
@@ -433,7 +446,7 @@ impl App {
                         height: (y1 - y0 + 1) as u16,
                     };
                     let cover = self.album_art.get(&key, &first.track.path);
-                    draw_album_cover(t, frame, place, y0 - grp.top, cover, graphics, album_icon);
+                    draw_album_cover(t, frame, place, ART_ROWS as u16, y0 - grp.top, cover, graphics, album_icon);
                     shown_albums.insert(key);
                 }
             }
@@ -499,20 +512,21 @@ impl App {
     }
 }
 
-/// An album's cover in `place`: whole, or cut, `skip` of its rows being
+/// An album's cover, `rows` tall, in `place`: whole, or cut, `skip` of its rows being
 /// above the screen's top (then in half blocks: graphics images can't be
 /// cut). While it's read, an empty square; without one, the album icon.
 #[allow(clippy::too_many_arguments)]
-fn draw_album_cover(
+pub(crate) fn draw_album_cover(
     t: &Theme,
     frame: &mut Frame,
     place: Rect,
+    rows: u16,
     skip: usize,
     cover: Option<Option<&Cover>>,
     graphics: Option<&ratatui_image::picker::Picker>,
     icon: &str,
 ) {
-    let full = Rect { height: ART_ROWS as u16, ..place };
+    let full = Rect { height: rows, ..place };
     match cover {
         Some(Some(c)) if skip == 0 && place.height == full.height => c.render(place, frame.buffer_mut(), graphics),
         Some(Some(c)) => {
@@ -533,7 +547,7 @@ fn draw_album_cover(
         _ => {
             frame.buffer_mut().set_style(place, Style::new().bg(t.surface));
             // The icon in the middle of the whole square, if that row shows.
-            let mid = ART_ROWS / 2;
+            let mid = rows as usize / 2;
             if cover.is_some() && (skip..skip + place.height as usize).contains(&mid) {
                 let row = Rect { y: place.y + (mid - skip) as u16, height: 1, ..place };
                 let icon = if icon.is_empty() { "♪" } else { icon };
@@ -543,10 +557,26 @@ fn draw_album_cover(
     }
 }
 
+/// A path from home (`~/Music/…`), cut on the left if it's over `room`.
+pub(crate) fn short_path(path: &std::path::Path, room: usize) -> String {
+    let mut path = path.display().to_string();
+    if let Some(home) = std::env::var_os("HOME").map(|h| h.to_string_lossy().into_owned())
+        && !home.is_empty()
+        && let Some(rest) = path.strip_prefix(&home)
+    {
+        path = format!("~{rest}");
+    }
+    let n = path.chars().count();
+    if n > room && room > 1 {
+        path = format!("…{}", path.chars().skip(n + 1 - room).collect::<String>());
+    }
+    path
+}
+
 /// The album's format and quality: `FLAC · 44.1 kHz` for lossless files,
 /// `MP3 · 320 kbps` for the rest (a range if its tracks differ); formats
 /// joined with + when they're mixed.
-fn quality<'a>(tracks: impl Iterator<Item = &'a crate::library::model::Track>) -> String {
+pub(crate) fn album_quality<'a>(tracks: impl Iterator<Item = &'a crate::library::model::Track>) -> String {
     const LOSSLESS: &[&str] = &["FLAC", "WAV", "AIFF", "AIF", "APE", "WV", "ALAC"];
     let mut formats: Vec<String> = Vec::new();
     let (mut rates, mut kbps) = (Vec::new(), Vec::new());
@@ -582,7 +612,7 @@ fn quality<'a>(tracks: impl Iterator<Item = &'a crate::library::model::Track>) -
 }
 
 /// How much the album is played: `▶ 42 · 3 days ago`, or that it never was.
-fn plays_span<'a>(t: &Theme, tracks: impl Iterator<Item = &'a crate::library::model::Track>) -> Span<'static> {
+pub(crate) fn plays_span<'a>(t: &Theme, tracks: impl Iterator<Item = &'a crate::library::model::Track>) -> Span<'static> {
     let (mut plays, mut last) = (0u32, None::<i64>);
     for tr in tracks {
         plays += tr.play_count;

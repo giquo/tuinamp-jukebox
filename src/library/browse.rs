@@ -47,6 +47,8 @@ pub struct AlbumEntry {
     pub album_artist: Arc<str>,
     pub year: Option<u16>,
     pub tracks: usize,
+    /// Its first track, in `Library::items`.
+    pub first: usize,
 }
 
 /// How the album pane is ordered.
@@ -180,6 +182,9 @@ pub struct Browser {
     /// In `Browse`: an artist was opened (Enter), so the album view of the
     /// selected artist shows instead of the artist list.
     pub artist_open: bool,
+    /// In `Album`: an album was opened (Enter), so its tracks show instead
+    /// of the covers.
+    pub album_open: bool,
     pub mode: ArtistMode,
     pub album_sort: AlbumSort,
     pub track_sort: TrackSort,
@@ -202,6 +207,7 @@ impl Browser {
         Self {
             view: LibView::Browse,
             artist_open: false,
+            album_open: false,
             mode: ArtistMode::AlbumArtist,
             album_sort: AlbumSort::Title,
             track_sort: TrackSort::Order,
@@ -246,6 +252,8 @@ impl Browser {
     }
 
     pub fn select(&mut self, lib: &Library, pane: usize, index: usize) {
+        // The covers have no "All".
+        let index = if pane == 1 && self.view == LibView::Album { index.max(1) } else { index };
         if self.sel[pane] == index {
             return;
         }
@@ -270,6 +278,7 @@ impl Browser {
         };
         self.sel = [0; 3];
         self.artist_open = false;
+        self.album_open = false;
         self.rebuild(lib);
     }
 
@@ -282,6 +291,7 @@ impl Browser {
         self.view = view;
         self.mode = mode;
         self.artist_open = false;
+        self.album_open = false;
         self.sel = [0; 3];
         self.rebuild(lib);
     }
@@ -361,6 +371,7 @@ impl Browser {
     pub fn set_query(&mut self, lib: &Library, query: String) {
         self.query = query;
         self.sel = [0; 3];
+        self.album_open = false;
         self.rebuild(lib);
     }
 
@@ -401,6 +412,9 @@ impl Browser {
             self.sel[1] = i + 1;
             self.rebuild(lib);
             self.sel[2] = track.min(self.tracks.len().saturating_sub(1));
+        } else {
+            // The album opened is gone: back to the covers.
+            self.album_open = false;
         }
     }
 
@@ -412,7 +426,11 @@ impl Browser {
         if let Some(i) = self.tracks.iter().position(|&t| t == item) {
             self.sel[2] = i;
             self.artist_open = self.view == LibView::Browse;
+            self.album_open = self.view == LibView::Album;
             return Some(false);
+        }
+        if self.view == LibView::Album {
+            return self.reveal_album(lib, item);
         }
         // Not in this list: look for it in the browser instead.
         if self.view != LibView::Browse {
@@ -441,6 +459,30 @@ impl Browser {
                 self.sel[2] = i;
                 self.artist_open = true;
                 return Some(drop_query);
+            }
+        }
+        None
+    }
+
+    /// `reveal` in the Album view: open the item's album.
+    fn reveal_album(&mut self, lib: &Library, item: usize) -> Option<bool> {
+        let it = &lib.items[item];
+        for drop_query in [false, true] {
+            if drop_query {
+                if self.query.is_empty() {
+                    break;
+                }
+                self.query.clear();
+                self.sel = [0; 3];
+                self.rebuild(lib);
+            }
+            if let Some(n) = self.albums.iter().position(|a| a.album_artist == it.album_artist && a.name == it.album) {
+                self.select(lib, 1, n + 1);
+                if let Some(i) = self.tracks.iter().position(|&t| t == item) {
+                    self.sel[2] = i;
+                    self.album_open = true;
+                    return Some(drop_query);
+                }
             }
         }
         None
@@ -514,6 +556,7 @@ impl Browser {
                         album_artist: it.album_artist.clone(),
                         year: it.track.year,
                         tracks: 1,
+                        first: i,
                     };
                     albums.push((entry, &it.album_key, &it.album_artist_key));
                 }
@@ -528,6 +571,9 @@ impl Browser {
         }
         self.albums = albums.into_iter().map(|(a, _, _)| a).collect();
         self.sel[1] = self.sel[1].min(self.albums.len());
+        if self.view == LibView::Album && !self.albums.is_empty() {
+            self.sel[1] = self.sel[1].max(1);
+        }
 
         // 4. Track pane: tracks of the selected album, already in play order
         //    because the library itself is sorted that way, then in the
@@ -692,6 +738,36 @@ mod tests {
         }
         let panes: Vec<_> = b.albums.iter().map(|a| (a.album_artist.clone(), a.name.clone())).collect();
         assert_eq!(seen, panes);
+    }
+
+    #[test]
+    fn album_view_always_has_an_album() {
+        let lib = library();
+        let mut b = Browser::new();
+        b.set_view(&lib, LibView::Album, ArtistMode::AlbumArtist);
+        let n = b.albums.len();
+        assert!(n > 1);
+        assert_eq!(b.sel[1], 1);
+        b.move_selection(&lib, 1, -1);
+        assert_eq!(b.sel[1], 1, "no All over the first one");
+        // Every album's `first` is its first track.
+        for i in 1..=n {
+            b.select(&lib, 1, i);
+            assert_eq!(b.tracks[0], b.albums[i - 1].first);
+        }
+        // `g c`: the track's album opens, here and not in Browse.
+        let item = b.albums[0].first;
+        assert_eq!(b.reveal(&lib, item), Some(false));
+        assert!(b.album_open && b.view == LibView::Album);
+        assert_eq!((b.sel[1], b.tracks[b.sel[2]]), (1, item));
+        // A search goes back to the covers; one hiding the track is dropped.
+        b.set_query(&lib, "nothing at all like this".into());
+        assert!(!b.album_open && b.albums.is_empty());
+        assert_eq!(b.reveal(&lib, item), Some(true));
+        assert!(b.album_open);
+        // The other views have their "All".
+        b.set_view(&lib, LibView::Music, ArtistMode::AlbumArtist);
+        assert_eq!((b.sel[1], b.tracks.len()), (0, lib.len()));
     }
 
     #[test]

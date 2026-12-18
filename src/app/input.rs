@@ -114,6 +114,7 @@ impl App {
                 let n = if self.yt_showing_found() { self.yt_found.len() } else { self.yt_results.len() };
                 move_table(&mut self.yt_state, n, delta)
             }
+            Focus::Library(1) => self.scroll_albums(delta),
             Focus::Library(pane) => self.browser.move_selection(&self.lib, pane, delta),
             Focus::Playlist if self.side.preview.is_some() => {
                 let n = self.saved_preview.as_ref().map_or(0, |(_, e)| e.len());
@@ -288,6 +289,7 @@ impl App {
             Hit::Larry => self.larry_hop(),
             Hit::NowPlaying => self.go_now_playing(),
             Hit::SideRow { first } => self.tap_side(first + (pos.y - rect.y) as usize, pos.x - rect.x),
+            Hit::Album(i) => self.tap_album(i),
             Hit::NextKey(k) => self.tap_next_key(k),
             Hit::Prev => self.step(false),
             Hit::PlayPause => self.toggle_play(),
@@ -443,6 +445,7 @@ impl App {
                 RowList::Youtube => Focus::Library(self.last_lib_pane),
             },
             Hit::Panel(f) => f,
+            Hit::Album(_) => Focus::Library(1),
             _ => return,
         };
         self.focus = focus;
@@ -697,7 +700,7 @@ impl App {
             A::Enter => match self.focus {
                 Focus::Sidebar => self.side_enter(),
                 Focus::Library(0) if self.main_tab == 0 => self.open_artist(),
-                Focus::Library(1) => self.play_album(),
+                Focus::Library(1) if self.main_tab == 0 => self.open_album(),
                 Focus::Library(2) => self.enter_in_tracks(),
                 Focus::Playlist if self.playlist_tab == 0 => self.play_selected(),
                 _ => self.toggle_play(),

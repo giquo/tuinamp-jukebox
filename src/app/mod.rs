@@ -248,6 +248,8 @@ pub(crate) enum Hit {
     NowPlaying,
     /// The sidebar's rows; `first` is the row at the top.
     SideRow { first: usize },
+    /// An album in the grid of covers.
+    Album(usize),
     /// A key in the panel of what can follow `g`, Space…
     NextKey(crate::config::keymap::Key),
 }
@@ -416,6 +418,8 @@ pub(crate) struct App {
     pub(crate) side: Sidebar,
     /// How far the album view is scrolled, in rows.
     pub(crate) album_offset: usize,
+    /// The grid of covers, as last drawn.
+    pub(crate) album_grid: crate::app::views::album_grid::AlbumGrid,
     /// The album view is narrow: each album's details over its tracks
     /// instead of beside them (see `album_view`).
     pub(crate) album_stacked: bool,
@@ -911,6 +915,7 @@ impl App {
             pl_searching: None,
             side,
             album_offset: 0,
+            album_grid: Default::default(),
             album_stacked: false,
             np_offset: 0,
             player_top: false,

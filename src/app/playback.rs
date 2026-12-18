@@ -451,34 +451,6 @@ impl App {
         self.load_current(true);
     }
 
-    /// Enter in the Album pane: play the whole album (everything the Tracks
-    /// pane shows) from its first track. Like playing from the Tracks pane,
-    /// it's a snapshot that leaves the playlist alone, and playback stops
-    /// once the album is done.
-    pub(crate) fn play_album(&mut self) {
-        let lib = &self.lib;
-        let tracks = &self.browser.tracks;
-        let mut q = Playlist::default();
-        q.add(tracks.iter().map(|&i| Entry::from_item(&lib.items[i])));
-        if q.is_empty() {
-            self.status = t!("Nothing to play").into();
-            return;
-        }
-        self.library_order = q.entries.iter().map(|e| e.path.clone()).collect();
-        // Shuffling: the whole album, so it doesn't always start on track 1.
-        if self.shuffle {
-            self.shuffled.mix(&mut q.entries);
-        }
-        q.current = Some(0);
-        self.status = if self.browser.sel[1] == 0 {
-            t!("Playing all {n} tracks", n = q.len())
-        } else {
-            t!("Playing album “{album}”", album = lib.items[tracks[0]].album)
-        };
-        self.play_from = PlayFrom::Library(q);
-        self.load_current(true);
-    }
-
     /// h/l with the player focused: jump `delta` seconds.
     pub(crate) fn seek_by(&mut self, delta: f64) {
         if self.audio.is_none() {

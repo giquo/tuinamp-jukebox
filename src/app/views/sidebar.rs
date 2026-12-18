@@ -365,9 +365,16 @@ impl App {
         if self.main_tab != 0 {
             return Focus::Library(self.last_lib_pane);
         }
+        Focus::Library(self.lib_pane())
+    }
+
+    /// The library pane its view shows: the artists (0), the albums'
+    /// covers (1), or tracks (2).
+    pub fn lib_pane(&self) -> usize {
         match self.browser.view {
-            LibView::Browse if !self.browser.artist_open => Focus::Library(0),
-            _ => Focus::Library(2),
+            LibView::Browse if !self.browser.artist_open => 0,
+            LibView::Album if !self.browser.album_open => 1,
+            _ => 2,
         }
     }
 
@@ -375,8 +382,8 @@ impl App {
     /// network): the library's, Radio, Playlists, YouTube's results.
     /// Returns whether it did.
     ///
-    /// `back`: an artist's albums go back to the artist list even if it's
-    /// the entry shown (Enter, a tap), not only when it changes.
+    /// `back`: an artist's albums go back to the artist list, and an
+    /// album to the covers, even if it's the entry shown (Enter, a tap), not only when it changes.
     pub fn side_show(&mut self, node: &Node, back: bool) -> bool {
         if *node == Node::NowPlaying {
             if !self.side.now_playing {
@@ -402,6 +409,7 @@ impl App {
                 };
                 if back || Node::of(&self.browser) != *node || self.main_tab != 0 || self.side.playlists {
                     self.browser.artist_open = false;
+                    self.browser.album_open = false;
                 }
                 self.browser.set_view(&self.lib, view, mode);
                 self.side.playlists = false;
@@ -681,6 +689,13 @@ impl App {
                 if self.browser.view == LibView::Browse && self.browser.artist_open {
                     title.push_str(" › ");
                     title.push_str(self.browser.selected_artist().unwrap_or(t!("All albums")));
+                }
+                if self.browser.view == LibView::Album
+                    && self.browser.album_open
+                    && let Some(al) = self.browser.selected_album()
+                {
+                    title.push_str(" › ");
+                    title.push_str(&al.name);
                 }
                 title
             }

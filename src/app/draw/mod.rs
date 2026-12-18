@@ -31,6 +31,11 @@ impl App {
         self.hits.clear();
         self.animating = false;
 
+        // Focus in the library is in the pane its view shows (an album or
+        // artist may have been closed by a search or a rescan).
+        if self.main_tab == 0 && matches!(self.focus, Focus::Library(_)) {
+            self.focus = Focus::Library(self.lib_pane());
+        }
         // Remember where focus was, so narrow screens can show the right
         // panes even while the Player has focus.
         match self.focus {
@@ -367,7 +372,8 @@ impl App {
             _ => {}
         }
         // Like Windows Media Player: the artists, then an artist's albums
-        // (Enter); Library and Album straight to every album.
+        // (Enter); Album, the covers, then an album's tracks; Library
+        // straight to every album's.
         use crate::library::browse::LibView;
         if self.browser.view == LibView::Browse && !self.browser.artist_open {
             return self.draw_artists(frame, inner);
@@ -377,12 +383,17 @@ impl App {
         let inner = if inner.height >= 18 && !self.browser.tracks.is_empty() {
             let [list, detail] =
                 Layout::vertical([Constraint::Fill(1), Constraint::Length(detail_h)]).areas(inner);
-            self.draw_track_detail(frame, detail);
+            if self.lib_pane() == 1 {
+                self.draw_album_detail(frame, detail);
+            } else {
+                self.draw_track_detail(frame, detail);
+            }
             list
         } else {
             inner
         };
         match self.browser.view {
+            LibView::Album if !self.browser.album_open => self.draw_album_grid(frame, inner),
             LibView::Music | LibView::Browse | LibView::Album => self.draw_album_view(frame, inner),
             _ => self.draw_tracks(frame, inner),
         }

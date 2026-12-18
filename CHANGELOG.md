@@ -18,7 +18,12 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 - YouTube's and SoundCloud's **Playlists** fold in the sidebar (`h` / `l`,
   `Enter` or a tap), so a long list isn't in the way of what's under it.
   They stay as you left them the next time.
-- **Library**, in the sidebar, shows all your music, album by album.
+- **Album** (`g l`) is a grid of covers, with each album's title and
+  artist. `h` `j` `k` `l` move, `Enter` opens an album and `h` or
+  `Backspace` goes back to the same place; `p`, `e` and `i` work on the
+  whole album.
+- **Library**, in the sidebar, shows all your music, album by album, as
+  Album did before.
 - A tap on an arrow in the sidebar folds or unfolds its branch.
 
 ### Changed

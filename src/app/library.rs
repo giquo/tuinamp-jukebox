@@ -91,7 +91,7 @@ impl App {
         self.main_tab = 0;
         self.searching = true;
         if !matches!(self.focus, Focus::Library(_)) {
-            self.focus = Focus::Library(0);
+            self.focus = Focus::Library(self.lib_pane());
         }
     }
 }

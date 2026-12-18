@@ -351,6 +351,7 @@ impl App {
             mv(p);
         }
         self.lib = Library::new(tracks);
+        let album_open = self.browser.album_open;
         self.browser.reload(&self.lib);
         self.visual = None;
         if let Some(path) = selected
@@ -358,6 +359,8 @@ impl App {
             && self.browser.tracks.get(self.browser.sel[2]) != Some(&i)
         {
             self.browser.reveal(&self.lib, i);
+            // Edited from the covers: they stay.
+            self.browser.album_open &= album_open;
         }
 
         // The lists keep their own copy of paths, titles and artists.

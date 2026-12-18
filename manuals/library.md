@@ -44,8 +44,8 @@ Artists".
 list the artists, with **All** on top. `Enter` (or `l`, or a second tap)
 opens one: its albums. `h` or `Backspace` goes back to the list.
 
-**Library** and **Album** (`g l`) go straight to every album. Either way each album is
-a block, one under the other:
+**Library** goes straight to every album. Either way each album is a
+block, one under the other:
 
 ```text
  ▀▀▀▀▀▀▀▀▀▀▀▀ Discovery                1  One More Time      5:20
@@ -73,6 +73,30 @@ A name too long for its column ends in `…`; the one under the cursor
 slides back and forth so you can read it.
 
 Covers are read in the background, only for the albums on screen.
+
+### The covers
+
+**Album** (`g l`) shows every album's cover, with its title and album
+artist, as many to a row as fit (bigger covers on a big screen):
+
+```text
+ ▀▀▀▀▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀▀▀▀▀
+ ▀▀▀▀▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀▀▀▀▀   ▀▀▀▀▀▀▀▀▀▀▀▀
+ Discovery      Homework       Ninja Tuna
+ Daft Punk      Daft Punk      Mr. Scruff
+```
+
+| Keys | Does |
+|---|---|
+| `h` `j` `k` `l` / arrows | Move |
+| `Enter` (or a second tap) | Open the album: its block, with its tracks |
+| `h` / `Backspace` (in an album) | Back to the covers, where you were |
+| `}` / `{` (in an album) | Open the next album / the one before |
+| `p` · `e` · `i` | Add the whole album to the playlist · play it next · edit its tags |
+
+Under the covers, the details panel shows the selected album's: its whole
+title and artist, the year, genre, tracks, length and quality, how much it
+played, and its folder.
 
 ## Recently added, recently played, never played
 
@@ -111,8 +135,8 @@ the wheel scrolls.
 ## Playing
 
 `Enter` on a track plays it and goes on with what the view shows after
-it: the rest of the album and then the next albums, or the rest of a
-list (on the track already playing, it pauses and resumes). It stops at
+it: the rest of the album and then the next albums (opened from its cover,
+just the album), or the rest of a list (on the track already playing, it pauses and resumes). It stops at
 the end: the library plays without touching your playlist.
 
 To build up something to play instead:

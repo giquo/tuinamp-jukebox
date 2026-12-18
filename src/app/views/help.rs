@@ -84,7 +84,9 @@ pub(crate) const HELP: &[(&str, &[(&str, &str)])] = &[
         n!("Library"),
         &[
             ("Enter l", n!("open the artist: its albums")),
-            ("h Backspace", n!("back to the artists")),
+            ("h j k l", n!("Album's covers: move")),
+            ("Enter", n!("open the album: its tracks")),
+            ("h Backspace", n!("back to the artists, or the covers")),
             ("@tracks.album_next @tracks.album_prev", n!("next / previous album")),
             ("@find_letter", n!("jump to a letter: f, then the letter")),
             ("@find_letter_back", n!("the same, backwards")),
