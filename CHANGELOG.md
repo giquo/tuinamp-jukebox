@@ -10,6 +10,13 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Fixed
+- Inside tmux, an open album's cover is in real pixels with sixel too, as
+  are the covers of any view of up to four albums. Longer ones stay in
+  blocks, as tmux keeps only a few images at once.
+- Inside tmux, a sixel cover no longer comes back over what replaced it
+  (a dialog, the album grid) when tmux redraws the screen.
+
 ## [1.1.3] - 2026-12-19
 
 ### Fixed

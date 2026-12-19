@@ -380,7 +380,7 @@ impl App {
         } else {
             info_col
         };
-        let graphics = self.graphics.as_ref().filter(|g| g.many() && !self.dialog_open());
+        let graphics = self.graphics.as_ref().filter(|g| g.fits(groups.len()) && !self.dialog_open());
         let scroll = self.scroll_for("albums", Some(sel), focused);
         let mut moving = false;
         let album_icon = self.g().t_album;

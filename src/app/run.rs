@@ -32,7 +32,12 @@ impl App {
         let mut drawn_at = Instant::now();
         while !self.quit {
             if dirty || self.animating || drawn_at.elapsed() >= IDLE_REDRAW {
-                terminal.draw(|f| self.draw(f))?;
+                terminal.draw(|f| {
+                    self.draw(f);
+                    if let Some(g) = &self.graphics {
+                        g.drop_gone(f.buffer_mut());
+                    }
+                })?;
                 drawn_at = Instant::now();
             }
             // Wait for a key, but at most one tick, so the animation keeps going.

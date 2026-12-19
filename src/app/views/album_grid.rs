@@ -162,7 +162,7 @@ impl App {
             .as_ref()
             .and_then(|p| self.lib.items.iter().find(|it| &it.track.path == p))
             .map(|it| (it.album_artist.clone(), it.album.clone()));
-        let graphics = self.graphics.as_ref().filter(|g| g.many() && !self.dialog_open());
+        let graphics = self.graphics.as_ref().filter(|g| g.fits(len) && !self.dialog_open());
         let scroll = self.scroll_for("album_grid", Some(sel), focused);
         let mut moving = false;
         let mut shown_albums = std::collections::HashSet::new();

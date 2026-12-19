@@ -32,8 +32,8 @@ what follows.
   dialog is open it's drawn in blocks. Inside tmux, kitty and Ghostty need
   `set -g allow-passthrough on` in `~/.tmux.conf` (tmux 3.3 or newer).
   Sixel needs a tmux built with it (3.4 or newer), and every terminal
-  attached to the session has to support it; the Album and Library covers
-  are in blocks there, as tmux keeps only a few images. Otherwise, blocks.
+  attached to the session has to support it; views of more than four
+  albums have their covers in blocks, as tmux keeps only a few images. Otherwise, blocks.
 - **Larry**, the sheep, where a track has no art (and on the radio):
   centered in a square frame where the art would be. Asleep (`U U`) while nothing plays;
   with music he looks around, blinks, and now and then smiles (`^ ^`).

@@ -16,17 +16,19 @@ use std::{
 };
 
 use std::cell::RefCell;
+use std::num::NonZeroU16;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Sender, TryRecvError};
 
 use image::{DynamicImage, RgbImage, imageops::FilterType};
 use lofty::{picture::PictureType, prelude::*};
 use ratatui::{
-    buffer::Buffer,
+    buffer::{Buffer, CellDiffOption},
     layout::{Rect, Size},
     style::Color,
     widgets::Widget,
 };
+use unicode_width::UnicodeWidthStr;
 use ratatui_image::{
     Image, Resize,
     picker::{Picker, ProtocolType, cap_parser::QueryStdioOptions},
@@ -53,7 +55,14 @@ pub enum Graphics {
     /// Passed through to the terminal instead, as `Picker` does it, an image
     /// lands wherever the cursor is, often another pane, and tmux never
     /// erases it. Kitty's images hang from characters, so they can be passed.
-    TmuxSixel { cell: (u16, u16) },
+    TmuxSixel { cell: (u16, u16), shown: RefCell<Shown> },
+}
+
+/// Where the images in tmux are, in this frame and in the one before.
+#[derive(Default)]
+pub struct Shown {
+    now: Vec<Rect>,
+    before: Vec<Rect>,
 }
 
 impl Graphics {
@@ -65,17 +74,18 @@ impl Graphics {
         }
     }
 
-    /// Whether a screenful of covers can be drawn with it. Not in tmux: it
-    /// keeps only a few images, and loses the oldest at the next redraw.
-    pub fn many(&self) -> bool {
-        matches!(self, Self::Terminal(_))
+    /// Whether a view of `n` covers can be drawn with it. In tmux, only a
+    /// few: it keeps 9 images (3.5) and drops the oldest. That's the
+    /// Player's, and the view's twice, as it changes: what goes and what comes.
+    pub fn fits(&self, n: usize) -> bool {
+        matches!(self, Self::Terminal(_)) || n <= 4
     }
 
     /// The cell size in pixels.
     fn cell(&self) -> (u16, u16) {
         match self {
             Self::Terminal(p) => (p.font_size().width, p.font_size().height),
-            Self::TmuxSixel { cell } => *cell,
+            Self::TmuxSixel { cell, .. } => *cell,
         }
     }
 
@@ -89,13 +99,40 @@ impl Graphics {
                     Resize::Scale(Some(FilterType::Triangle)),
                 )
                 .ok(),
-            Self::TmuxSixel { cell: (w, h) } => {
+            Self::TmuxSixel { cell: (w, h), .. } => {
                 let (side, cells) = fit_sixel(size, (*w, *h))?;
                 let img = image::imageops::resize(source, side, side, FilterType::Triangle);
                 // `false`: not wrapped to be passed through.
-                Sixel::new(DynamicImage::ImageRgb8(img), cells, false).ok().map(Protocol::Sixel)
+                let mut sixel = Sixel::new(DynamicImage::ImageRgb8(img), cells, false).ok()?;
+                // It starts by erasing its cells with ECH, which makes tmux
+                // drop every image on those rows, beside it too. Spaces only
+                // drop the one under them.
+                let image = sixel.data.find("\x1bP")?;
+                let row = format!("{}\x1b[{}D\x1b[1B", " ".repeat(cells.width.into()), cells.width);
+                let blank = row.repeat(cells.height.into()) + &format!("\x1b[{}A", cells.height);
+                sixel.data.replace_range(..image, &blank);
+                Some(Protocol::Sixel(sixel))
             }
         }
+    }
+
+    /// Once the frame is drawn: make tmux drop the images that were there
+    /// in the one before and aren't now. Half blocks over an image don't
+    /// (tmux would draw it again over them later), but a space does.
+    pub fn drop_gone(&self, buf: &mut Buffer) {
+        let Self::TmuxSixel { shown, .. } = self else { return };
+        let Shown { now, before } = &mut *shown.borrow_mut();
+        for gone in before.iter().filter(|r| !now.contains(r)) {
+            // Covered by a new image: that one's own spaces do it.
+            if let Some(cell) = buf.cell_mut((gone.x, gone.y))
+                && cell.diff_option == CellDiffOption::None
+            {
+                let width = NonZeroU16::new(cell.symbol().width() as u16).unwrap_or(NonZeroU16::MIN);
+                let symbol = format!(" \x1b[D{}", cell.symbol());
+                cell.set_symbol(&symbol).set_diff_option(CellDiffOption::ForcedWidth(width));
+            }
+        }
+        *before = std::mem::take(now);
     }
 }
 
@@ -155,7 +192,11 @@ pub fn detect_graphics() -> Option<Graphics> {
 /// with other cell sizes. Outside tmux, or with kitty, nothing changes.
 pub fn refresh_graphics(graphics: &mut Option<Graphics>) {
     if in_tmux() && !matches!(graphics, Some(Graphics::Terminal(_))) && tmux_reads_sixel() {
-        *graphics = tmux_sixel();
+        let new = tmux_sixel();
+        // The same as it was: keep it, with the images it has on screen.
+        if new.as_ref().map(Graphics::cell) != graphics.as_ref().map(Graphics::cell) {
+            *graphics = new;
+        }
     }
 }
 
@@ -183,7 +224,7 @@ fn parse_tmux_sixel(answer: &str) -> Option<Graphics> {
     let mut clients = lines.peekable();
     clients.peek()?;
     let all = clients.all(|f| f.split(',').any(|f| f == "sixel"));
-    (all && cell.0 > 0 && cell.1 > 0).then_some(Graphics::TmuxSixel { cell })
+    (all && cell.0 > 0 && cell.1 > 0).then(|| Graphics::TmuxSixel { cell, shown: RefCell::default() })
 }
 
 /// Whether this tmux was built with sixel (3.4 or newer, and not always).
@@ -301,6 +342,10 @@ impl Cover {
         match drawn.as_ref() {
             Some((_, _, protocol)) => {
                 Image::new(protocol).render(area, buf);
+                if let Graphics::TmuxSixel { shown, .. } = graphics {
+                    let Size { width, height } = protocol.size();
+                    shown.borrow_mut().now.push(Rect { width, height, ..area });
+                }
                 true
             }
             None => false,
@@ -519,14 +564,26 @@ mod tests {
     #[test]
     fn in_tmux_sixel_is_not_passed_through() {
         let area = Rect::new(0, 0, 14, 7);
-        let graphics = Graphics::TmuxSixel { cell: (7, 16) };
+        let graphics = Graphics::TmuxSixel { cell: (7, 16), shown: RefCell::default() };
         let mut buf = Buffer::empty(area);
         cover().render(area, &mut buf, Some(&graphics));
         let first = buf.cell((0, 0)).expect("cell").symbol();
         assert!(first.contains("\x1bP"), "sixel data, got {first:?}");
         assert!(!first.contains("\x1bPtmux;"));
+        assert!(!first.contains("X"), "erased with spaces, not ECH, which drops the images beside it");
+        graphics.drop_gone(&mut buf);
+        // The next frame, without it: its first cell starts with a space.
+        let mut buf = Buffer::empty(area);
+        cover().render(area, &mut buf, None);
+        graphics.drop_gone(&mut buf);
+        assert_eq!(buf.cell((0, 0)).expect("cell").symbol(), " \x1b[D▀");
+        // And from then on it's a cell like any other.
+        let mut buf = Buffer::empty(area);
+        cover().render(area, &mut buf, None);
+        graphics.drop_gone(&mut buf);
+        assert_eq!(buf.cell((0, 0)).expect("cell").symbol(), "▀");
         assert_eq!(graphics.name(), "sixel");
-        assert!(!graphics.many());
+        assert!(graphics.fits(1) && !graphics.fits(5));
     }
 
     #[test]
