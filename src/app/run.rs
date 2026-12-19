@@ -42,6 +42,7 @@ impl App {
                     Event::Key(key) if key.kind == KeyEventKind::Press => self.on_key(key),
                     Event::Mouse(m) => self.on_mouse(m),
                     Event::Paste(text) => self.on_paste(&text),
+                    Event::Resize(..) => crate::ui::art::refresh_graphics(&mut self.graphics),
                     _ => {}
                 }
                 self.save_settings();

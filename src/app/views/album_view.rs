@@ -380,7 +380,7 @@ impl App {
         } else {
             info_col
         };
-        let graphics = self.graphics.as_ref().filter(|_| !self.dialog_open());
+        let graphics = self.graphics.as_ref().filter(|g| g.many() && !self.dialog_open());
         let scroll = self.scroll_for("albums", Some(sel), focused);
         let mut moving = false;
         let album_icon = self.g().t_album;
@@ -523,7 +523,7 @@ pub(crate) fn draw_album_cover(
     rows: u16,
     skip: usize,
     cover: Option<Option<&Cover>>,
-    graphics: Option<&ratatui_image::picker::Picker>,
+    graphics: Option<&crate::ui::art::Graphics>,
     icon: &str,
 ) {
     let full = Rect { height: rows, ..place };

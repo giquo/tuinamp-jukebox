@@ -1,5 +1,5 @@
 //! Album art. In kitty (or Ghostty) and in sixel terminals such as foot, as
-//! real pixels (see `graphics_picker`); elsewhere shrunk to a handful of pixels and drawn
+//! real pixels (see `Graphics`); elsewhere shrunk to a handful of pixels and drawn
 //! with half blocks: each terminal cell is a `▀` whose foreground is the
 //! top pixel and whose background is the bottom one, so `w × h` cells show
 //! `w × 2h` pixels.
@@ -7,7 +7,10 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver},
+    sync::{
+        OnceLock,
+        mpsc::{self, Receiver},
+    },
     thread,
     time::Duration,
 };
@@ -27,7 +30,7 @@ use ratatui::{
 use ratatui_image::{
     Image, Resize,
     picker::{Picker, ProtocolType, cap_parser::QueryStdioOptions},
-    protocol::Protocol,
+    protocol::{Protocol, sixel::Sixel},
 };
 
 /// The smallest the art gets, in cells. Cells are about twice as tall as
@@ -38,33 +41,201 @@ pub const ROWS: u16 = 5;
 /// Enough for kitty's real pixels at a large Player.
 const SOURCE: u32 = 512;
 
-/// Ask the terminal (once, at startup) whether it draws images, kitty's
-/// graphics protocol or sixel, and its cell size in pixels. None elsewhere:
-/// half blocks.
+/// How real pixels get to the terminal; without it, half blocks.
 ///
 /// Images like these are drawn outside ratatui's cells, so while a dialog
 /// is open the art is drawn in half blocks instead (see `dialog_open`
 /// users in the draw code).
+pub enum Graphics {
+    /// The terminal's own protocol, kitty's or sixel.
+    Terminal(Picker),
+    /// Sixel that tmux reads and draws itself, with its cell size in pixels.
+    /// Passed through to the terminal instead, as `Picker` does it, an image
+    /// lands wherever the cursor is, often another pane, and tmux never
+    /// erases it. Kitty's images hang from characters, so they can be passed.
+    TmuxSixel { cell: (u16, u16) },
+}
+
+impl Graphics {
+    /// The protocol's name, for the settings and the info line.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Terminal(p) if p.protocol_type() == ProtocolType::Kitty => "kitty",
+            _ => "sixel",
+        }
+    }
+
+    /// Whether a screenful of covers can be drawn with it. Not in tmux: it
+    /// keeps only a few images, and loses the oldest at the next redraw.
+    pub fn many(&self) -> bool {
+        matches!(self, Self::Terminal(_))
+    }
+
+    /// The cell size in pixels.
+    fn cell(&self) -> (u16, u16) {
+        match self {
+            Self::Terminal(p) => (p.font_size().width, p.font_size().height),
+            Self::TmuxSixel { cell } => *cell,
+        }
+    }
+
+    /// `source` (square) as an image that fits in `size` cells.
+    fn protocol(&self, source: &RgbImage, size: Size) -> Option<Protocol> {
+        match self {
+            Self::Terminal(picker) => picker
+                .new_protocol(
+                    DynamicImage::ImageRgb8(source.clone()),
+                    size,
+                    Resize::Scale(Some(FilterType::Triangle)),
+                )
+                .ok(),
+            Self::TmuxSixel { cell: (w, h) } => {
+                let (side, cells) = fit_sixel(size, (*w, *h))?;
+                let img = image::imageops::resize(source, side, side, FilterType::Triangle);
+                // `false`: not wrapped to be passed through.
+                Sixel::new(DynamicImage::ImageRgb8(img), cells, false).ok().map(Protocol::Sixel)
+            }
+        }
+    }
+}
+
+/// The pixels a side of the largest square sixel image in `size` cells of
+/// `cell` pixels, and the cells it takes up. Sixel goes in bands of six
+/// rows, and tmux counts the last one whole: a cell it reaches into is the
+/// image's, and writing there would make tmux erase the image.
+fn fit_sixel(size: Size, (w, h): (u16, u16)) -> Option<(u32, Size)> {
+    const BAND: u32 = 6;
+    let (w, h) = (w as u32, h as u32);
+    let tall = size.height as u32 * h;
+    let side = (size.width as u32 * w).min(tall - tall % BAND);
+    (side > 0).then(|| {
+        let rows = side.next_multiple_of(BAND).div_ceil(h);
+        (side, Size::new(side.div_ceil(w) as u16, rows as u16))
+    })
+}
+
+/// Ask the terminal (once, at startup) whether it draws images, kitty's
+/// graphics protocol or sixel, and its cell size in pixels. None elsewhere:
+/// half blocks.
 ///
 /// Only asked where the environment says kitty (or Ghostty, which speaks
-/// it too) or foot, or any TERM naming sixel, or inside tmux with its
-/// `allow-passthrough` on (tmux then passes the images to the terminal
-/// it runs in). Elsewhere the wait for an answer could hold up the start.
-pub fn graphics_picker() -> Option<Picker> {
+/// it too) or foot, or any TERM naming sixel. Elsewhere the wait for an
+/// answer could hold up the start. Inside tmux, kitty's only with
+/// `allow-passthrough` on, and sixel only if tmux draws it itself.
+pub fn detect_graphics() -> Option<Graphics> {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let ask = || {
+        let options = QueryStdioOptions { timeout: Duration::from_millis(500), ..Default::default() };
+        Picker::from_query_stdio_with_options(options).ok()
+    };
+    if in_tmux() {
+        if tmux_passthrough_on()
+            && let Some(picker) = ask().filter(|p| p.protocol_type() == ProtocolType::Kitty)
+        {
+            return Some(Graphics::Terminal(picker));
+        }
+        return if tmux_reads_sixel() { tmux_sixel() } else { None };
+    }
     let term = var("TERM");
     let kitty = !var("KITTY_WINDOW_ID").is_empty()
         || term.contains("kitty")
         || var("TERM_PROGRAM").eq_ignore_ascii_case("ghostty");
-    // foot's TERM is `foot` or `foot-extra`; inside tmux it's tmux's own.
+    // foot's TERM is `foot` or `foot-extra`.
     let sixel = term.starts_with("foot") || term.contains("sixel");
-    let tmux = !var("TMUX").is_empty() && tmux_passthrough_on();
-    if !kitty && !sixel && !tmux {
+    if !kitty && !sixel {
         return None;
     }
-    let options = QueryStdioOptions { timeout: Duration::from_millis(500), ..Default::default() };
-    let picker = Picker::from_query_stdio_with_options(options).ok()?;
-    matches!(picker.protocol_type(), ProtocolType::Kitty | ProtocolType::Sixel).then_some(picker)
+    ask()
+        .filter(|p| matches!(p.protocol_type(), ProtocolType::Kitty | ProtocolType::Sixel))
+        .map(Graphics::Terminal)
+}
+
+/// Look again at the terminals attached to tmux, after a resize: the
+/// session may be on another one now (the phone, say), without sixel or
+/// with other cell sizes. Outside tmux, or with kitty, nothing changes.
+pub fn refresh_graphics(graphics: &mut Option<Graphics>) {
+    if in_tmux() && !matches!(graphics, Some(Graphics::Terminal(_))) && tmux_reads_sixel() {
+        *graphics = tmux_sixel();
+    }
+}
+
+fn in_tmux() -> bool {
+    std::env::var_os("TMUX").is_some_and(|v| !v.is_empty())
+}
+
+/// Sixel through tmux, if every terminal attached to this session draws it:
+/// tmux shows the others a box of text in the image's place.
+fn tmux_sixel() -> Option<Graphics> {
+    let pane = std::env::var("TMUX_PANE").ok()?;
+    let out = std::process::Command::new("tmux")
+        .args(["display-message", "-p", "-t", &pane, "#{window_cell_width} #{window_cell_height}", ";"])
+        .args(["list-clients", "-t", &pane, "-F", "#{client_termfeatures}"])
+        .output()
+        .ok()?;
+    parse_tmux_sixel(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// The cell size on the first line, then each terminal's features.
+fn parse_tmux_sixel(answer: &str) -> Option<Graphics> {
+    let mut lines = answer.lines();
+    let (w, h) = lines.next()?.split_once(' ')?;
+    let cell = (w.parse().ok()?, h.parse().ok()?);
+    let mut clients = lines.peekable();
+    clients.peek()?;
+    let all = clients.all(|f| f.split(',').any(|f| f == "sixel"));
+    (all && cell.0 > 0 && cell.1 > 0).then_some(Graphics::TmuxSixel { cell })
+}
+
+/// Whether this tmux was built with sixel (3.4 or newer, and not always).
+/// Asked once, the first time: at startup, before any key is read, as the
+/// answer comes in on stdin.
+fn tmux_reads_sixel() -> bool {
+    static ANSWER: OnceLock<bool> = OnceLock::new();
+    *ANSWER.get_or_init(|| names_sixel(&device_attributes()))
+}
+
+/// A terminal's answer to "what are you?", `ESC [ ? 1 ; 2 ; 4 c`: 4 is sixel.
+fn names_sixel(answer: &str) -> bool {
+    answer
+        .rsplit_once("\x1b[?")
+        .and_then(|(_, rest)| rest.split_once('c'))
+        .is_some_and(|(attributes, _)| attributes.split(';').skip(1).any(|a| a == "4"))
+}
+
+/// Ask tmux (not the terminal it's in) for its device attributes. Raw mode
+/// must be on.
+#[cfg(unix)]
+fn device_attributes() -> String {
+    use std::io::Write;
+    let mut out = std::io::stdout();
+    if out.write_all(b"\x1b[c").and_then(|()| out.flush()).is_err() {
+        return String::new();
+    }
+    let end = std::time::Instant::now() + Duration::from_millis(500);
+    let mut answer = Vec::new();
+    while !answer.ends_with(b"c") {
+        let left = end.saturating_duration_since(std::time::Instant::now()).as_millis() as i32;
+        let mut fd = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
+        let mut byte = 0u8;
+        // Safety: one valid pollfd, and one byte of room to read into.
+        // Read straight from the descriptor: std's stdin would buffer keys
+        // typed meanwhile, out of crossterm's reach.
+        let got = unsafe {
+            left > 0
+                && libc::poll(&mut fd, 1, left) > 0
+                && libc::read(libc::STDIN_FILENO, (&raw mut byte).cast(), 1) == 1
+        };
+        if !got {
+            break;
+        }
+        answer.push(byte);
+    }
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+#[cfg(not(unix))]
+fn device_attributes() -> String {
+    String::new()
 }
 
 /// Whether tmux, this window's, lets programs pass data through to the
@@ -92,16 +263,6 @@ fn tmux_passthrough_on() -> bool {
     value == "on"
 }
 
-/// The name of the protocol a picker draws with, for the settings and
-/// the info line.
-pub fn graphics_name(picker: Option<&Picker>) -> &'static str {
-    match picker.map(Picker::protocol_type) {
-        Some(ProtocolType::Kitty) => "kitty",
-        Some(ProtocolType::Sixel) => "sixel",
-        _ => "",
-    }
-}
-
 /// Image files looked for next to the track when it has no embedded art.
 const FOLDER_NAMES: &[&str] = &["cover", "folder", "front", "album", "albumart"];
 
@@ -111,15 +272,18 @@ const FOLDER_NAMES: &[&str] = &["cover", "folder", "front", "album", "albumart"]
 pub struct Cover {
     source: RgbImage,
     fitted: RefCell<Option<RgbImage>>,
-    graphics: RefCell<Option<(Size, Protocol)>>,
+    graphics: RefCell<Option<Drawn>>,
 }
+
+/// An image made for this many cells, of this many pixels each.
+type Drawn = (Size, (u16, u16), Protocol);
 
 impl Cover {
     /// Paint filling `area`: with `graphics`, as an image; else in half
     /// blocks, `width × 2·height` pixels.
-    pub fn render(&self, area: Rect, buf: &mut Buffer, graphics: Option<&Picker>) {
-        if let Some(picker) = graphics
-            && self.render_graphics(area, buf, picker)
+    pub fn render(&self, area: Rect, buf: &mut Buffer, graphics: Option<&Graphics>) {
+        if let Some(graphics) = graphics
+            && self.render_graphics(area, buf, graphics)
         {
             return;
         }
@@ -128,18 +292,14 @@ impl Cover {
 
     /// As an image (kitty or sixel), sent to the terminal once per size.
     /// False if it couldn't be made.
-    fn render_graphics(&self, area: Rect, buf: &mut Buffer, picker: &Picker) -> bool {
-        let size = area.as_size();
-        let mut graphics = self.graphics.borrow_mut();
-        if graphics.as_ref().is_none_or(|(s, _)| *s != size) {
-            let img = DynamicImage::ImageRgb8(self.source.clone());
-            *graphics = picker
-                .new_protocol(img, size, Resize::Scale(Some(FilterType::Triangle)))
-                .ok()
-                .map(|p| (size, p));
+    fn render_graphics(&self, area: Rect, buf: &mut Buffer, graphics: &Graphics) -> bool {
+        let (size, cell) = (area.as_size(), graphics.cell());
+        let mut drawn = self.graphics.borrow_mut();
+        if drawn.as_ref().is_none_or(|(s, c, _)| (*s, *c) != (size, cell)) {
+            *drawn = graphics.protocol(&self.source, size).map(|p| (size, cell, p));
         }
-        match graphics.as_ref() {
-            Some((_, protocol)) => {
+        match drawn.as_ref() {
+            Some((_, _, protocol)) => {
                 Image::new(protocol).render(area, buf);
                 true
             }
@@ -333,7 +493,7 @@ mod tests {
         let mut picker = Picker::halfblocks();
         picker.set_protocol_type(ProtocolType::Kitty);
         let mut buf = Buffer::empty(area);
-        cover().render(area, &mut buf, Some(&picker));
+        cover().render(area, &mut buf, Some(&Graphics::Terminal(picker)));
         // Kitty's placeholder character, U+10EEEE, in the art's cells.
         assert!(buf.content.iter().any(|c| c.symbol().starts_with('\u{10EEEE}')));
 
@@ -348,13 +508,57 @@ mod tests {
         let mut picker = Picker::halfblocks();
         picker.set_protocol_type(ProtocolType::Sixel);
         let mut buf = Buffer::empty(area);
-        cover().render(area, &mut buf, Some(&picker));
+        cover().render(area, &mut buf, Some(&Graphics::Terminal(picker)));
         // The sixel data sits in the first cell; the rest of the area is
         // skipped by the diff, so nothing else is written over it.
         let first = buf.cell((0, 0)).expect("cell").symbol().to_string();
         assert!(first.contains("\x1bP"), "sixel data, got {first:?}");
         assert!(!buf.content.iter().skip(1).any(|c| c.symbol() == "▀"));
-        assert_eq!(graphics_name(Some(&picker)), "sixel");
-        assert_eq!(graphics_name(None), "");
+    }
+
+    #[test]
+    fn in_tmux_sixel_is_not_passed_through() {
+        let area = Rect::new(0, 0, 14, 7);
+        let graphics = Graphics::TmuxSixel { cell: (7, 16) };
+        let mut buf = Buffer::empty(area);
+        cover().render(area, &mut buf, Some(&graphics));
+        let first = buf.cell((0, 0)).expect("cell").symbol();
+        assert!(first.contains("\x1bP"), "sixel data, got {first:?}");
+        assert!(!first.contains("\x1bPtmux;"));
+        assert_eq!(graphics.name(), "sixel");
+        assert!(!graphics.many());
+    }
+
+    #[test]
+    fn sixel_bands_stay_in_the_cells_taken() {
+        // 112 pixels are 7 rows of 16, but 19 bands, 114 pixels, reach an eighth.
+        assert_eq!(fit_sixel(Size::new(16, 8), (7, 16)), Some((112, Size::new(16, 8))));
+        assert_eq!(fit_sixel(Size::new(16, 7), (7, 16)), Some((108, Size::new(16, 7))));
+        assert_eq!(fit_sixel(Size::new(0, 7), (7, 16)), None);
+        for (cols, rows) in (1..60).flat_map(|c| (1..30).map(move |r| (c, r))) {
+            for (w, h) in [(7, 16), (8, 17), (10, 20), (13, 29)] {
+                let (side, cells) = fit_sixel(Size::new(cols, rows), (w, h)).expect("fits");
+                assert!(cells.width <= cols && cells.height <= rows);
+                assert!(side.next_multiple_of(6) <= cells.height as u32 * h as u32);
+            }
+        }
+    }
+
+    #[test]
+    fn sixel_in_tmux_needs_every_terminal_to_draw_it() {
+        let cell = |answer| parse_tmux_sixel(answer).map(|g| g.cell());
+        assert_eq!(cell("7 16\nbpaste,RGB,sixel,title\n"), Some((7, 16)));
+        assert_eq!(cell("7 16\nsixel,title\nbpaste,title\n"), None);
+        assert_eq!(cell("7 16\n"), None, "nobody attached");
+        assert_eq!(cell("0 0\nsixel\n"), None);
+        assert_eq!(cell(""), None);
+    }
+
+    #[test]
+    fn device_attributes_name_sixel() {
+        assert!(names_sixel("\x1b[?1;2;4c"));
+        assert!(!names_sixel("\x1b[?1;2c"));
+        assert!(!names_sixel("\x1b[?4c"));
+        assert!(!names_sixel(""));
     }
 }

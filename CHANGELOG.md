@@ -10,6 +10,13 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Fixed
+- Inside tmux, sixel album art (foot, Termux) no longer lands in other
+  panes: tmux now draws it itself, where it belongs, and
+  `allow-passthrough` isn't needed for it. Where tmux or a terminal
+  attached to it can't, the art is in blocks, and so are the covers in
+  Album and Library, as tmux keeps only a few images at once.
+
 ## [1.1.2] - 2026-12-18
 
 ### Added

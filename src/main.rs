@@ -165,7 +165,7 @@ fn main() -> Result<()> {
     let _ = execute!(std::io::stdout(), EnableMouseCapture, EnableBracketedPaste);
     let mut app = App::new(db_path, roots, roots_from_cli, settings, settings_files, keys);
     // Before the first key is read: the answer comes in on stdin.
-    app.graphics = ui::art::graphics_picker();
+    app.graphics = ui::art::detect_graphics();
     app.restore_session();
     let key_note = match key_problems.len() {
         0 => None,

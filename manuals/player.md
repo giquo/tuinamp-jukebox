@@ -29,9 +29,11 @@ what follows.
   `folder.jpg` next to it. In [kitty](https://sw.kovidgoyal.net/kitty/)
   [Ghostty](https://ghostty.org) and [foot](https://codeberg.org/dnkl/foot)
   (sixel) it's drawn in real pixels, elsewhere in colored blocks. While a
-  dialog is open it's drawn in blocks. Inside tmux it's drawn in pixels
-  too, but only with `set -g allow-passthrough on` in `~/.tmux.conf`
-  (tmux 3.3 or newer); without it, blocks.
+  dialog is open it's drawn in blocks. Inside tmux, kitty and Ghostty need
+  `set -g allow-passthrough on` in `~/.tmux.conf` (tmux 3.3 or newer).
+  Sixel needs a tmux built with it (3.4 or newer), and every terminal
+  attached to the session has to support it; the Album and Library covers
+  are in blocks there, as tmux keeps only a few images. Otherwise, blocks.
 - **Larry**, the sheep, where a track has no art (and on the radio):
   centered in a square frame where the art would be. Asleep (`U U`) while nothing plays;
   with music he looks around, blinks, and now and then smiles (`^ ^`).

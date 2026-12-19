@@ -189,7 +189,7 @@ impl App {
                     w = area.width,
                     h = area.height,
                     graphics = match &self.graphics {
-                        Some(p) => crate::ui::art::graphics_name(Some(p)).to_string(),
+                        Some(g) => g.name().to_string(),
                         None => t!("no").to_string(),
                     },
                     icons = self.glyphs.label()

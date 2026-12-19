@@ -550,8 +550,8 @@ pub(crate) struct App {
     /// What the height leaves room for; see `Tier`.
     pub(crate) tier: Tier,
     /// The terminal's image protocol (kitty or sixel), for real album art;
-    /// see `crate::ui::art::graphics_picker`.
-    pub(crate) graphics: Option<ratatui_image::picker::Picker>,
+    /// see `crate::ui::art::detect_graphics`.
+    pub(crate) graphics: Option<crate::ui::art::Graphics>,
     /// The panel that had focus when the screen got too short for it.
     pub(crate) hidden_focus: Option<Focus>,
     /// Where the panels went in the last frame (all but the status bar):
