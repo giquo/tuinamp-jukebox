@@ -10,6 +10,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-19
+
 ### Fixed
 - Inside tmux, sixel album art (foot, Termux) no longer lands in other
   panes: tmux now draws it itself, where it belongs, and
@@ -1013,7 +1015,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/giquo/tuinamp-jukebox/compare/v1.0.0...v1.1.0
