@@ -184,6 +184,7 @@ impl App {
                         if self.wave_failed.as_ref() == Some(&path) {
                             self.wave_failed = None;
                         }
+                        self.bpm_failed.remove(&path);
                     }
                     Err(e) => self.status = t!("Couldn't fetch a {source} song: {e}", source = track.source.name(), e = e),
                 },

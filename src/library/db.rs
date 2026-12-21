@@ -12,7 +12,7 @@ use rusqlite::{Connection, Row, params};
 use super::model::Track;
 
 /// Bump this and add a migration step in `migrate` whenever the schema changes.
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 
 /// Open (or create) the database file and make sure the schema is current.
 pub fn open(path: &Path) -> Result<Connection> {
@@ -74,7 +74,21 @@ fn migrate(conn: &Connection) -> Result<()> {
             );",
         )?;
     }
-    // Next change: `if version < 4 { ... }` and bump SCHEMA_VERSION.
+    if version < 4 {
+        // Tempos (see `tempo`), apart from the waveforms so those already
+        // there stay good. `bpm` is NULL for a track with no clear beat.
+        // IF NOT EXISTS: an older Tuinamp opening this file sets the
+        // version back to its own.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS tempos (
+                path  BLOB    PRIMARY KEY,
+                mtime INTEGER NOT NULL,
+                size  INTEGER NOT NULL,
+                bpm   REAL
+            );",
+        )?;
+    }
+    // Next change: `if version < 5 { ... }` and bump SCHEMA_VERSION.
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     Ok(())
 }
@@ -178,8 +192,10 @@ pub fn apply_changes(conn: &mut Connection, upserts: &[Track], removed: &[PathBu
         }
         let mut del = tx.prepare("DELETE FROM tracks WHERE path = ?1")?;
         let mut del_wave = tx.prepare("DELETE FROM waveforms WHERE path = ?1")?;
+        let mut del_tempo = tx.prepare("DELETE FROM tempos WHERE path = ?1")?;
         for p in removed {
             del.execute([path_to_bytes(p)])?;
+            del_tempo.execute([path_to_bytes(p)])?;
             del_wave.execute([path_to_bytes(p)])?;
         }
     }
@@ -189,13 +205,15 @@ pub fn apply_changes(conn: &mut Connection, upserts: &[Track], removed: &[PathBu
 
 // Linux file names are raw bytes and don't have to be valid UTF-8, so the
 /// Files renamed (old path, new path): their rows, play counts and cached
-/// waveforms go with them.
+/// waveforms and tempos go with them.
 pub fn rename_paths(conn: &mut Connection, moves: &[(PathBuf, PathBuf)]) -> Result<()> {
     let tx = conn.transaction()?;
     {
         let mut tracks = tx.prepare("UPDATE tracks SET path = ?2 WHERE path = ?1")?;
         let mut waves = tx.prepare("UPDATE waveforms SET path = ?2 WHERE path = ?1")?;
+        let mut tempos = tx.prepare("UPDATE tempos SET path = ?2 WHERE path = ?1")?;
         for (from, to) in moves {
+            tempos.execute([path_to_bytes(from), path_to_bytes(to)])?;
             tracks.execute([path_to_bytes(from), path_to_bytes(to)])?;
             waves.execute([path_to_bytes(from), path_to_bytes(to)])?;
         }
@@ -219,6 +237,25 @@ pub fn save_waveform(conn: &Connection, path: &Path, mtime: i64, size: i64, data
     conn.execute(
         "INSERT OR REPLACE INTO waveforms (path, mtime, size, data) VALUES (?1, ?2, ?3, ?4)",
         params![path_to_bytes(path), mtime, size, data],
+    )?;
+    Ok(())
+}
+
+/// The cached tempo of `path`, if it was made from the file as it is now:
+/// Some(None) if it has no clear beat.
+pub fn load_tempo(conn: &Connection, path: &Path, mtime: i64, size: i64) -> Option<Option<f32>> {
+    conn.query_row(
+        "SELECT bpm FROM tempos WHERE path = ?1 AND mtime = ?2 AND size = ?3",
+        params![path_to_bytes(path), mtime, size],
+        |r| r.get(0),
+    )
+    .ok()
+}
+
+pub fn save_tempo(conn: &Connection, path: &Path, mtime: i64, size: i64, bpm: Option<f32>) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO tempos (path, mtime, size, bpm) VALUES (?1, ?2, ?3, ?4)",
+        params![path_to_bytes(path), mtime, size, bpm],
     )?;
     Ok(())
 }
@@ -288,5 +325,28 @@ mod tests {
         assert_eq!(all[0].title.as_deref(), Some("New"));
         assert_eq!(all[0].play_count, 2);
         assert_eq!(all[0].last_played, Some(200));
+    }
+
+    /// Tempos: kept while the file stays as it was, "no beat" included,
+    /// and following it when it's renamed or gone.
+    #[test]
+    fn tempos_follow_their_files() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let (a, b) = (Path::new("/music/a.mp3"), Path::new("/music/b.mp3"));
+        assert_eq!(load_tempo(&conn, a, 1, 1), None);
+        save_tempo(&conn, a, 1, 1, Some(124.5)).unwrap();
+        assert_eq!(load_tempo(&conn, a, 1, 1), Some(Some(124.5)));
+        assert_eq!(load_tempo(&conn, a, 2, 1), None);
+        // An older Tuinamp set the version back: migrating again is fine.
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        migrate(&conn).unwrap();
+        assert_eq!(load_tempo(&conn, a, 1, 1), Some(Some(124.5)));
+        rename_paths(&mut conn, &[(a.into(), b.into())]).unwrap();
+        assert_eq!(load_tempo(&conn, b, 1, 1), Some(Some(124.5)));
+        save_tempo(&conn, b, 1, 1, None).unwrap();
+        assert_eq!(load_tempo(&conn, b, 1, 1), Some(None));
+        apply_changes(&mut conn, &[], &[b.into()]).unwrap();
+        assert_eq!(load_tempo(&conn, b, 1, 1), None);
     }
 }

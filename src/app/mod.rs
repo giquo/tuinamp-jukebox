@@ -101,7 +101,7 @@ impl Tier {
         }
         // revamp-ui: under the status line and the transport bar, room
         // for the sidebar and a view; else the Player alone, compact.
-        let bar = if bordered { 6 } else { 4 };
+        let bar = bar_height(width, bordered);
         match height.checked_sub(1 + bar) {
             Some(below) if below >= CONTENT_MIN_ROWS => Tier::Full,
             _ => Tier::Compact,
@@ -118,21 +118,51 @@ impl Tier {
 /// only the Player shows (compact).
 pub(crate) const CONTENT_MIN_ROWS: u16 = 8;
 
-/// Rows the sidebar and the view need under the whole Player for it to
-/// go on top; with fewer, it's the transport bar at the bottom.
-pub(crate) const TOP_CONTENT_MIN_ROWS: u16 = 20;
+/// Rows the library's panes need, under the tab bar, to show the selected
+/// track's (or album's) details under them.
+pub(crate) const DETAIL_MIN_ROWS: u16 = 18;
 
-/// Player panel height: borders, a free row, the title, 13 rows of
-/// content (the head unit at least 7, so Larry's box fits) and a free row. Without borders the bottom one is the gap under
-/// the panel, and the top one a 13th row of content.
-pub(crate) const PLAYER_HEIGHT: u16 = 18;
+/// Rows the sidebar and the view need under the whole Player for it to
+/// go on top; with fewer, it's the transport bar at the bottom. Enough for
+/// the details (the tab bar, and the borders if the theme has them, come
+/// on top of theirs): the Player shrinks before they go.
+pub(crate) const fn top_content_min_rows(bordered: bool) -> u16 {
+    DETAIL_MIN_ROWS + 1 + if bordered { 2 } else { 0 }
+}
+
+/// From this width the track sits left of the Player's controls, on
+/// their row; narrower, it has a row of its own.
+pub(crate) const TRACK_BESIDE_MIN_WIDTH: u16 = 100;
+
+/// Whether a Player `width` columns wide has the track on the controls' row.
+pub(crate) const fn track_beside(width: u16) -> bool {
+    width >= TRACK_BESIDE_MIN_WIDTH
+}
+
+/// Player panel height: borders, a free row, the title, the content (the
+/// head unit 7 rows, so Larry's box fits, a free row, the seek bar, the
+/// controls, and the track if it has its own row) and a free row. Without
+/// borders the bottom one is the gap under the panel, and the top one
+/// another row of content.
+pub(crate) const fn player_height(width: u16) -> u16 {
+    if track_beside(width) { 16 } else { 17 }
+}
+
+/// The transport bar's height: the seek bar, the controls, the track if
+/// it has its own row, and the borders if the theme has them.
+pub(crate) const fn bar_height(width: u16, bordered: bool) -> u16 {
+    SEEK_ROWS + 1 + !track_beside(width) as u16 + if bordered { 2 } else { 0 }
+}
 
 /// Rows of the seek bar: a waveform SEEK_ROWS × 4 braille dots tall.
-pub(crate) const SEEK_ROWS: u16 = 3;
+pub(crate) const SEEK_ROWS: u16 = 2;
 
 /// What the session files hold: the playlist's and the queue's paths, and
 /// the rest. See `App::session_now`.
 pub(crate) type SessionState = (Vec<PathBuf>, Vec<PathBuf>, crate::config::session::Session);
+
+/// Playlist tracks the BPM column looks up in the database per tick.
+pub(crate) const BPM_LOOKUPS: usize = 50;
 
 /// How often the session (playlist, track and position) is written, if
 /// it changed. See `session`.
@@ -737,7 +767,19 @@ pub(crate) struct App {
     /// The waveform shown, and the track it belongs to.
     pub(crate) waveform: Option<(PathBuf, crate::audio::waveform::Waveform)>,
     /// One being computed in the background, for that track.
-    pub(crate) wave_job: Option<(PathBuf, Receiver<Result<crate::audio::waveform::Waveform, String>>)>,
+    pub(crate) wave_job: Option<(PathBuf, Receiver<Result<crate::audio::waveform::Analysis, String>>)>,
+    /// The tempo of the track shown, in BPM (None: no clear beat), and
+    /// the track. Worked out along with the waveform.
+    pub(crate) tempo: Option<(PathBuf, Option<f32>)>,
+    /// The playlist's BPM column (`␣ b`), and the tempos it shows (None:
+    /// no clear beat). While it shows, the playlist's tracks without one
+    /// are worked out in the background, one at a time (`sync_bpm_column`).
+    pub(crate) bpm_column: bool,
+    pub(crate) bpms: HashMap<PathBuf, Option<f32>>,
+    pub(crate) bpm_job: Option<(PathBuf, Receiver<Result<crate::audio::waveform::Analysis, String>>)>,
+    /// Tracks whose tempo couldn't be worked out (an online song not
+    /// downloaded yet, say), so they aren't tried again and again.
+    pub(crate) bpm_failed: HashSet<PathBuf>,
     /// Track whose waveform couldn't be made; it keeps the plain bar.
     pub(crate) wave_failed: Option<PathBuf>,
 }
@@ -873,6 +915,11 @@ impl App {
             vis: crate::ui::visualizer::Visualizer::new(settings.visualizer),
             waveform: None,
             wave_job: None,
+            tempo: None,
+            bpm_column: settings.bpm_column,
+            bpms: HashMap::new(),
+            bpm_job: None,
+            bpm_failed: HashSet::new(),
             wave_failed: None,
             quit: false,
             confirm_quit: false,
@@ -997,14 +1044,16 @@ mod tests {
 
     #[test]
     fn height_tiers() {
-        // Status line 1 + Player 17, then the tab bar 1 + Artist / Album 12
-        // + 10 for everything, 15 for one area.
-        // revamp-ui: status line + transport bar (6 rows bordered, 4 not)
-        // + CONTENT_MIN_ROWS.
-        assert_eq!(Tier::of(120, 15, true), Tier::Full);
-        assert_eq!(Tier::of(120, 14, true), Tier::Compact);
-        assert_eq!(Tier::of(120, 13, false), Tier::Full);
-        assert_eq!(Tier::of(120, 12, false), Tier::Compact);
+        // Status line + transport bar (5 rows bordered, 3 not; one more
+        // when narrow, for the track) + CONTENT_MIN_ROWS.
+        assert_eq!(Tier::of(120, 14, true), Tier::Full);
+        assert_eq!(Tier::of(120, 13, true), Tier::Compact);
+        assert_eq!(Tier::of(120, 12, false), Tier::Full);
+        assert_eq!(Tier::of(120, 11, false), Tier::Compact);
+        assert_eq!(Tier::of(80, 15, true), Tier::Full);
+        assert_eq!(Tier::of(80, 14, true), Tier::Compact);
+        assert_eq!(Tier::of(80, 13, false), Tier::Full);
+        assert_eq!(Tier::of(80, 12, false), Tier::Compact);
         assert_eq!(Tier::of(120, 12, true), Tier::TooSmall);
         assert_eq!(Tier::of(120, 8, false), Tier::TooSmall);
         // Phones: 40 columns and up.

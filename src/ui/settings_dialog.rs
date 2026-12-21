@@ -784,8 +784,8 @@ fn draw_about(t: &Theme, frame: &mut Frame, area: Rect, view: &View, hits: &mut 
     // A newer version: what it is and where to get it, under this one's.
     if let Some(v) = &view.newer_version {
         lines.push(Line::from(t!("New version: {version}", version = v).fg(t.accent).bold()).centered());
-        lines.push(Line::from(crate::system::update::RELEASES.fg(t.fg)).centered());
-        lines.push(Line::from(t!("Update it the way you installed it (winget, apt, the AppImage…).").fg(t.dim)).centered());
+        let command = crate::system::install::update_command();
+        lines.push(Line::from(t!("To update it, run: {command}", command = command).fg(t.fg)).centered());
         lines.push(Line::default());
     }
     lines.extend([

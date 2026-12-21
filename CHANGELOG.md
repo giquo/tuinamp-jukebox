@@ -10,6 +10,36 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
+### Added
+- The track's tempo in BPM, under the sample rate and in Now Playing: from
+  the file's tags, or worked out from its sound along with the waveform
+  and kept in the library database. For local files and YouTube and
+  SoundCloud songs, not the radio. It follows the speed, and says `— BPM`
+  when there's no clear beat.
+- A BPM column in the playlist, shown and hidden with `␣ b` (and kept):
+  each track's tempo, worked out in the background, one after another,
+  for the ones that don't have it yet.
+- `tuinamp update`: the latest release, the way this one was installed
+  (get.sh's binary, the .deb or .rpm, the AppImage, or crates.io). The
+  update notice and Settings → About give the command to run.
+- A Termux build for 32-bit Android (armv7), so those devices don't have
+  to compile it; `get.sh` picks it by itself.
+
+### Changed
+- The Player takes fewer rows: the track is on the controls' row, left of
+  the buttons, both in the whole Player and in the transport bar (under 100
+  columns it keeps its own row), and the waveform is two rows tall instead
+  of three. Now Playing's wide layout stays as it was.
+- The whole Player shows on top from 36 rows (37 under 100 columns; two
+  more in the Terminal theme) instead of 39. Shorter than that it shrinks
+  to the transport bar, and the selected track's details stay.
+
+### Fixed
+- The selected track's (or album's) details over the transport bar show
+  their third line, the file's path, in the themes without borders.
+
 ## [1.1.4] - 2026-12-19
 
 ### Fixed
@@ -1024,7 +1054,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.4...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.4...v1.2.0
 [1.1.4]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.1...v1.1.2

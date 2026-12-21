@@ -5,4 +5,5 @@ pub mod eq;
 pub mod player;
 pub mod spectrum;
 pub mod stretch;
+pub mod tempo;
 pub mod waveform;

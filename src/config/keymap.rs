@@ -230,6 +230,7 @@ actions! {
 
     // The rest.
     NextVisualizer: Global "next_visualizer" ["Space v"] "visualizer";
+    BpmColumn: Global "bpm_column" ["Space b"] "BPM column";
     Settings: Global "settings" ["Space ,"] "settings";
     NextTheme: Global "next_theme" ["T"] "theme";
     Help: Global "help" ["F1", "?"] "help";
@@ -800,7 +801,7 @@ mod tests {
         assert!(matches!(p.1, Next::Group("playlist…")));
         assert!(next.iter().any(|(k, n)| *k == Key::parse(",").unwrap() && matches!(n, Next::Action(Action::Settings))));
         let order: Vec<String> = next.iter().map(|(k, _)| k.label(true)).collect();
-        assert_eq!(order, ["p", "s", "t", "y", "v", ","]);
+        assert_eq!(order, ["p", "s", "t", "y", "v", "b", ","]);
         assert_eq!(map.badge(&seq("Space y")), " ONLINE ");
         assert_eq!(map.badge(&seq("z")), " KEYS ");
     }

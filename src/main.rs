@@ -41,6 +41,7 @@ Usage: tuinamp [OPTIONS] [FOLDER...]        open the TUI, scanning FOLDERs (defa
        tuinamp scan [FOLDER...]             scan only, print a report, no TUI
        tuinamp ctl play-pause|play|pause|stop|next|prev
                                             control the running app (bind media keys to this)
+       tuinamp update                       update to the latest release, the way it was installed
        tuinamp --version                    print the version and platform
        tuinamp --keys                       list every key, as config.toml's [keys] takes them
 
@@ -84,6 +85,14 @@ fn main() -> Result<()> {
             std::process::exit(2);
         };
         if let Err(e) = system::remote::send(cmd) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    // `tuinamp update`: the latest release, the way this one came.
+    if args.next_if(|a| a == "update").is_some() {
+        if let Err(e) = system::install::run() {
             eprintln!("{e}");
             std::process::exit(1);
         }

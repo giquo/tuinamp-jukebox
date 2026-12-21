@@ -73,6 +73,8 @@ pub struct Settings {
     /// A SoundCloud user's name (as in soundcloud.com/<name>), whose likes
     /// and playlists show under Online. Empty: none.
     pub sc_user: String,
+    /// The playlist's BPM column (`␣ b`).
+    pub bpm_column: bool,
     /// The visualizer's look (`␣ v` goes to the next).
     pub visualizer: crate::ui::visualizer::Mode,
     /// Nerd Font, Unicode or ASCII icons.
@@ -150,6 +152,7 @@ impl Default for Settings {
             yt_profile: String::new(),
             yt_recent: Vec::new(),
             sc_user: String::new(),
+            bpm_column: false,
             visualizer: crate::ui::visualizer::Mode::Bars,
             glyphs: crate::ui::glyphs::Mode::Nerd,
             language: crate::i18n::Lang::En,
@@ -625,6 +628,7 @@ fn state_text(s: &Settings) -> String {
     doc["repeat"] = toml_edit::value(repeat_name(s.repeat));
     doc["show_remaining"] = toml_edit::value(s.show_remaining);
     doc["visualizer"] = toml_edit::value(s.visualizer.name());
+    doc["bpm_column"] = toml_edit::value(s.bpm_column);
     doc["album_sort"] = toml_edit::value(album_sort_name(s.album_sort));
     doc["track_sort"] = toml_edit::value(s.track_sort.name());
     doc["track_desc"] = toml_edit::value(s.track_desc);
@@ -667,6 +671,7 @@ fn read_state(text: &str, s: &mut Settings) -> Result<(), toml_edit::TomlError> 
     s.repeat = str_of("repeat").and_then(repeat_parse).unwrap_or(s.repeat);
     s.show_remaining = bool_of("show_remaining").unwrap_or(s.show_remaining);
     s.visualizer = str_of("visualizer").and_then(crate::ui::visualizer::Mode::parse).unwrap_or(s.visualizer);
+    s.bpm_column = bool_of("bpm_column").unwrap_or(s.bpm_column);
     s.album_sort = str_of("album_sort").and_then(album_sort_parse).unwrap_or(s.album_sort);
     s.track_sort = str_of("track_sort").and_then(TrackSort::parse).unwrap_or(s.track_sort);
     s.track_desc = bool_of("track_desc").unwrap_or(s.track_desc);
@@ -783,6 +788,7 @@ mod tests {
             yt_profile: "chrome:Profile 1".into(),
             yt_recent: vec!["firefox:/home/me/.mozilla/firefox/x.default".into(), "/home/me/cookies.txt".into()],
             sc_user: "hephestosmusic".into(),
+            bpm_column: true,
             visualizer: crate::ui::visualizer::Mode::Scope,
             glyphs: crate::ui::glyphs::Mode::Ascii,
             language: crate::i18n::Lang::Pt,

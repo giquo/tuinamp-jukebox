@@ -130,10 +130,10 @@ impl App {
                 self.player_top = false;
                 self.draw_bottom(frame, body)
             }
-            Tier::Full if body.height >= PLAYER_HEIGHT + TOP_CONTENT_MIN_ROWS => {
+            Tier::Full if body.height >= player_height(body.width) + top_content_min_rows(t.base.is_none()) => {
                 self.player_top = true;
                 let [player, rest] =
-                    Layout::vertical([Constraint::Length(PLAYER_HEIGHT), Constraint::Fill(1)]).areas(body);
+                    Layout::vertical([Constraint::Length(player_height(body.width)), Constraint::Fill(1)]).areas(body);
                 self.draw_player(frame, player);
                 self.draw_bottom(frame, rest);
             }
@@ -144,7 +144,7 @@ impl App {
             Tier::Full => {
                 self.player_top = false;
                 let [main, bar] =
-                    Layout::vertical([Constraint::Fill(1), Constraint::Length(self.bar_height())]).areas(body);
+                    Layout::vertical([Constraint::Fill(1), Constraint::Length(bar_height(body.width, t.base.is_none()))]).areas(body);
                 self.draw_bottom(frame, main);
                 self.draw_player_compact(frame, bar);
             }
@@ -379,8 +379,10 @@ impl App {
             return self.draw_artists(frame, inner);
         }
         // The selected track's details under the tracks, if there's room.
-        let detail_h = if t.base.is_none() { 5 } else { 3 };
-        let inner = if inner.height >= 18 && !self.browser.tracks.is_empty() {
+        // Three lines, plus the borders; without them, the free row over
+        // the transport bar when that's what follows (see `draw_panel`).
+        let detail_h = if t.base.is_none() { 5 } else { 3 + u16::from(inner.bottom() < self.body.bottom()) };
+        let inner = if inner.height >= DETAIL_MIN_ROWS && !self.browser.tracks.is_empty() {
             let [list, detail] =
                 Layout::vertical([Constraint::Fill(1), Constraint::Length(detail_h)]).areas(inner);
             if self.lib_pane() == 1 {

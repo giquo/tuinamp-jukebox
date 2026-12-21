@@ -1,7 +1,7 @@
 # Release packages for Linux, built from a version tag (v0.16.0 and so on):
 # a .deb and an .rpm (for x86_64 and arm64) and a plain .tar.gz of the
-# binary, the Windows ZIP and a Termux (Android aarch64) binary, all
-# attached to a GitHub release with the notes from CHANGELOG.md.
+# binary, the Windows ZIP and the Termux (Android) binaries, aarch64 and
+# armv7 (32-bit), all attached to a GitHub release with the notes from CHANGELOG.md.
 #
 # arm64 is cross-compiled on the x86_64 runner: the arm64 runners are paid
 # for private repositories.
@@ -167,21 +167,32 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Termux aarch64
+    name: Termux ${{ matrix.arch }}
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: aarch64
+            target: aarch64-linux-android
+            clang: aarch64-linux-android26-clang
+          # 32-bit phones and tablets, and 64-bit ones with a 32-bit Android.
+          - arch: armv7
+            target: armv7-linux-androideabi
+            clang: armv7a-linux-androideabi26-clang
     env:
       CARGO_TERM_COLOR: always
-      TARGET: aarch64-linux-android
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: aarch64-linux-android
+          key: ${{ matrix.target }}
 
       # The runner comes with the Android NDK. Its clang for API level 26
       # (Android 8, the level the ndk crate's AAudio needs) links the binary
@@ -189,9 +200,12 @@ jobs:
       - name: Set up the NDK toolchain
         run: |
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
-          echo "CC_aarch64_linux_android=$bin/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
-          echo "AR_aarch64_linux_android=$bin/llvm-ar" >> "$GITHUB_ENV"
+          clang="$bin/${{ matrix.clang }}"
+          # The variables' names have the target in them, with _ for -.
+          name=${TARGET//-/_}
+          echo "CARGO_TARGET_${name^^}_LINKER=$clang" >> "$GITHUB_ENV"
+          echo "CC_$name=$clang" >> "$GITHUB_ENV"
+          echo "AR_$name=$bin/llvm-ar" >> "$GITHUB_ENV"
           echo "VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_ENV"
 
       - name: Build
@@ -200,7 +214,7 @@ jobs:
       # The binary and the licenses: on the phone, copy tuinamp to $PREFIX/bin.
       - name: Make the archive
         run: |
-          name="tuinamp-$VERSION-android-aarch64"
+          name="tuinamp-$VERSION-android-${{ matrix.arch }}"
           mkdir "$name" dist
           cp "target/$TARGET/release/tuinamp" README.md LICENSE-MIT LICENSE-APACHE \
              THIRD-PARTY-LICENSES.md "$name/"
@@ -209,7 +223,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: android-aarch64
+          name: android-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 

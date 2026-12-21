@@ -34,7 +34,8 @@ doesn't.
 ## Features
 
 - **Player:** play, pause, stop, previous and next, seeking on a two-row
-  waveform, volume and mute, shuffle and repeat. Speed from 0.25× to 2×
+  waveform, volume and mute, shuffle and repeat. The track's tempo in
+  BPM, worked out from its sound. Speed from 0.25× to 2×
   keeping the pitch, A-B repeat, fade out and crossfade between tracks.
   A 10-band equalizer with presets and your own. Nine visualizer looks,
   from the spectrum to an oscilloscope and a VU meter, and off: the name
@@ -105,7 +106,7 @@ Every key is also in the [shortcuts cheat sheet](shortcuts.md).
 Every release has ready-made packages on the
 [Releases page](https://github.com/giquo/tuinamp-jukebox/releases/latest):
 Linux (`.deb`, `.rpm`, AppImage, `.tar.gz`, for x86_64 and arm64) and
-Windows (a ZIP) and Termux on Android (aarch64). With Rust, `cargo install tuinamp` builds it from
+Windows (a ZIP) and Termux on Android (aarch64, armv7). With Rust, `cargo install tuinamp` builds it from
 [crates.io](https://crates.io/crates/tuinamp), also on macOS (see
 [From source](#from-source-linux)).
 
@@ -120,6 +121,18 @@ It checks the download against the release's `SHA256SUMS`, and puts
 Tuinamp among your apps with its icon. For everyone on the computer:
 `… | sudo sh -s -- --prefix /usr/local`; to take it out again,
 `… | sh -s -- --uninstall`.
+
+### Updating
+
+```sh
+tuinamp update
+```
+
+It updates Tuinamp the way you installed it: get.sh's binary (Linux,
+Termux) again in the same folder, the `.deb` or `.rpm` (downloaded,
+checked, then `sudo apt install` / `sudo dnf install`), the AppImage in
+place, or `cargo install tuinamp`. Installed with winget:
+`winget upgrade giquo.Tuinamp`.
 
 ### Requirements
 
@@ -179,13 +192,15 @@ The program isn't signed, so Windows may warn about it the first time
 
 Download `tuinamp-<version>-android-aarch64.tar.gz` from the
 [latest release](https://github.com/giquo/tuinamp-jukebox/releases/latest)
-into the phone's Downloads, then, in Termux (it needs Android 8 or newer
-and a 64-bit ARM phone, which is nearly all of them):
+into the phone's Downloads (`android-armv7` instead if
+`dpkg --print-architecture` says `arm` in Termux: an older or cheaper
+device, with a 32-bit Android), then, in Termux (it needs Android 8 or
+newer):
 
 ```sh
 termux-setup-storage    # once, to reach Downloads
-tar xzf ~/storage/downloads/tuinamp-*-android-aarch64.tar.gz
-cp tuinamp-*-android-aarch64/tuinamp $PREFIX/bin/
+tar xzf ~/storage/downloads/tuinamp-*-android-*.tar.gz
+cp tuinamp-*-android-*/tuinamp $PREFIX/bin/
 tuinamp
 ```
 
@@ -262,7 +277,8 @@ For the media notification with its buttons, also install the
 Settings → About shows the exact folders.
 
 Once a day Tuinamp asks GitHub whether there's a newer version, and says
-so (it downloads nothing). Settings → General → Update check turns that
+so, with the command that updates it (it downloads nothing itself; see
+[Updating](#updating)). Settings → General → Update check turns that
 off.
 
 ## Command line
@@ -272,6 +288,7 @@ tuinamp [FOLDER...]          open Tuinamp, scanning these folders
 tuinamp scan [FOLDER...]     scan only, print a report
 tuinamp ctl play-pause|play|pause|stop|next|prev
                              control the running Tuinamp (for media keys)
+tuinamp update               update to the latest release, the way it was installed
 tuinamp --theme NAME         start with a theme (remembered)
 tuinamp --glyphs nerd|unicode|ascii
 tuinamp --keys               list every key

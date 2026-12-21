@@ -23,6 +23,7 @@ unless a row says otherwise.
 | `s` | Shuffle | |
 | `r` | Repeat: all → one → off | |
 | `E` | Equalizer | 10 bands (31 Hz to 16 kHz) and a preamp, presets, on / off. Clicking the Player's EQ opens it too |
+| `␣ b` | BPM column in the playlist | Each track's tempo, worked out in the background while it shows |
 | `␣ v` | Next visualizer look | Bars, mirror, mirror left/right, line, scope, meter, LED, dots, lumi. Clicking the visualizer does it too |
 
 ## Moving around (anywhere)

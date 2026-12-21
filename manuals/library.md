@@ -205,8 +205,8 @@ The last two rows take a pattern of fields:
 Fields: `%title%` `%artist%` `%albumartist%` `%album%` `%year%` `%genre%`
 `%track%` `%tracktotal%` `%disc%` `%disctotal%`. Under the pattern, the
 editor shows what comes out for the first file, and how many names don't
-fit it, before you save. Renamed files keep their play counts and
-waveforms, and your playlist, the tracks marked to play next and your
+fit it, before you save. Renamed files keep their play counts,
+waveforms and tempos, and your playlist, the tracks marked to play next and your
 saved playlists follow them.
 
 ---

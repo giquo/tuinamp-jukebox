@@ -101,10 +101,11 @@ The version, the author, the source code's home, the license, and where
 this install keeps its files, plus what your terminal can do (its size,
 whether it shows real-pixel art, the icons). Handy for a bug report.
 
-When there's a newer version, About shows it under this one's, with
-where to get it. The status line says so too, once per new version, when
-Tuinamp starts. Nothing is downloaded: update the way you installed it
-(winget, apt or dnf, a new AppImage, a new download on Termux).
+When there's a newer version, About shows it under this one's, with the
+command that updates it: `tuinamp update` (run it with Tuinamp closed),
+which updates it the way you installed it, or `winget upgrade
+giquo.Tuinamp` on Windows. The status line says so too, once per new
+version, when Tuinamp starts. Nothing is downloaded until you run it.
 
 To find out, Tuinamp asks GitHub for its latest release, at most once a
 day, in the background: without a connection, it just says nothing.

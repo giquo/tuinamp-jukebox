@@ -54,8 +54,18 @@ selection, an online song.
 | `␣ p a` | Save as a new playlist |
 | `␣ p c` | Clear the playlist |
 | `␣ p x` | Close it (back to an untitled playlist) |
+| `␣ b` | Show or hide the BPM column |
 
 The buttons under the list do the same with a click.
+
+The BPM column shows each track's tempo, before its length: the file's
+own (the speed you play it at doesn't change it), `—` if it has no clear
+beat. Tracks played before already have theirs; the rest are worked out
+in the background, one after another in playlist order, while the column
+shows, and kept, so it's done once. Until it's done the count under the
+list says how far it got (`12/40 BPM`). An online song gets its tempo once
+it's downloaded. See [the tempo](player.md#what-it-shows) for how it's
+found.
 
 ## Saved playlists
 

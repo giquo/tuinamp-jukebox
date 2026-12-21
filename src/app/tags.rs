@@ -395,6 +395,16 @@ impl App {
             if let Some((p, _)) = &mut self.waveform {
                 mv(p);
             }
+            if let Some((p, _)) = &mut self.tempo {
+                mv(p);
+            }
+            self.bpms = std::mem::take(&mut self.bpms)
+                .into_iter()
+                .map(|(mut p, bpm)| {
+                    mv(&mut p);
+                    (p, bpm)
+                })
+                .collect();
             if let Some(p) = &mut self.loaded {
                 mv(p);
             }

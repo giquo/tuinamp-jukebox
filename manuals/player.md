@@ -14,7 +14,7 @@
 The Player shows what's playing, how it sounds, and the buttons to
 control it. On a tall screen it runs across the top, the width of the
 screen, over the sidebar and the view. On a shorter one it shrinks to a
-bar at the bottom (the track, the waveform and the controls), and the
+bar at the bottom (the waveform, the track and the controls), and the
 whole Player is in [Now Playing](#now-playing). Everything in it works
 with the keyboard from anywhere, and with the mouse on the Player itself.
 
@@ -24,7 +24,7 @@ what follows.
 ## What it shows
 
 - **The name**, centered on top, and the track (title, artist, album)
-  under the art. A line too long for its space slides back and forth.
+  left of the buttons, or over the waveform on a narrow screen. A line too long for its space slides back and forth.
 - **The album art**: the picture embedded in the file, or a `cover.jpg` /
   `folder.jpg` next to it. In [kitty](https://sw.kovidgoyal.net/kitty/)
   [Ghostty](https://ghostty.org) and [foot](https://codeberg.org/dnkl/foot)
@@ -46,10 +46,17 @@ what follows.
   (an oscilloscope), meter (VU), LED, dots, lumi and off. Off shows no
   sound, only the name, still, in braille dots: "Tuinamp Jukebox", or
   "Tuinamp" when the Player is narrower, or the unlit dots alone.
-- **The quality**: bitrate and sample rate (`LIVE` on the radio), and the
-  speed when it isn't 1×.
-- **The seek bar**: the track's waveform, the width of the Player (three
-  rows tall on top, two in the bar at the bottom), the played part lit. It's worked out once per track, in the background, and kept; a
+- **The quality**: bitrate and sample rate (`LIVE` on the radio), the
+  tempo and the speed.
+- **The tempo**, in beats per minute (`124 BPM`), at the speed it's
+  playing. It's the file's BPM tag if it has a sensible one; else Tuinamp
+  works it out from the sound, once per track, along with the waveform (a
+  YouTube or SoundCloud song's, once it's downloaded). `— BPM` means
+  there's no clear beat. It can come out as half or double what you'd
+  tap, as with any detector. The radio and the bar at the bottom don't
+  show it.
+- **The seek bar**: the track's waveform, the width of the Player, two
+  rows tall (four in a wide Now Playing), the played part lit. It's worked out once per track, in the background, and kept; a
   plain bar shows meanwhile, and on the radio. Elapsed time on the left
   (`t`, or a click on it, switches to the time left: `-2:47`), the length
   on the right.

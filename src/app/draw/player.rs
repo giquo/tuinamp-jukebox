@@ -13,6 +13,9 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+/// The most cells the volume's bar takes.
+const VOLUME_BAR: u16 = 12;
+
 impl App {
     pub(crate) fn draw_player(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
@@ -32,12 +35,14 @@ impl App {
         self.hits.push((title_hit(title_bar), Hit::About));
 
         // revamp-ui: the head unit on top (art, visualizer, the track's
-        // quality), then the track, the seek bar the whole width, and the
-        // controls on one row, like the transport bar's.
+        // quality), then the seek bar the whole width, and the track and
+        // the controls on one row, like the transport bar's; if they don't
+        // fit in one, the track goes over the seek bar.
+        let beside = track_beside(area.width);
         let (_, modes_width, _) = self.control_widths();
         let [head, track, _, seek, controls] = Layout::vertical([
             Constraint::Min(crate::ui::art::ROWS),
-            Constraint::Length(1),
+            Constraint::Length(u16::from(!beside)),
             Constraint::Length(1),
             Constraint::Length(SEEK_ROWS),
             Constraint::Length(1),
@@ -55,9 +60,11 @@ impl App {
             Layout::horizontal([Constraint::Length(side), Constraint::Min(10), Constraint::Length(modes_width)])
                 .spacing(1)
                 .areas(head);
-        // The quality on top, shuffle / repeat / EQ under it, a row apart.
+        // The quality on top, shuffle / repeat / EQ under it, a row apart
+        // if there's room.
+        let gap = u16::from(quality.height > 7);
         let [quality_lines, _, modes] =
-            Layout::vertical([Constraint::Length(3), Constraint::Length(1), Constraint::Length(3)]).areas(quality);
+            Layout::vertical([Constraint::Length(4), Constraint::Length(gap), Constraint::Length(3)]).areas(quality);
         let cover = Rect { height: cover.height.min(cover.width.div_ceil(2)), ..cover };
 
         self.draw_visualizer(frame, viz, focused);
@@ -65,10 +72,12 @@ impl App {
         // On the radio, the player shows the station instead of a track.
         let radio = self.radio_resume.is_some();
         let (bitrate, rate) = self.bitrate_rate();
+        let bpm = self.bpm_label();
         frame.render_widget(
             Paragraph::new(vec![
                 Line::from(format!(" {bitrate}").bold()),
                 Line::from(format!(" {rate}").fg(t.dim)),
+                Line::from(format!(" {bpm}").fg(t.dim)),
                 Line::from(vec![
                     Span::raw(" "),
                     Span::from(format!("{}x", if radio { 1.0 } else { self.speed }))
@@ -86,8 +95,13 @@ impl App {
         );
         self.draw_modes(frame, modes);
 
-        self.draw_track_seek(frame, track, seek);
-        self.draw_controls_row(frame, controls, false);
+        self.draw_seek_or_live(frame, seek);
+        if beside {
+            self.draw_track_controls(frame, controls, false);
+        } else {
+            self.draw_track_line(frame, track, false);
+            self.draw_controls_row(frame, controls, false);
+        }
     }
 
     /// The visualizer in `viz`, its bars from the spectrum; a tap on it
@@ -134,6 +148,19 @@ impl App {
         }
     }
 
+    /// The track's tempo at the speed it's playing: "124 BPM", or "— BPM"
+    /// if it has no clear beat. Empty until it's known, and on the radio.
+    pub(crate) fn bpm_label(&self) -> String {
+        let current = if self.radio_resume.is_some() { None } else { self.queue().current_entry() };
+        match (current, &self.tempo) {
+            (Some(e), Some((path, bpm))) if *path == e.path => match bpm {
+                Some(bpm) => format!("{:.0} BPM", bpm * self.speed),
+                None => "— BPM".into(),
+            },
+            _ => String::new(),
+        }
+    }
+
     /// The album art filling `cover`; where there's none (or on the
     /// radio), Larry in a box as big.
     pub(crate) fn draw_art(&mut self, frame: &mut Frame, cover: Rect) {
@@ -169,8 +196,9 @@ impl App {
         }
     }
 
-    /// The Player on a short screen: the title if there's room, the
-    /// track, the seek bar (up to SEEK_ROWS) and one row of controls.
+    /// The Player on a short screen: the title if there's room, the seek
+    /// bar (up to SEEK_ROWS) and one row with the track and the controls;
+    /// if they don't fit in one, the track goes over the seek bar.
     pub(crate) fn draw_player_compact(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let focused = self.focus == Focus::Player;
@@ -179,23 +207,41 @@ impl App {
         let rows = inner.height;
         // Track and controls always; then the seek bar, the title, and
         // free rows between them, as the height allows.
-        let title = u16::from(rows >= 5);
-        let seek_rows = rows.saturating_sub(2 + title).clamp(1, SEEK_ROWS);
-        let used = 2 + title + seek_rows;
-        let spacing = u16::from(rows >= used + 2 + title);
-        let mut constraints = vec![Constraint::Length(title)];
-        constraints.extend([Constraint::Length(1), Constraint::Length(seek_rows), Constraint::Length(1)]);
-        let areas = Layout::vertical(constraints).spacing(spacing).flex(Flex::Center).split(inner);
+        let beside = track_beside(area.width);
+        let track_rows = u16::from(!beside);
+        let fixed = 1 + track_rows;
+        let title = u16::from(rows > fixed + SEEK_ROWS);
+        let seek_rows = rows.saturating_sub(fixed + title).clamp(1, SEEK_ROWS);
+        let used = fixed + title + seek_rows;
+        let spacing = u16::from(rows >= used + fixed + title);
+        // Each row but the last with its free row under it, if it's there.
+        let [title_bar, _, track, _, seek, _, controls] = Layout::vertical([
+            Constraint::Length(title),
+            Constraint::Length(title * spacing),
+            Constraint::Length(track_rows),
+            Constraint::Length(track_rows * spacing),
+            Constraint::Length(seek_rows),
+            Constraint::Length(spacing),
+            Constraint::Length(1),
+        ])
+        .flex(Flex::Center)
+        .areas(inner);
         if title > 0 {
-            frame.render_widget(Line::from(t!("Tuinamp Jukebox").fg(t.accent).bold()).centered(), areas[0]);
-            self.hits.push((title_hit(areas[0]), Hit::About));
+            frame.render_widget(Line::from(t!("Tuinamp Jukebox").fg(t.accent).bold()).centered(), title_bar);
+            self.hits.push((title_hit(title_bar), Hit::About));
         }
-        self.draw_track_seek(frame, areas[1], areas[2]);
-        self.draw_controls_row(frame, areas[3], true);
+        self.draw_seek_or_live(frame, seek);
+        let track = if beside {
+            self.draw_track_controls(frame, controls, true)
+        } else {
+            self.draw_track_line(frame, track, false);
+            self.draw_controls_row(frame, controls, true);
+            track
+        };
         // As the transport bar (under the panels), its track opens Now
         // Playing.
         if self.tier.has_panels() {
-            self.hits.push((areas[1], Hit::NowPlaying));
+            self.hits.push((track, Hit::NowPlaying));
         }
     }
 
@@ -203,6 +249,41 @@ impl App {
     /// repeat / EQ (`modes`: the whole Player has them under the quality
     /// instead), and the volume with a bar lying down.
     pub(crate) fn draw_controls_row(&mut self, frame: &mut Frame, area: Rect, modes: bool) {
+        let (left, hits) = self.controls_line(modes);
+        line_hits(&mut self.hits, area, &left, hits);
+        let left_width = left.width() as u16;
+        frame.render_widget(left, area);
+        self.draw_volume_right(frame, area, left_width);
+    }
+
+    /// The track on the left and the controls with the volume on the
+    /// right, all on one row. Returns where the track went.
+    pub(crate) fn draw_track_controls(&mut self, frame: &mut Frame, area: Rect, modes: bool) -> Rect {
+        let (buttons, hits) = self.controls_line(modes);
+        let buttons_width = buttons.width() as u16;
+        // Room for the longest repeat label, so the buttons stay where
+        // they are as it changes.
+        let spare = if modes {
+            let longest = Span::raw(format!("{} OFF", self.g().repeat)).width();
+            longest.saturating_sub(Span::raw(self.repeat_label()).width()) as u16
+        } else {
+            0
+        };
+        let (_, _, volume_width) = self.control_widths();
+        let right = buttons_width + spare + 2 + volume_width + VOLUME_BAR;
+        let [track, controls] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(right)])
+            .spacing(2)
+            .areas(area);
+        self.draw_track_line(frame, track, false);
+        line_hits(&mut self.hits, controls, &buttons, hits);
+        frame.render_widget(buttons, controls);
+        self.draw_volume_right(frame, controls, buttons_width);
+        track
+    }
+
+    /// The transport buttons and, with `modes`, shuffle / repeat / EQ, and
+    /// what a click on each does.
+    fn controls_line(&self, modes: bool) -> (Line<'static>, Vec<Option<Hit>>) {
         let t = self.t();
         let g = self.g();
         let play_pause = if self.playing { g.pause } else { g.play };
@@ -232,11 +313,7 @@ impl App {
             spans.push(toggle(t, text, on));
             hits.push(Some(hit));
         }
-        let left = Line::from(spans);
-        line_hits(&mut self.hits, area, &left, hits);
-        let left_width = left.width() as u16;
-        frame.render_widget(left, area);
-        self.draw_volume_right(frame, area, left_width);
+        (Line::from(spans), hits)
     }
 
     /// The heart next to `>|`, for a YouTube song once your likes are
@@ -258,7 +335,7 @@ impl App {
     }
 
     /// The volume at the right of `area`, past its first `left_width`
-    /// columns: its label, then a bar of what's left, up to 12 cells, in
+    /// columns: its label, then a bar of what's left, up to VOLUME_BAR cells, in
     /// eighths of a cell.
     pub(crate) fn draw_volume_right(&mut self, frame: &mut Frame, area: Rect, left_width: u16) {
         let t = self.t();
@@ -268,7 +345,7 @@ impl App {
         if room < label_width {
             return;
         }
-        let bar_width = (room - label_width).min(12);
+        let bar_width = (room - label_width).min(VOLUME_BAR);
         let [_, label_area, bar] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(label_width), Constraint::Length(bar_width)])
                 .areas(area);
@@ -288,13 +365,6 @@ impl App {
             })
             .collect();
         frame.render_widget(Line::from(cells), bar);
-    }
-
-    /// The track line (sliding when it's too long) and the seek bar under
-    /// it; on the radio, the station and how long it's been on air.
-    pub(crate) fn draw_track_seek(&mut self, frame: &mut Frame, track: Rect, seek: Rect) {
-        self.draw_track_line(frame, track, false);
-        self.draw_seek_or_live(frame, seek);
     }
 
     /// The track line in `track`, sliding when too long; `center` if it

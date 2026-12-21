@@ -4,7 +4,8 @@
 //! Computing one means decoding the whole file (a fraction of a second in
 //! a release build), so it happens on a background thread, once: the
 //! result is small (`BUCKETS` bytes per channel) and is cached in the
-//! library database.
+//! library database. The same pass works out the track's tempo (see
+//! `tempo`), cached there too.
 //!
 //! Each bucket holds the loudness of its slice of the track: the RMS
 //! ("root mean square", the average power, which follows how loud it
@@ -19,7 +20,10 @@ use std::{
     thread,
 };
 
+use lofty::{prelude::*, tag::ItemKey};
 use rodio::{Decoder, Source};
+
+use super::tempo::Tempo;
 
 /// Slices per channel. More than any seek bar is wide; drawing picks the
 /// loudest of the buckets under each column.
@@ -60,16 +64,46 @@ impl Waveform {
     }
 }
 
-/// Compute the waveform of `path` on a background thread.
-pub fn spawn(path: PathBuf) -> Receiver<Result<Waveform, String>> {
+/// What decoding a track tells.
+pub struct Analysis {
+    /// None if it wasn't asked for.
+    pub waveform: Option<Waveform>,
+    /// In BPM; None if it has no clear beat.
+    pub tempo: Option<f32>,
+}
+
+/// Compute the waveform and the tempo of `path` on a background thread;
+/// only the tempo, if there's a waveform already (`waveform` false).
+pub fn spawn(path: PathBuf, waveform: bool) -> Receiver<Result<Analysis, String>> {
     let (tx, rx) = channel();
     thread::spawn(move || {
-        let _ = tx.send(compute(&path));
+        let _ = tx.send(compute(&path, waveform));
     });
     rx
 }
 
-fn compute(path: &Path) -> Result<Waveform, String> {
+/// The tempo in the file's tags, if it makes sense. Some programs left
+/// the bitrate there: those are no use.
+fn tagged_tempo(path: &Path) -> Option<f32> {
+    let file = lofty::read_from_path(path).ok()?;
+    let bitrate = file.properties().audio_bitrate();
+    file.tags()
+        .iter()
+        .flat_map(|t| [t.get_string(ItemKey::Bpm), t.get_string(ItemKey::IntegerBpm)])
+        .flatten()
+        .find_map(|s| sensible_tempo(s, bitrate))
+}
+
+fn sensible_tempo(tag: &str, bitrate: Option<u32>) -> Option<f32> {
+    let bpm: f32 = tag.trim().replace(',', ".").parse().ok()?;
+    ((40.0..=250.0).contains(&bpm) && bitrate != Some(bpm as u32)).then_some(bpm)
+}
+
+fn compute(path: &Path, waveform: bool) -> Result<Analysis, String> {
+    let tagged = tagged_tempo(path);
+    if tagged.is_some() && !waveform {
+        return Ok(Analysis { waveform: None, tempo: tagged });
+    }
     let file = File::open(path).map_err(|e| e.to_string())?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     let mut builder = Decoder::builder()
@@ -81,6 +115,9 @@ fn compute(path: &Path) -> Result<Waveform, String> {
     }
     let decoder = builder.build().map_err(|e| e.to_string())?;
     let channels = decoder.channels().get() as usize;
+    let mut tempo = tagged.is_none().then(|| Tempo::new(decoder.sample_rate().get()));
+    // All the channels of a frame, for the tempo.
+    let mut mono = 0.0f32;
 
     // RMS of each block, per channel. A mono file's one channel is both
     // sides; past two channels (surround), the first two are left and right.
@@ -97,7 +134,12 @@ fn compute(path: &Path) -> Result<Waveform, String> {
             1 => sum_r += s * s,
             _ => {}
         }
+        mono += s;
         if i % channels == channels - 1 {
+            if let Some(t) = &mut tempo {
+                t.push(mono / channels as f32);
+            }
+            mono = 0.0;
             frames += 1;
             if frames == BLOCK {
                 blocks.push(((sum_l / BLOCK as f32).sqrt(), (sum_r / BLOCK as f32).sqrt()));
@@ -114,7 +156,10 @@ fn compute(path: &Path) -> Result<Waveform, String> {
     if blocks.is_empty() {
         return Err("no audio in it".into());
     }
-    Ok(from_blocks(&blocks))
+    Ok(Analysis {
+        waveform: waveform.then(|| from_blocks(&blocks)),
+        tempo: tagged.or_else(|| tempo?.bpm()),
+    })
 }
 
 /// Group blocks into `BUCKETS`, keeping the loudest of each group, and
@@ -168,6 +213,17 @@ mod tests {
         let w = from_blocks(&many);
         assert_eq!(w.left[1], 255);
         assert_eq!(w.left[0], 32);
+    }
+
+    #[test]
+    fn tempo_tags_that_make_no_sense() {
+        assert_eq!(sensible_tempo("128", Some(320)), Some(128.0));
+        assert_eq!(sensible_tempo(" 93,5 ", None), Some(93.5));
+        // The bitrate, not the tempo.
+        assert_eq!(sensible_tempo("128", Some(128)), None);
+        assert_eq!(sensible_tempo("320", Some(256)), None);
+        assert_eq!(sensible_tempo("0", None), None);
+        assert_eq!(sensible_tempo("fast", None), None);
     }
 
     #[test]

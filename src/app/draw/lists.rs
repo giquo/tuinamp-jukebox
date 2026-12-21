@@ -210,7 +210,14 @@ impl App {
         match self.playlist_tab {
             0 => {
                 let total = (self.playlist.total_ms() / 1000) as u32;
-                t!("{n} trk · {time} ", n = self.playlist.len(), time = hmmss(total))
+                let count = t!("{n} trk · {time} ", n = self.playlist.len(), time = hmmss(total));
+                // The BPM column's progress, while it's being filled.
+                let known = self.playlist.entries.iter().filter(|e| self.bpms.contains_key(&e.path)).count();
+                if self.bpm_column && known < self.playlist.len() {
+                    format!("{}· {count}", t!("{done}/{n} BPM ", done = known, n = self.playlist.len()))
+                } else {
+                    count
+                }
             }
             1 => t!("{n} playlists ", n = self.saved.len()),
             _ => {
@@ -329,6 +336,7 @@ impl App {
                     Constraint::Length(1),
                     Constraint::Fill(2),
                     artist_width,
+                    Constraint::Length(if self.bpm_column { 3 } else { 0 }),
                     Constraint::Length(time_w),
                 ];
                 let w = table_widths(inner.width, &cols, 1, 0);
@@ -350,6 +358,13 @@ impl App {
                         Cell::from(track_icon(self.g(), &e.path)).fg(t.dim),
                         if matched[i - shown.start] { title.fg(t.search).bold() } else { title },
                         Cell::from(artist).fg(t.muted),
+                        // The tempo as the file has it, not at the speed playing.
+                        Cell::from(match self.bpms.get(&e.path) {
+                            Some(Some(bpm)) => format!("{bpm:>3.0}"),
+                            Some(None) => "  —".into(),
+                            None => String::new(),
+                        })
+                        .fg(t.dim),
                         Cell::from(format!("{:>w$}", mmss(e.secs()), w = time_w as usize)).fg(t.dim),
                     ])
                     .style(stripe(t, i));

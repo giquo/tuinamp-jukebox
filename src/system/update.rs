@@ -3,7 +3,8 @@
 //!
 //! It only tells: the status line once per new version, and the About
 //! tab while this one is older. Nothing is downloaded or installed; the
-//! update comes the way Tuinamp was installed (winget, apt, the AppImage…).
+//! update comes the way Tuinamp was installed: `tuinamp update` does it
+//! (see `install`), or winget.
 //! `check_updates = false` in config.toml (Settings → General) turns it
 //! off. GitHub sees the request come from your IP, as any page you open.
 //!
@@ -61,7 +62,7 @@ pub fn to_tell(latest: Option<&str>, told: Option<&str>, current: &str) -> Optio
 }
 
 /// The latest release's version, without the "v" ("1.0.1"), or why not.
-fn fetch() -> Result<String, String> {
+pub fn fetch() -> Result<String, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
         // GitHub's API turns away requests that don't say who they are.

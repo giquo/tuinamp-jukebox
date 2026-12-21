@@ -820,6 +820,7 @@ impl App {
 
             A::Settings => self.open_settings(),
             A::NextVisualizer => self.next_visualizer(),
+            A::BpmColumn => self.toggle_bpm_column(),
             A::NextTheme => self.cycle_theme(),
             A::Help => self.open_help(),
             // Don't cut the music off by accident: ask first if it's playing.

@@ -64,6 +64,7 @@ impl App {
             self.sync_cover();
             dirty |= self.album_art.poll();
             self.sync_waveform();
+            dirty |= self.sync_bpm_column();
             self.poll_tag_save();
             dirty |= self.poll_update();
             self.sync_notification();
@@ -218,8 +219,85 @@ impl App {
         })
     }
 
-    /// Keep the seek bar's waveform for the current track: from the cache
-    /// if it's there, else computed in the background. One at a time, so
+    /// `␣ b`: the playlist's BPM column, shown or hidden.
+    pub(crate) fn toggle_bpm_column(&mut self) {
+        self.bpm_column = !self.bpm_column;
+        self.status = if self.bpm_column {
+            t!("BPM column on, in the playlist (␣ b hides it)")
+        } else {
+            t!("BPM column off")
+        }
+        .into();
+    }
+
+    /// While the playlist's BPM column shows: the tempo of its tracks, in
+    /// order, from the cache, or else worked out in the background one at
+    /// a time (with the waveform, if that isn't cached either). True when
+    /// one came in, so the screen shows it.
+    pub(crate) fn sync_bpm_column(&mut self) -> bool {
+        let mut came = false;
+        if let Some((path, rx)) = &self.bpm_job {
+            match rx.try_recv() {
+                Ok(result) => {
+                    let path = path.clone();
+                    self.bpm_job = None;
+                    came = true;
+                    match result {
+                        Ok(a) => {
+                            if let (Some(db), Some((mtime, size))) = (&self.db, fingerprint(&path)) {
+                                if let Some(w) = &a.waveform {
+                                    let _ = crate::library::db::save_waveform(db, &path, mtime, size, &w.to_bytes());
+                                }
+                                let _ = crate::library::db::save_tempo(db, &path, mtime, size, a.tempo);
+                            }
+                            self.bpms.insert(path, a.tempo);
+                        }
+                        Err(_) => {
+                            self.bpm_failed.insert(path);
+                        }
+                    }
+                }
+                Err(TryRecvError::Empty) => return false,
+                Err(TryRecvError::Disconnected) => self.bpm_job = None,
+            }
+        }
+        if !self.bpm_column {
+            return came;
+        }
+        // A few database lookups each tick at most (`BPM_LOOKUPS`), so a
+        // long playlist doesn't hold the screen up.
+        let playing = self.wave_job.as_ref().map(|(p, _)| p.clone());
+        let todo: Vec<PathBuf> = self
+            .playlist
+            .entries
+            .iter()
+            .map(|e| &e.path)
+            .filter(|p| !self.bpms.contains_key(*p) && !self.bpm_failed.contains(*p) && playing.as_ref() != Some(*p))
+            .take(BPM_LOOKUPS)
+            .cloned()
+            .collect();
+        for path in todo {
+            // Not there (an online song not downloaded yet): later.
+            let Some((mtime, size)) = fingerprint(&path) else {
+                self.bpm_failed.insert(path);
+                continue;
+            };
+            let cached = self.db.as_ref().and_then(|db| crate::library::db::load_tempo(db, &path, mtime, size));
+            if let Some(bpm) = cached {
+                self.bpms.insert(path, bpm);
+                came = true;
+                continue;
+            }
+            let has_wave =
+                self.db.as_ref().and_then(|db| crate::library::db::load_waveform(db, &path, mtime, size)).is_some();
+            self.bpm_job = Some((path.clone(), crate::audio::waveform::spawn(path, !has_wave)));
+            break;
+        }
+        came
+    }
+
+    /// Keep the seek bar's waveform and the tempo for the current track:
+    /// from the cache if they're there, else computed in the background. One at a time, so
     /// skipping through tracks quickly doesn't start a pile of decoders;
     /// a finished one is cached even if the track has changed meanwhile.
     pub(crate) fn sync_waveform(&mut self) {
@@ -233,12 +311,19 @@ impl App {
                     let path = path.clone();
                     self.wave_job = None;
                     match result {
-                        Ok(w) => {
+                        Ok(a) => {
                             if let (Some(db), Some((mtime, size))) = (&self.db, fingerprint(&path)) {
-                                let _ = crate::library::db::save_waveform(db, &path, mtime, size, &w.to_bytes());
+                                if let Some(w) = &a.waveform {
+                                    let _ = crate::library::db::save_waveform(db, &path, mtime, size, &w.to_bytes());
+                                }
+                                let _ = crate::library::db::save_tempo(db, &path, mtime, size, a.tempo);
                             }
+                            self.bpms.insert(path.clone(), a.tempo);
                             if Some(&path) == current.as_ref() {
-                                self.waveform = Some((path, w));
+                                self.tempo = Some((path.clone(), a.tempo));
+                                if let Some(w) = a.waveform {
+                                    self.waveform = Some((path, w));
+                                }
                             }
                         }
                         Err(_) => self.wave_failed = Some(path),
@@ -249,16 +334,29 @@ impl App {
             }
         }
         let Some(path) = current else { return };
-        let shown = self.waveform.as_ref().is_some_and(|(p, _)| *p == path);
-        if shown || self.wave_failed.as_ref() == Some(&path) {
+        let has_wave = self.waveform.as_ref().is_some_and(|(p, _)| *p == path);
+        let has_tempo = self.tempo.as_ref().is_some_and(|(p, _)| *p == path);
+        if (has_wave && has_tempo) || self.wave_failed.as_ref() == Some(&path) {
             return;
         }
-        let cached = self.db.as_ref().zip(fingerprint(&path)).and_then(|(db, (mtime, size))| {
-            crate::library::db::load_waveform(db, &path, mtime, size)
-        });
-        match cached.as_deref().and_then(crate::audio::waveform::Waveform::from_bytes) {
-            Some(w) => self.waveform = Some((path, w)),
-            None => self.wave_job = Some((path.clone(), crate::audio::waveform::spawn(path))),
+        let (wave, tempo) = match self.db.as_ref().zip(fingerprint(&path)) {
+            Some((db, (mtime, size))) => (
+                crate::library::db::load_waveform(db, &path, mtime, size),
+                crate::library::db::load_tempo(db, &path, mtime, size),
+            ),
+            None => (None, None),
+        };
+        let wave = wave.as_deref().and_then(crate::audio::waveform::Waveform::from_bytes);
+        let missing = (!has_wave && wave.is_none(), !has_tempo && tempo.is_none());
+        if let Some(w) = wave {
+            self.waveform = Some((path.clone(), w));
+        }
+        if let Some(bpm) = tempo {
+            self.bpms.insert(path.clone(), bpm);
+            self.tempo = Some((path.clone(), bpm));
+        }
+        if missing != (false, false) {
+            self.wave_job = Some((path.clone(), crate::audio::waveform::spawn(path, missing.0)));
         }
     }
 

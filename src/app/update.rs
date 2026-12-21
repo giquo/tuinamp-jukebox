@@ -47,7 +47,11 @@ impl App {
         else {
             return;
         };
-        let note = t!("Tuinamp {version} is out · Space , → About", version = latest);
+        let note = t!(
+            "Tuinamp {version} is out · to update: {command}",
+            version = latest,
+            command = crate::system::install::update_command()
+        );
         if self.scan_rx.is_some() && self.startup_note.is_none() {
             self.startup_note = Some(note);
         } else {

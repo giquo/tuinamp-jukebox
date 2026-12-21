@@ -72,17 +72,10 @@ const MOBILE_MIN_ART_ROWS: u16 = 7;
 /// the transport bar across the bottom: see `draw_np_wide`.
 const WIDE_MIN_WIDTH: u16 = 90;
 const WIDE_MIN_ROWS: u16 = 22;
-/// The waveform in the wide layout: a row taller than the Player's.
-const WIDE_SEEK_ROWS: u16 = SEEK_ROWS + 1;
+/// The waveform in the wide layout, which has room for a taller one.
+const WIDE_SEEK_ROWS: u16 = 4;
 
 impl App {
-    /// The transport bar's height: the track, the seek bar and the
-    /// controls, plus the borders if the theme has them.
-    /// Two rows of seek bar, so the waveform shows.
-    pub fn bar_height(&self) -> u16 {
-        if self.t().base.is_none() { 6 } else { 4 }
-    }
-
     /// `g n`, or a tap on the transport bar's track: Now Playing; from
     /// there, back.
     pub fn go_now_playing(&mut self) {
@@ -155,8 +148,9 @@ impl App {
         }
         // Up next under the Player, which takes up to about half the
         // height (a taller one only blows the cover up).
-        if area.height >= PLAYER_HEIGHT + 2 * UP_NEXT_MIN_ROWS {
-            let player_h = (area.height * 45 / 100).clamp(PLAYER_HEIGHT, PLAYER_MAX_ROWS);
+        let min_h = player_height(area.width);
+        if area.height >= min_h + 2 * UP_NEXT_MIN_ROWS {
+            let player_h = (area.height * 45 / 100).clamp(min_h, PLAYER_MAX_ROWS);
             let [player, next] =
                 Layout::vertical([Constraint::Length(player_h), Constraint::Fill(1)]).areas(area);
             self.draw_player(frame, player);
@@ -228,7 +222,7 @@ impl App {
         self.draw_track_line(frame, track, true);
         if quality_row.height > 0 {
             let (bitrate, rate) = self.bitrate_rate();
-            let quality: Vec<String> = [bitrate, rate].into_iter().filter(|s| !s.is_empty()).collect();
+            let quality: Vec<String> = [bitrate, rate, self.bpm_label()].into_iter().filter(|s| !s.is_empty()).collect();
             frame.render_widget(Line::from(quality.join(" · ").fg(t.dim)).centered(), quality_row);
         }
 
@@ -346,17 +340,22 @@ impl App {
         last.push((toggle(t, self.eq_label(), self.eq.on), Some(Hit::Eq)));
         let (bitrate, rate) = self.bitrate_rate();
         let mut quality: Vec<String> = [bitrate, rate].into_iter().filter(|s| !s.is_empty()).collect();
+        let bpm = self.bpm_label();
         if !radio && self.speed != 1.0 {
             quality.push(format!("{}x", self.speed));
         }
         if !radio && self.ab.is_some() {
             quality.push("A-B".into());
         }
-        let quality = format!(" {}", quality.join(" · "));
         let vol_min = Span::raw(format!("{} ", self.volume_label())).width() + 5;
         let left_w: usize = last.iter().map(|(s, _)| s.width()).sum();
-        if left_w + Span::raw(quality.as_str()).width() + vol_min <= extras.width as usize {
-            last.push((quality.fg(t.dim), None));
+        // The tempo too, if it fits.
+        let without = format!(" {}", quality.join(" · "));
+        quality.push(bpm);
+        let with = format!(" {}", quality.iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · "));
+        let room = (extras.width as usize).saturating_sub(left_w + vol_min);
+        if let Some(q) = [with, without].into_iter().find(|q| Span::raw(q.as_str()).width() <= room) {
+            last.push((q.fg(t.dim), None));
         }
         let used = self.draw_hit_line(frame, extras, last, false);
         self.draw_volume_right(frame, extras, used);

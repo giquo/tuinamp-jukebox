@@ -1,6 +1,7 @@
 #!/bin/sh
 # Install Tuinamp from its latest release, with no Rust and nothing to
-# build: Linux (x86_64, arm64) and Termux on Android (aarch64).
+# build: Linux (x86_64, arm64) and Termux on Android (aarch64,
+# armv7).
 #
 #   curl -fsSL https://raw.githubusercontent.com/giquo/tuinamp-jukebox/master/get.sh | sh
 #
@@ -47,9 +48,13 @@ fi
 os=$(uname -s)
 arch=$(uname -m)
 if $termux; then
+    # What Termux itself is built for, if dpkg can say: a 64-bit processor
+    # may have a 32-bit Android, where uname still says aarch64.
+    arch=$(dpkg --print-architecture 2>/dev/null) || arch=$(uname -m)
     case $arch in
         aarch64 | arm64) asset_arch=android-aarch64 ;;
-        *) die "Termux on $arch: there's only an aarch64 build. Try: pkg install rust && cargo install tuinamp" ;;
+        arm | armv7* | armv8l) asset_arch=android-armv7 ;;
+        *) die "Termux on $arch: there are only aarch64 and armv7 builds. Try: pkg install rust && cargo install tuinamp" ;;
     esac
     [ -n "$prefix" ] || prefix=${PREFIX:?}
 elif [ "$os" = Linux ]; then

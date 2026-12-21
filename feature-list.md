@@ -19,12 +19,13 @@ below and in the [manuals](manuals/player.md).
 
 ### Music Player Panel
 Displays the track currently playing. On a tall screen it runs across the top, the width of
-the screen; on a shorter one it's a transport bar at the bottom (the track, two rows of
-waveform, the controls), and the whole Player is in Now Playing. (done, 0.13.0)
+the screen; on a shorter one it's a transport bar at the bottom (two rows of
+waveform, the track and the controls), and the whole Player is in Now Playing. (done, 0.13.0)
 
 #### Head unit
 - Show the current time of the playing track. Clicking it (or a key) cycles between **elapsed time** and **remaining time** (shown negative, e.g. `-02:47`).
 - Show the quality: bitrate in kbps (plus sample rate, e.g. `320 kbps · 44.1 kHz`; mark VBR).
+- Show the tempo in BPM under the sample rate, from the tags or worked out from the sound, local files and online songs. Not on the radio.
 - Show a bar visualization (spectrum analyzer via FFT), plus other views: peak caps, mirror (up/down and left/right), line, oscilloscope, VU meter, LED, dots, luminance, and off (the name in braille dots). (done, `␣ v` cycles them)
 - Show the track name (scroll/marquee if too long, Winamp style).
 - Show the album art, square and as tall as the visualizer: real pixels in kitty / Ghostty (kitty graphics protocol), half blocks elsewhere. (done)
@@ -39,7 +40,7 @@ waveform, the controls), and the whole Player is in Now Playing. (done, 0.13.0)
 - **Play/Pause**, toggles icon and action depending on whether the track is playing or paused.
 - **Stop**. Resets the position to 0; Play afterwards starts the same track from the beginning.
 - **Next track**, disabled if there isn't one.
-- **Position seek bar**: a waveform the width of the Player, three rows tall on top and two in the bar (both channels combined, played part highlighted), computed once per track in the background and cached in the library DB. Plain bar while it computes and on the radio.
+- **Position seek bar**: a waveform the width of the Player, two rows tall (both channels combined, played part highlighted), computed once per track in the background and cached in the library DB. Plain bar while it computes and on the radio.
 - The transport buttons and the volume in one row under the seek bar. (0.13.0)
 - **Volume bar**, with a clickable speaker button to mute/unmute.
 - **Shuffle** button.
