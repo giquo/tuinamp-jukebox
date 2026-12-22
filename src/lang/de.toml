@@ -592,6 +592,8 @@
 "discard" = "verwerfen"
 "dot bars" = "Punktbalken"
 "download broke off: {e}" = "Download abgebrochen: {e}"
+"downloaded" = "heruntergeladen"
+"downloading…" = "wird heruntergeladen…"
 "e.g. %track% - %title%" = "z. B. %track% - %title%"
 "each; Space y n switches" = "je eins; Space y n wechselt"
 "edit" = "bearbeiten"

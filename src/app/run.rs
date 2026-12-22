@@ -63,6 +63,7 @@ impl App {
             dirty |= self.poll_youtube();
             self.sync_cover();
             dirty |= self.album_art.poll();
+            dirty |= self.thumbs.poll();
             self.sync_waveform();
             dirty |= self.sync_bpm_column();
             self.poll_tag_save();

@@ -50,6 +50,12 @@ song with its site's logo. They can be saved in playlists like any track. In the
 results, a floppy disk marks the songs already downloaded and kept, and
 `…` the ones downloading.
 
+Under the results, if the screen is tall enough, a panel shows the
+selected song's picture (YouTube's thumbnail or SoundCloud's artwork) with
+its whole title, channel, length and link. It's fetched when the selection
+rests on a song for a moment. When the song plays, the middle of that
+picture is its album art in the Player and Now Playing.
+
 ### Playlists
 
 `Tab` while typing a search switches it to YouTube's playlists (the label
@@ -192,6 +198,9 @@ its site's logo, its size and when it last played, and the total:
 | `u` | Read the folder again |
 
 A deleted song is downloaded again the next time it plays.
+
+The songs' pictures are kept there too, and go with their songs. Those of
+songs you only looked at are deleted at startup once they're a day old.
 
 ---
 

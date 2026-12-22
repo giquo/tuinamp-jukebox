@@ -132,6 +132,7 @@ pub fn likes(user: &str) -> List {
         kind: ListKind::Likes,
         owner: String::new(),
         source: Source::Soundcloud,
+        art: None,
     }
 }
 
@@ -232,6 +233,7 @@ fn parse_lists(text: &str) -> Vec<List> {
                 kind: ListKind::Playlist,
                 owner: String::new(),
                 source: Source::Soundcloud,
+                art: None,
             })
         })
         .collect()
@@ -351,6 +353,13 @@ fn known_lines() -> HashMap<String, String> {
         .filter(|l| l.split('\t').count() >= 5)
         .filter_map(|l| Some((l.split('\t').nth(3)?.to_string(), l.to_string())))
         .collect()
+}
+
+/// The address of a song's artwork, if its line was kept with it.
+pub(super) fn known_art(id: &str) -> Option<String> {
+    let text = std::fs::read_to_string(known_path()).ok()?;
+    let line = text.lines().rev().find(|l| l.split('\t').next() == Some(id))?;
+    super::split_art(line.splitn(5, '\t').nth(4)?).0.map(String::from)
 }
 
 /// Keep a song's `SONG_LINE` (see `known_lines`). A song looked up is kept

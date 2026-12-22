@@ -10,6 +10,17 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- Pictures for YouTube and SoundCloud songs. The one selected in Online
+  shows under the results, whole, with its title, channel, length and
+  link; playlists found by a search show theirs too. It needs some height,
+  like the library's details.
+- The same picture, its middle square, is the album art in the Player and
+  Now Playing when an online song plays, where Larry stood before.
+- They're fetched in the background, once the selection rests on a song,
+  and kept in the cache next to the songs. Those of songs that weren't
+  downloaded go after a day, at startup.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added

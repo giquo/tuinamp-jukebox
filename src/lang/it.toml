@@ -592,6 +592,8 @@
 "discard" = "scarta"
 "dot bars" = "barre a punti"
 "download broke off: {e}" = "il download si è interrotto: {e}"
+"downloaded" = "scaricato"
+"downloading…" = "download in corso…"
 "e.g. %track% - %title%" = "es. %track% - %title%"
 "each; Space y n switches" = "uno ciascuno; Space y n cambia"
 "edit" = "modifica"

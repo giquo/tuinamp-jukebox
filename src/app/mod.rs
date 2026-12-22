@@ -469,6 +469,8 @@ pub(crate) struct App {
     pub(crate) find_letter: Option<bool>,
     /// The album view's covers.
     pub(crate) album_art: crate::ui::art::AlbumArt,
+    /// The pictures of the online songs selected.
+    pub(crate) thumbs: crate::ui::art::Thumbs,
 
     // ── saved playlists ──
     pub(crate) playlists_dir: PathBuf,
@@ -971,6 +973,7 @@ impl App {
             album_snap: false,
             find_letter: None,
             album_art: crate::ui::art::AlbumArt::new(),
+            thumbs: crate::ui::art::Thumbs::new(),
             playlists_dir: crate::playlist::saved::default_dir(&db_path),
             saved: crate::playlist::saved::list(&crate::playlist::saved::default_dir(&db_path)),
             playlist_name: None,

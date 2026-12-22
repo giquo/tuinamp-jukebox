@@ -144,6 +144,7 @@ pub fn fixed_lists() -> Vec<List> {
         kind,
         owner: String::new(),
         source: Source::Youtube,
+        art: None,
     };
     vec![
         list("LL", t!("Liked videos"), ListKind::Liked),
@@ -503,6 +504,7 @@ fn parse_lists(text: &str) -> Vec<List> {
                 kind: ListKind::Playlist,
                 owner: String::new(),
                 source: Source::Youtube,
+                art: None,
             })
         })
         .collect()
@@ -536,7 +538,7 @@ fn run_search_lists(query: &str) -> Result<Vec<List>, String> {
     let url = format!("https://www.youtube.com/results?search_query={}&sp=EgIQAw%3D%3D", url_encode(query));
     let out = yt_dlp()
         .args(["--flat-playlist", "--no-warnings", "--playlist-end", &RESULTS.to_string()])
-        .args(["--print", "%(id)s\t%(channel)s\t%(title)s"])
+        .args(["--print", "%(id)s\t%(channel)s\t%(thumbnails.-1.url)s\t%(title)s"])
         .arg(url)
         .output()
         .map_err(not_installed)?;
@@ -549,14 +551,15 @@ fn run_search_lists(query: &str) -> Result<Vec<List>, String> {
 fn parse_found_lists(text: &str) -> Vec<List> {
     text.lines()
         .filter_map(|line| {
-            let mut f = line.splitn(3, '\t');
-            let (id, owner, title) = (f.next()?, f.next()?, f.next()?);
+            let mut f = line.splitn(4, '\t');
+            let (id, owner, art, title) = (f.next()?, f.next()?, f.next()?, f.next()?);
             valid_list_id(id).then(|| List {
                 id: id.into(),
                 title: title.trim().into(),
                 kind: ListKind::Playlist,
                 owner: if owner == "NA" { String::new() } else { owner.into() },
                 source: Source::Youtube,
+                art: super::thumb::video_of(art),
             })
         })
         .collect()
@@ -624,15 +627,20 @@ mod tests {
     #[test]
     fn parses_your_playlists() {
         let got = parse_lists("LL\tLiked videos\nPLabc_DEF-12\tRoad trip \nbad id\tNope\nWL\tWatch later\n");
-        assert_eq!(got, vec![List { id: "PLabc_DEF-12".into(), title: "Road trip".into(), kind: ListKind::Playlist, owner: String::new(), source: Source::Youtube }]);
+        assert_eq!(got, vec![List { id: "PLabc_DEF-12".into(), title: "Road trip".into(), kind: ListKind::Playlist, owner: String::new(), source: Source::Youtube, art: None }]);
     }
 
     #[test]
     fn parses_found_playlists() {
-        let got = parse_found_lists("PLWvahZRxLnLPV5ECCHvmLuus6Tjmv4Oir\tGodrules\tBest Of\nbad id\tx\ty\nPL089D8AFA5E9ADEC1\tNA\tSongs \n");
+        let got = parse_found_lists(
+            "PLWvahZRxLnLPV5ECCHvmLuus6Tjmv4Oir\tGodrules\thttps://i.ytimg.com/vi/FGBhQbmPwH8/hq720.jpg?sqp=x\tBest Of\n\
+             bad id\tx\tNA\ty\nPL089D8AFA5E9ADEC1\tNA\tNA\tSongs \n",
+        );
         assert_eq!(got.len(), 2);
         assert_eq!((got[0].owner.as_str(), got[0].title.as_str()), ("Godrules", "Best Of"));
         assert_eq!((got[1].owner.as_str(), got[1].title.as_str()), ("", "Songs"));
+        assert_eq!(got[0].art.as_ref().map(|a| a.id.as_str()), Some("FGBhQbmPwH8"));
+        assert_eq!(got[1].art, None);
     }
 
     #[test]

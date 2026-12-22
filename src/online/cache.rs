@@ -9,6 +9,8 @@
 //! is made from its id anyway.) When a song was last played is the `.m4a`'s
 //! modified time: the app sets it each time the song is loaded (`touch`).
 //! That needs no database, and copying the folder elsewhere keeps it.
+//! A song's picture is `<id>.art` (see `thumb`), also for songs only
+//! looked at: those go like any leftover.
 
 use super::{Song, Source, TrackId, track_of};
 use std::{
@@ -142,12 +144,13 @@ pub fn remove(track: &TrackId) -> io::Result<()> {
 
 fn remove_in(dir: &Path, id: &str) -> io::Result<()> {
     let _ = std::fs::remove_file(info_path(dir, id));
+    let _ = std::fs::remove_file(dir.join(format!("{id}.art")));
     std::fs::remove_file(dir.join(format!("{id}.m4a")))
 }
 
 /// Delete the songs not played in `days` days, except those in `keep`.
-/// Also the leftovers: half-downloaded `.part` files and `.info`s without
-/// their song, once they're a day old. Returns how many songs went and
+/// Also the leftovers: half-downloaded `.part` files, and `.info`s and
+/// `.art`s without their song, once they're a day old. Returns how many songs went and
 /// how many bytes that freed.
 pub fn clean(days: u32, keep: &HashSet<TrackId>) -> (usize, u64) {
     let now = SystemTime::now();
@@ -176,7 +179,7 @@ fn clean_in(dir: &Path, source: Source, days: u32, keep: &HashSet<TrackId>, now:
         let name = e.file_name().to_string_lossy().into_owned();
         let stale = match name.rsplit_once('.') {
             Some((_, "part")) => true,
-            Some((id, "info")) => !dir.join(format!("{id}.m4a")).exists() && !kept(id),
+            Some((id, "info" | "art")) => !dir.join(format!("{id}.m4a")).exists() && !kept(id),
             _ => false,
         };
         let id = name.split('.').next().unwrap_or_default();
@@ -246,11 +249,23 @@ mod tests {
         put(&dir, "old________", 40, now);
         put(&dir, "kept_______", 40, now);
         put(&dir, "new________", 2, now);
+        // Pictures: of a song that goes, of one that stays, and of two only
+        // looked at, today and two days ago.
+        let art = |id: &str, days: u64| {
+            let path = dir.join(format!("{id}.art"));
+            std::fs::write(&path, b"x").unwrap();
+            File::options().write(true).open(&path).unwrap().set_modified(now - Duration::from_secs(days * 86400)).unwrap();
+        };
+        for (id, days) in [("old________", 40), ("new________", 2), ("seen_today_", 0), ("seen_before", 2)] {
+            art(id, days);
+        }
         let keep = HashSet::from([TrackId::new(Source::Youtube, "kept_______")]);
         assert_eq!(clean_in(&dir, Source::Youtube, 0, &keep, now), (0, 0), "0 days: never");
         assert_eq!(clean_in(&dir, Source::Youtube, 30, &keep, now), (1, 100));
         assert_eq!(ids(&cached_in(&dir, Source::Youtube)), ["new________", "kept_______"]);
         assert!(!info_path(&dir, "old________").exists());
+        let left = ["old________", "new________", "seen_today_", "seen_before"].map(|id| dir.join(format!("{id}.art")).exists());
+        assert_eq!(left, [false, true, true, false]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

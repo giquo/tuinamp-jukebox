@@ -10,8 +10,13 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Style, Stylize},
     text::{Line, Span},
-    widgets::{BorderType, Cell, List, ListItem, ListState, Row, Table, TableState},
+    widgets::{BorderType, Cell, List, ListItem, ListState, Paragraph, Row, Table, TableState, Wrap},
 };
+
+/// Rows of an online song's picture under the results: on most screens, and
+/// from `ONLINE_ART_TALL_FROM` rows for both.
+const ONLINE_ART_ROWS: (u16, u16) = (6, 9);
+const ONLINE_ART_TALL_FROM: u16 = 28;
 
 impl App {
     /// The search's results, or the songs of the list opened in My YouTube.
@@ -30,6 +35,7 @@ impl App {
             self.t()
         };
         let focused = matches!(self.focus, Focus::Library(_));
+        let area = self.draw_online_detail(frame, area);
         let found = self.yt_showing_found();
         let n = if found { self.yt_found.len() } else { self.yt_results.len() };
         let sel = self.yt_state.selected();
@@ -177,6 +183,72 @@ impl App {
                 first: shown.start,
             },
         ));
+    }
+
+    /// The selected song's (or found playlist's) picture and details, under
+    /// the results, if there's room for them. Returns what's left of `area`.
+    fn draw_online_detail(&mut self, frame: &mut Frame, area: Rect) -> Rect {
+        let t = self.t().clone();
+        let Some(sel) = self.yt_state.selected().filter(|_| area.height >= DETAIL_MIN_ROWS) else { return area };
+        let source = |s: crate::online::Source| s.name().to_string();
+        // Its picture, name, whose it is, facts, and its page.
+        let (art, title, by, facts, page) = if self.yt_showing_found() {
+            let Some(l) = self.yt_found.get(sel) else { return area };
+            (l.art.clone(), l.title.clone(), l.owner.clone(), vec![source(l.source), t!("playlist").to_string()], String::new())
+        } else {
+            let Some(s) = self.yt_results.get(sel) else { return area };
+            let mut facts = vec![source(s.track.source), mmss(s.secs as f64)];
+            if s.track.path().exists() {
+                facts.push(t!("downloaded").to_string());
+            } else if self.yt.is_fetching(&s.track) {
+                facts.push(t!("downloading…").to_string());
+            }
+            (Some(s.track.clone()), s.title.clone(), s.channel.clone(), facts, s.url.clone())
+        };
+        let rows = if area.height >= ONLINE_ART_TALL_FROM { ONLINE_ART_ROWS.1 } else { ONLINE_ART_ROWS.0 };
+        // YouTube's pictures are wide and SoundCloud's square, until it's
+        // in and tells.
+        let wide = art.as_ref().is_none_or(|a| a.source == crate::online::Source::Youtube);
+        let shape = if wide { (16, 9) } else { (1, 1) };
+        // The picture leaves most of the width to the text. Narrow (a
+        // phone), that makes it less tall: so is the panel, down to a long
+        // title's rows and two more.
+        let max_cols = |width: u16| width * 2 / 5;
+        let art_rows = crate::ui::art::shape_cells(shape, rows, max_cols(area.width.saturating_sub(2))).height;
+        let rows = rows.min(art_rows.max(5));
+        // The borders; without them, the free row over the transport bar
+        // when that's what follows (see `draw_panel`).
+        let frame_rows = if t.base.is_none() { 2 } else { u16::from(area.bottom() < self.body.bottom()) };
+        let [list, detail] =
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(rows + frame_rows)]).areas(area);
+        let inner = draw_panel(&t, frame, detail, self.body, false, panel(&t, "", false));
+
+        let max_cols = max_cols(inner.width);
+        let icon = self.g().source(art.as_ref().map_or(self.yt_query_source, |a| a.source));
+        let graphics = self.graphics.as_ref().filter(|_| !self.dialog_open());
+        let cover = art.as_ref().map_or(Some(None), |a| self.thumbs.get(a));
+        let size = match cover {
+            Some(Some(c)) => c.cells(inner.height, max_cols),
+            _ => crate::ui::art::shape_cells(shape, inner.height, max_cols),
+        };
+        let place = Rect { width: size.width, height: size.height, ..inner };
+        crate::app::views::album_view::draw_album_cover(&t, frame, place, size.height, 0, cover, graphics, icon);
+
+        let text = Rect { x: place.right() + 2, width: inner.width.saturating_sub(place.width + 2), ..inner };
+        // A long title takes two or three rows (wrapped at words, so with
+        // some to spare), the rest one each.
+        let (long, room) = (Line::from(title.as_str()).width(), text.width as usize);
+        let title_rows = if long <= room { 1 } else if long <= room * 3 / 2 { 2 } else { 3 };
+        let title = Paragraph::new(title).wrap(Wrap { trim: true }).fg(t.fg).bold();
+        let [name, rest] = Layout::vertical([Constraint::Length(title_rows), Constraint::Fill(1)]).areas(text);
+        frame.render_widget(title, name);
+        let mut lines = vec![Line::from(by.fg(t.muted)), Line::from(facts.join("  ·  ").fg(t.dim))];
+        // Its page only whole: half a link is no use.
+        if !page.is_empty() && page.len() <= text.width as usize {
+            lines.push(Line::from(page.fg(t.dim)));
+        }
+        frame.render_widget(Paragraph::new(lines), rest);
+        list
     }
 
     /// The playlists a search found: name and whose.

@@ -12,7 +12,7 @@ use std::{
         mpsc::{self, Receiver},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use std::cell::RefCell;
@@ -20,6 +20,7 @@ use std::num::NonZeroU16;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Sender, TryRecvError};
 
+use crate::online::{Source, TrackId};
 use image::{DynamicImage, RgbImage, imageops::FilterType};
 use lofty::{picture::PictureType, prelude::*};
 use ratatui::{
@@ -89,7 +90,7 @@ impl Graphics {
         }
     }
 
-    /// `source` (square) as an image that fits in `size` cells.
+    /// `source` as an image that fits in `size` cells.
     fn protocol(&self, source: &RgbImage, size: Size) -> Option<Protocol> {
         match self {
             Self::Terminal(picker) => picker
@@ -100,8 +101,8 @@ impl Graphics {
                 )
                 .ok(),
             Self::TmuxSixel { cell: (w, h), .. } => {
-                let (side, cells) = fit_sixel(size, (*w, *h))?;
-                let img = image::imageops::resize(source, side, side, FilterType::Triangle);
+                let ((width, height), cells) = fit_sixel(source.dimensions(), size, (*w, *h))?;
+                let img = image::imageops::resize(source, width, height, FilterType::Triangle);
                 // `false`: not wrapped to be passed through.
                 let mut sixel = Sixel::new(DynamicImage::ImageRgb8(img), cells, false).ok()?;
                 // It starts by erasing its cells with ECH, which makes tmux
@@ -136,18 +137,21 @@ impl Graphics {
     }
 }
 
-/// The pixels a side of the largest square sixel image in `size` cells of
-/// `cell` pixels, and the cells it takes up. Sixel goes in bands of six
+/// The pixels of the largest sixel image shaped like `source` in `size`
+/// cells of `cell` pixels, and the cells it takes up. Sixel goes in bands of six
 /// rows, and tmux counts the last one whole: a cell it reaches into is the
 /// image's, and writing there would make tmux erase the image.
-fn fit_sixel(size: Size, (w, h): (u16, u16)) -> Option<(u32, Size)> {
+fn fit_sixel(source: (u32, u32), size: Size, (w, h): (u16, u16)) -> Option<((u32, u32), Size)> {
     const BAND: u32 = 6;
     let (w, h) = (w as u32, h as u32);
     let tall = size.height as u32 * h;
-    let side = (size.width as u32 * w).min(tall - tall % BAND);
-    (side > 0).then(|| {
-        let rows = side.next_multiple_of(BAND).div_ceil(h);
-        (side, Size::new(side.div_ceil(w) as u16, rows as u16))
+    let (room_w, room_h) = (size.width as u32 * w, tall - tall % BAND);
+    // As wide as there's room, or as tall if that's too tall.
+    let height = (room_w * source.1 / source.0.max(1)).min(room_h);
+    let width = (height * source.0 / source.1.max(1)).min(room_w);
+    (width > 0 && height > 0).then(|| {
+        let rows = height.next_multiple_of(BAND).div_ceil(h);
+        ((width, height), Size::new(width.div_ceil(w) as u16, rows as u16))
     })
 }
 
@@ -320,6 +324,16 @@ pub struct Cover {
 type Drawn = (Size, (u16, u16), Protocol);
 
 impl Cover {
+    fn new(source: RgbImage) -> Self {
+        Self { source, fitted: RefCell::new(None), graphics: RefCell::new(None) }
+    }
+
+    /// The cells it takes in its own shape, `rows` tall or less if that'd
+    /// be over `max_cols` wide.
+    pub fn cells(&self, rows: u16, max_cols: u16) -> Size {
+        shape_cells(self.source.dimensions(), rows, max_cols)
+    }
+
     /// Paint filling `area`: with `graphics`, as an image; else in half
     /// blocks, `width × 2·height` pixels.
     pub fn render(&self, area: Rect, buf: &mut Buffer, graphics: Option<&Graphics>) {
@@ -376,6 +390,17 @@ impl Cover {
     }
 }
 
+/// The cells, twice as tall as wide, a `w × h` picture takes: `rows` tall,
+/// or less if that'd be over `max_cols` wide.
+pub fn shape_cells((w, h): (u32, u32), rows: u16, max_cols: u16) -> Size {
+    let (w, h) = (w.max(1), h.max(1));
+    let cols = (rows as u32 * 2 * w).div_ceil(h);
+    if cols <= max_cols as u32 {
+        return Size::new(cols as u16, rows);
+    }
+    Size::new(max_cols, (max_cols as u32 * h / (2 * w)).min(rows as u32) as u16)
+}
+
 fn rgb([r, g, b]: [u8; 3]) -> Color {
     Color::Rgb(r, g, b)
 }
@@ -398,13 +423,106 @@ fn load(track: &Path) -> Option<Cover> {
 
 /// The art shrunk to `size` pixels a side.
 fn load_at(track: &Path, size: u32) -> Option<Cover> {
+    if let Some(track) = crate::online::track_of(track) {
+        let img = online_picture(&track)?;
+        // The middle square: music videos often have the album's cover there.
+        let side = img.width().min(img.height());
+        let img = img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side);
+        return Some(Cover::new(img.thumbnail_exact(size, size).into_rgb8()));
+    }
     let bytes = embedded(track).or_else(|| from_folder(track))?;
     let img = image::load_from_memory(&bytes).ok()?;
-    Some(Cover {
-        source: img.thumbnail_exact(size, size).into_rgb8(),
-        fitted: RefCell::new(None),
-        graphics: RefCell::new(None),
-    })
+    Some(Cover::new(img.thumbnail_exact(size, size).into_rgb8()))
+}
+
+/// A YouTube thumbnail or a SoundCloud artwork, fetched if need be.
+fn online_picture(track: &TrackId) -> Option<DynamicImage> {
+    let img = image::load_from_memory(&crate::online::thumb::load(track)?).ok()?;
+    // YouTube's smaller ones are 4:3, a wide picture between black bars.
+    let (w, h) = (img.width(), img.height());
+    if track.source == Source::Youtube && w * 3 == h * 4 {
+        let wide = w * 9 / 16;
+        return Some(img.crop_imm(0, (h - wide) / 2, w, wide));
+    }
+    Some(img)
+}
+
+/// Pixels an online picture is kept at, whole: it goes in a panel.
+const THUMB_SOURCE: (u32, u32) = (512, 288);
+
+/// Online pictures kept; past it, all but the one showing go (they're on
+/// disk).
+const THUMB_KEEP: usize = 8;
+
+/// How long the selection rests on a song before its picture is fetched,
+/// so moving down a list doesn't fetch them all.
+const THUMB_AFTER: Duration = Duration::from_millis(250);
+
+/// Fetched at once, at most.
+const THUMB_JOBS: usize = 3;
+
+/// One that couldn't be had is asked for again after this long.
+const THUMB_RETRY: Duration = Duration::from_secs(60);
+
+/// The pictures of the online songs selected, whole (the Player's are
+/// square), fetched in the background.
+pub struct Thumbs {
+    /// Each with when it came in (or failed to).
+    covers: HashMap<TrackId, (Option<Cover>, Instant)>,
+    pending: HashSet<TrackId>,
+    /// The one showing, and since when.
+    wanted: Option<(TrackId, Instant)>,
+    tx: Sender<(TrackId, Option<Cover>)>,
+    rx: Receiver<(TrackId, Option<Cover>)>,
+}
+
+impl Thumbs {
+    pub fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self { covers: HashMap::new(), pending: HashSet::new(), wanted: None, tx, rx }
+    }
+
+    /// The picture of `track`, now showing: `None` while it isn't in,
+    /// `Some(None)` if there's none. `poll` gets it.
+    pub fn get(&mut self, track: &TrackId) -> Option<Option<&Cover>> {
+        if self.wanted.as_ref().is_none_or(|(t, _)| t != track) {
+            self.wanted = Some((track.clone(), Instant::now()));
+            if self.covers.get(track).is_some_and(|(c, at)| c.is_none() && at.elapsed() > THUMB_RETRY) {
+                self.covers.remove(track);
+            }
+        }
+        self.covers.get(track).map(|(c, _)| c.as_ref())
+    }
+
+    /// Every tick: take in what's ready, and start on the one showing if
+    /// the selection has rested on it. Returns whether any came in.
+    pub fn poll(&mut self) -> bool {
+        let mut any = false;
+        while let Ok((track, cover)) = self.rx.try_recv() {
+            self.pending.remove(&track);
+            if self.covers.len() >= THUMB_KEEP {
+                let shown = self.wanted.as_ref().map(|(t, _)| t);
+                self.covers.retain(|t, _| Some(t) == shown);
+            }
+            self.covers.insert(track, (cover, Instant::now()));
+            any = true;
+        }
+        if let Some((track, since)) = &self.wanted
+            && !self.covers.contains_key(track)
+            && !self.pending.contains(track)
+            && self.pending.len() < THUMB_JOBS
+            && (since.elapsed() >= THUMB_AFTER || crate::online::thumb::is_cached(track))
+        {
+            self.pending.insert(track.clone());
+            let (track, tx) = (track.clone(), self.tx.clone());
+            thread::spawn(move || {
+                let (w, h) = THUMB_SOURCE;
+                let cover = online_picture(&track).map(|img| Cover::new(img.thumbnail(w, h).into_rgb8()));
+                let _ = tx.send((track, cover));
+            });
+        }
+        any
+    }
 }
 
 /// The front cover from the file's tags, or else the first picture there.
@@ -529,7 +647,7 @@ mod tests {
 
     fn cover() -> Cover {
         let img = RgbImage::from_fn(SOURCE, SOURCE, |x, y| image::Rgb([x as u8, y as u8, 128]));
-        Cover { source: img, fitted: RefCell::new(None), graphics: RefCell::new(None) }
+        Cover::new(img)
     }
 
     #[test]
@@ -589,16 +707,27 @@ mod tests {
     #[test]
     fn sixel_bands_stay_in_the_cells_taken() {
         // 112 pixels are 7 rows of 16, but 19 bands, 114 pixels, reach an eighth.
-        assert_eq!(fit_sixel(Size::new(16, 8), (7, 16)), Some((112, Size::new(16, 8))));
-        assert_eq!(fit_sixel(Size::new(16, 7), (7, 16)), Some((108, Size::new(16, 7))));
-        assert_eq!(fit_sixel(Size::new(0, 7), (7, 16)), None);
+        assert_eq!(fit_sixel((1, 1), Size::new(16, 8), (7, 16)), Some(((112, 112), Size::new(16, 8))));
+        assert_eq!(fit_sixel((1, 1), Size::new(16, 7), (7, 16)), Some(((108, 108), Size::new(16, 7))));
+        assert_eq!(fit_sixel((1, 1), Size::new(0, 7), (7, 16)), None);
         for (cols, rows) in (1..60).flat_map(|c| (1..30).map(move |r| (c, r))) {
             for (w, h) in [(7, 16), (8, 17), (10, 20), (13, 29)] {
-                let (side, cells) = fit_sixel(Size::new(cols, rows), (w, h)).expect("fits");
-                assert!(cells.width <= cols && cells.height <= rows);
-                assert!(side.next_multiple_of(6) <= cells.height as u32 * h as u32);
+                for shape in [(512, 512), (512, 288)] {
+                    let ((_, height), cells) = fit_sixel(shape, Size::new(cols, rows), (w, h)).expect("fits");
+                    assert!(cells.width <= cols && cells.height <= rows);
+                    assert!(height.next_multiple_of(6) <= cells.height as u32 * h as u32);
+                }
             }
         }
+    }
+
+    #[test]
+    fn pictures_keep_their_shape() {
+        assert_eq!(shape_cells((512, 288), 9, 80), Size::new(32, 9));
+        assert_eq!(shape_cells((288, 288), 6, 80), Size::new(12, 6));
+        // Narrow: less tall instead.
+        assert_eq!(shape_cells((512, 288), 6, 16), Size::new(16, 4));
+        assert_eq!(fit_sixel((512, 288), Size::new(32, 9), (8, 16)), Some(((256, 144), Size::new(32, 9))));
     }
 
     #[test]

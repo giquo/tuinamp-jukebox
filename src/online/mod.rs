@@ -42,6 +42,7 @@
 mod cache;
 pub mod soundcloud;
 mod source;
+pub mod thumb;
 pub mod youtube;
 
 pub use cache::{Cached, cached, clean, link_of, remember, remember_song, remove, size, touch};
@@ -67,7 +68,9 @@ const RESULTS: usize = 25;
 /// What `--print` asks for each song: tab-separated, the title last as
 /// it's the one that could have a tab in it. Playlists give the uploader
 /// where a search gives the channel (and SoundCloud only the uploader).
-const SONG_LINE: &str = "%(id)s\t%(duration)s\t%(channel,uploader)s\t%(webpage_url)s\t%(title)s";
+/// Before the title, its picture's address (see `thumb`).
+const SONG_LINE: &str =
+    "%(id)s\t%(duration)s\t%(channel,uploader)s\t%(webpage_url)s\t%(thumbnails.-1.url)s\t%(title)s";
 
 /// One search result.
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +96,8 @@ pub struct List {
     /// Whose it is, for playlists a search found; empty for your own.
     pub owner: String,
     pub source: Source,
+    /// The video whose thumbnail it shows, for playlists a search found.
+    pub art: Option<TrackId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -475,12 +480,23 @@ fn run_lookup(source: Source, url: &str) -> Result<Vec<Song>, String> {
     Ok(songs)
 }
 
+/// The picture's address and the title, the end of a `SONG_LINE`. Lines
+/// kept by older versions (see `soundcloud`) have no address.
+fn split_art(rest: &str) -> (Option<&str>, &str) {
+    match rest.split_once('\t') {
+        Some((url, title)) if url.starts_with("https://") => (Some(url), title),
+        Some(("NA", title)) => (None, title),
+        _ => (None, rest),
+    }
+}
+
 /// `SONG_LINE`s, from `source`.
 fn parse_results(source: Source, text: &str) -> Vec<Song> {
     text.lines()
         .filter_map(|line| {
             let mut f = line.splitn(5, '\t');
             let (id, secs, channel, url, title) = (f.next()?, f.next()?, f.next()?, f.next()?, f.next()?);
+            let (art, title) = split_art(title);
             // Live streams have no duration ("NA"), and can't be fetched
             // as a file anyway; nor can SoundCloud's previews.
             let secs = secs.parse::<f64>().ok().filter(|&s| source.playable(s))? as u32;
@@ -488,6 +504,9 @@ fn parse_results(source: Source, text: &str) -> Vec<Song> {
                 return None;
             }
             let track = TrackId::new(source, id);
+            if let Some(art) = art {
+                thumb::note_address(&track, art);
+            }
             Some(Song {
                 url: if url.starts_with("https://") { url.into() } else { track.url() },
                 track,
@@ -593,10 +612,10 @@ mod tests {
     fn parses_print_lines() {
         let got = parse_results(
             Source::Youtube,
-            "FGBhQbmPwH8\t322\tDaft Punk\thttps://www.youtube.com/watch?v=FGBhQbmPwH8\tDaft Punk - One More Time\n\
+            "FGBhQbmPwH8\t322\tDaft Punk\thttps://www.youtube.com/watch?v=FGBhQbmPwH8\thttps://i.ytimg.com/vi/FGBhQbmPwH8/hq720.jpg\tDaft Punk - One More Time\n\
              live1234567\tNA\tSomeone\tNA\tA live stream\n\
              bad\t10\tX\tNA\tToo short an id\n\
-             A2VpR8HahKc\t321.0\tNA\tNA\tTitle\twith a tab\n",
+             A2VpR8HahKc\t321.0\tNA\tNA\tNA\tTitle\twith a tab\n",
         );
         assert_eq!(
             got,
@@ -629,6 +648,10 @@ mod tests {
         assert_eq!(got[0].track, TrackId::new(Source::Soundcloud, "482248920"));
         assert_eq!((got[0].channel.as_str(), got[0].secs), ("HephestosMusic", 238));
         assert_eq!(got[0].url, "https://soundcloud.com/hephestosmusic/super-mario-world-game-over");
+        // Those lines are as older versions kept them, without the picture's
+        // address; now it's before the title.
+        assert_eq!(split_art("Super Mario World Game Over"), (None, "Super Mario World Game Over"));
+        assert_eq!(split_art("https://i1.sndcdn.com/a-original.jpg\tGame Over"), (Some("https://i1.sndcdn.com/a-original.jpg"), "Game Over"));
     }
 
     /// A download into a fresh folder of its own, and a way to "download"

@@ -202,6 +202,9 @@ and fix them here.
   the usual background, white on red if you've liked it (from Liked videos, loaded in the
   background and kept in `~/.cache/tuinamp/youtube-liked.txt`). Liking from the app: not
   done (yt-dlp only reads; YouTube's web API didn't report likes reliably when tried).
+- Done: pictures (YouTube's thumbnails, SoundCloud's artworks): the selected song's in a
+  panel under the results, and its middle square as the album art when it plays. Kept in the
+  cache as `<id>.art`.
 - Done: SoundCloud too, as a second source in the same tab, renamed Online. `Tab` while
   typing the search goes YouTube → YouTube's playlists → SoundCloud. Songs come as AAC
   in fragmented MP4 over HLS (yt-dlp's own downloader, no ffmpeg), play while they
