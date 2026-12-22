@@ -59,6 +59,8 @@ doesn't.
   → [Radio manual](manuals/radio.md)
 - **Online** (optional, needs yt-dlp): search YouTube (songs or
   playlists) and SoundCloud, paste links, play while it downloads.
+  The selected song's thumbnail shows under the results, and it's the
+  album art when it plays.
   Signed in to YouTube through your browser: your likes, Watch later,
   playlists, your subscriptions' latest videos and your history, and a
   heart in the Player for the songs you've liked. A SoundCloud user's
