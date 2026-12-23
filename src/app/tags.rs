@@ -351,6 +351,7 @@ impl App {
             mv(p);
         }
         self.lib = Library::new(tracks);
+        self.np_tags = None;
         let album_open = self.browser.album_open;
         self.browser.reload(&self.lib);
         self.visual = None;

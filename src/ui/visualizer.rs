@@ -151,6 +151,11 @@ pub struct Visualizer {
     last: Instant,
 }
 
+/// The small visualizer's bars (the wide Now Playing's), one an octave
+/// or so, and the columns they take with a free one between each.
+pub const MINI_BARS: usize = 10;
+pub const MINI_WIDTH: u16 = MINI_BARS as u16 * 2 - 1;
+
 /// Eighths of a cell, filled from the bottom.
 const LOWER: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
 /// Eighths of a cell, filled from the left.
@@ -197,6 +202,22 @@ impl Visualizer {
             Mode::Dots => self.draw_dot_bars(t, buf, area, bars, &[0, 1, 2, 3]),
             Mode::Lumi => draw_lumi(t, buf, area, bars),
             Mode::Off => {}
+        }
+        moving
+    }
+
+    /// The small visualizer in `area`: `bars` (MINI_BARS of them) a column
+    /// each with a free one between, whatever look is chosen. Returns
+    /// whether a peak is still falling.
+    pub fn draw_mini(&mut self, t: &Theme, buf: &mut Buffer, area: Rect, bars: &[f32]) -> bool {
+        let dt = self.last.elapsed().as_secs_f32().min(0.25);
+        self.last = Instant::now();
+        if area.height == 0 {
+            return false;
+        }
+        let moving = self.update_peaks(bars, dt);
+        for (i, (&v, &peak)) in bars.iter().zip(&self.peaks).enumerate() {
+            bar_column(t, buf, area, area.x + 2 * i as u16, v, peak);
         }
         moving
     }

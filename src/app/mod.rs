@@ -453,6 +453,9 @@ pub(crate) struct App {
     /// The album view is narrow: each album's details over its tracks
     /// instead of beside them (see `album_view`).
     pub(crate) album_stacked: bool,
+    /// The year, genre and format of the track with that path, for the
+    /// wide Now Playing.
+    pub(crate) np_tags: Option<(PathBuf, Vec<String>)>,
     /// How far Now Playing's Up next is scrolled.
     pub(crate) np_offset: usize,
     /// The last frame had the whole Player on top (a tall screen), not
@@ -966,6 +969,7 @@ impl App {
             album_offset: 0,
             album_grid: Default::default(),
             album_stacked: false,
+            np_tags: None,
             np_offset: 0,
             player_top: false,
             saved_preview: None,

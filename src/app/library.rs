@@ -19,6 +19,7 @@ impl App {
                     // No tracks: nothing changed, the library loaded is right.
                     if let Some(tracks) = tracks {
                         self.lib = Library::new(tracks);
+                        self.np_tags = None;
                         self.browser.reload(&self.lib);
                         self.visual = None;
                     }

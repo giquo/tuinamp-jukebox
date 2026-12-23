@@ -15,15 +15,17 @@
 //!   │▶2 …             │
 //! ```
 //!
-//! On a wide screen the art sits left, Up next and the visualizer right,
-//! and the transport bar runs under all of it (`draw_np_wide`):
+//! On a wide screen the art sits left and Up next right, and under both
+//! the waveform, with the track centered below it, the buttons either side
+//! and a small visualizer next to the track (`draw_np_wide`):
 //!
 //! ```text
 //!   ┌ art ──┐ ┌ Up next ───────────┐
 //!   │       │ │                    │
-//!   │       │ ├ visualizer ────────┤
 //!   └───────┘ └────────────────────┘
-//!   track · waveform seek · controls
+//!   waveform seek
+//!   ⇄ ⏮ ⏸ ⏹ ⏭ ↻      title · artist · album      ▂▅▇▃  Vol
+//!                                                        EQ
 //! ```
 //!
 //! On a phone held upright (narrow and tall), the art goes big on top,
@@ -43,6 +45,7 @@
 //! ```
 
 use crate::app::*;
+use crate::ui::visualizer::{MINI_BARS, MINI_WIDTH};
 use crate::ui::widgets::*;
 use crate::util::*;
 
@@ -68,12 +71,17 @@ const MOBILE_FIXED_ROWS: u16 = 8 + SEEK_ROWS;
 /// The smallest the art gets on a phone: Larry's box.
 const MOBILE_MIN_ART_ROWS: u16 = 7;
 /// Wide: from this width and this many rows (the sidebar is hidden there),
-/// the art and Up next sit side by side, the visualizer under Up next and
-/// the transport bar across the bottom: see `draw_np_wide`.
+/// the art and Up next sit side by side and the transport bar goes across
+/// the bottom: see `draw_np_wide`.
 const WIDE_MIN_WIDTH: u16 = 90;
 const WIDE_MIN_ROWS: u16 = 22;
 /// The waveform in the wide layout, which has room for a taller one.
-const WIDE_SEEK_ROWS: u16 = 4;
+const WIDE_SEEK_ROWS: u16 = 3;
+/// The track's lines under the waveform: title, artist and album, details.
+const WIDE_INFO_ROWS: u16 = 3;
+/// The narrowest the track can be between the buttons; with less, they go
+/// on a row under it.
+const WIDE_INFO_MIN_WIDTH: u16 = 32;
 
 impl App {
     /// `g n`, or a tap on the transport bar's track: Now Playing; from
@@ -167,81 +175,224 @@ impl App {
     }
 
     /// Now Playing wide (the sidebar hidden, see `draw_bottom`): the album
-    /// art on the left with the track and bitrate under it, Up next beside
-    /// it with the visualizer under that, and the waveform and the
-    /// controls across the bottom. No panel backgrounds: everything sits
-    /// on the screen's own, with padding around and between the parts.
+    /// art on the left, Up next beside it, and across the bottom the waveform, the track and the controls (see
+    /// `draw_np_bar`). No panel backgrounds: everything sits on the
+    /// screen's own, with padding around and between the parts.
     ///
     /// ```text
     ///   ┌ art ──┐   ┌ Up next ───────────────┐
     ///   │       │   │                        │
-    ///   │       │   ├ visualizer ────────────┤
     ///   └───────┘   └────────────────────────┘
-    ///   track
-    ///   ▁▃▅▇▆▄▂▁▃▅▇█▇▅▃▂▁▂▄▆▇▆▄▃▁▂▃▅▆▄▂▁▃▅▇▅
-    ///   ⏮  ⏸  ⏹  ⏭      ⇄  ↻  EQ          Vol ███
+    ///   2:22 ▁▃▅▇▆▄▂▁▃▅▇█▇▅▃▂▁▂▄▆▇▆▄▃▁▂▃▅▆▄▂▁▃▅▇▅ 4:47
+    ///                          Title
+    ///    ⇄ ⏮ ⏸ ⏹ ⏭ ↻      Artist — Album     ▂▅▇▃▂  Vol ███
+    ///                  1988 · FLAC · 961 kbps          EQ
     /// ```
     fn draw_np_wide(&mut self, frame: &mut Frame, area: Rect) {
-        let t = self.t();
         // Two columns and a row of padding around everything.
         let area = area.inner(Margin::new(2, 1));
+        // The buttons go either side of the track, both sides as wide so
+        // it's centered on the screen; without room, on a row under it.
+        let side = self.np_side_width();
+        let beside = area.width >= 2 * side + WIDE_INFO_MIN_WIDTH + 4;
+        let bar_rows = WIDE_SEEK_ROWS + 1 + WIDE_INFO_ROWS + u16::from(!beside);
         let [main, _, bottom] = Layout::vertical([
             Constraint::Fill(1),
             Constraint::Length(1),
-            Constraint::Length(WIDE_SEEK_ROWS + 1),
+            Constraint::Length(bar_rows),
         ])
         .areas(area);
-        // The art: square, at most two fifths of the width. Under it the
-        // track's title and the bitrate, a row apart, if the art leaves room.
+        // The art: square, at most two fifths of the width, centered in its
+        // column.
         let left_w = (main.height * 2).min(main.width * 2 / 5);
         let [left, right] = Layout::horizontal([Constraint::Length(left_w), Constraint::Fill(1)])
             .spacing(3)
             .areas(main);
-        let art_rows = (left.width / 2).min(left.height.saturating_sub(3));
-        // The art with its lines under it, as one block centered in the column.
-        let [_, group, _] = Layout::vertical([
+        let art_rows = (left.width / 2).min(left.height);
+        let [_, art, _] = Layout::vertical([
             Constraint::Fill(1),
-            Constraint::Length(art_rows + 3),
+            Constraint::Length(art_rows),
             Constraint::Fill(1),
         ])
         .areas(left);
-        let [art, _, track, quality_row, _] = Layout::vertical([
-            Constraint::Length(art_rows),
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Fill(1),
-        ])
-        .areas(group);
         let larry = self.radio_resume.is_some() || self.cover.is_none();
         let art_w = (art_rows * 2 + u16::from(larry)).min(left.width);
         let [_, cover, _] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(art_w), Constraint::Fill(1)]).areas(art);
         self.hits.push((left, Hit::Panel(Focus::Player)));
         self.draw_art(frame, cover);
-        self.draw_track_line(frame, track, true);
-        if quality_row.height > 0 {
-            let (bitrate, rate) = self.bitrate_rate();
-            let quality: Vec<String> = [bitrate, rate, self.bpm_label()].into_iter().filter(|s| !s.is_empty()).collect();
-            frame.render_widget(Line::from(quality.join(" · ").fg(t.dim)).centered(), quality_row);
-        }
 
-        // Up next above the visualizer, which takes two fifths of the column.
-        let [next, _, viz] = Layout::vertical([
-            Constraint::Fill(1),
+        self.draw_up_next(frame, right, true);
+
+        self.draw_np_bar(frame, bottom, beside.then_some(side));
+    }
+
+    /// The wide layout's bottom: the waveform across, and under it the
+    /// track centered, with the buttons `side` columns wide either side of
+    /// it, or with `None` on a row under it.
+    fn draw_np_bar(&mut self, frame: &mut Frame, area: Rect, side: Option<u16>) {
+        let t = self.t();
+        let [seek, _, under] = Layout::vertical([
+            Constraint::Length(WIDE_SEEK_ROWS),
             Constraint::Length(1),
-            Constraint::Length((right.height * 2 / 5).max(4)),
+            Constraint::Fill(1),
         ])
-        .areas(right);
-        self.draw_up_next(frame, next, true);
-        self.hits.push((viz, Hit::Panel(Focus::Player)));
-        self.draw_visualizer(frame, viz.inner(Margin::new(1, 0)), false);
-
-        // The bottom: the waveform, then the controls.
-        let [seek, controls] = Layout::vertical([Constraint::Length(WIDE_SEEK_ROWS), Constraint::Length(1)]).areas(bottom);
-        self.hits.push((bottom, Hit::Panel(Focus::Player)));
+        .areas(area);
+        self.hits.push((area, Hit::Panel(Focus::Player)));
         self.draw_seek_or_live(frame, seek);
-        self.draw_controls_row(frame, controls, true);
+
+        let (info, viz) = match side {
+            Some(side) => {
+                let [left, info, right] = Layout::horizontal([
+                    Constraint::Length(side),
+                    Constraint::Fill(1),
+                    Constraint::Length(side),
+                ])
+                .spacing(2)
+                .areas(under);
+                let row = |r: Rect, y: u16| Rect { y: r.y + y, height: 1, ..r };
+                // The buttons on the middle row, level with the artist.
+                let buttons = self.np_buttons();
+                self.draw_hit_line(frame, row(left, 1), buttons, false);
+                // Right of the track: the visualizer, then the volume level
+                // with the buttons and EQ under it.
+                let [viz, _, controls] = Layout::horizontal([
+                    Constraint::Length(MINI_WIDTH),
+                    Constraint::Fill(1),
+                    Constraint::Length(self.np_volume_width()),
+                ])
+                .areas(right);
+                self.draw_volume_right(frame, row(controls, 1), 0);
+                let eq = toggle(t, self.eq_label(), self.eq.on);
+                let width = (eq.width() as u16).min(controls.width);
+                let at = Rect { x: controls.right() - width, width, ..row(controls, 2) };
+                self.draw_hit_line(frame, at, vec![(eq, Some(Hit::Eq))], false);
+                (info, viz)
+            }
+            None => {
+                let [upper, controls] =
+                    Layout::vertical([Constraint::Length(WIDE_INFO_ROWS), Constraint::Length(1)]).areas(under);
+                self.draw_controls_row(frame, controls, true);
+                // As much room left of the track as the visualizer takes,
+                // so it stays centered.
+                let [_, info, viz] = Layout::horizontal([
+                    Constraint::Length(MINI_WIDTH),
+                    Constraint::Fill(1),
+                    Constraint::Length(MINI_WIDTH),
+                ])
+                .spacing(2)
+                .areas(upper);
+                (info, viz)
+            }
+        };
+        // The small visualizer: always the same look, so no tap on it.
+        let bars = self.spectrum_bars(MINI_BARS);
+        self.animating |= self.vis.draw_mini(t, frame.buffer_mut(), viz, &bars);
+
+        // The track, on a box a step off the screen's background (bordered
+        // themes have no such color).
+        if t.base.is_some() {
+            frame.buffer_mut().set_style(info, Style::new().bg(t.bg));
+        }
+        let [title, artist, details] = Layout::vertical([Constraint::Length(1); 3]).areas(info.inner(Margin::new(1, 0)));
+        let (top, under) = self.np_track_lines(" — ");
+        self.draw_centered(frame, title, top);
+        self.draw_centered(frame, artist, under);
+        let details_line = Line::from(self.np_details().fg(t.dim));
+        self.draw_centered(frame, details, details_line);
+    }
+
+    /// The wide layout's buttons left of the track, and what each does.
+    fn np_buttons(&self) -> Vec<(Span<'static>, Option<Hit>)> {
+        let t = self.t();
+        let g = self.g();
+        let play_pause = if self.playing { g.pause } else { g.play };
+        let mut row = vec![(toggle(t, g.shuffle.to_string(), self.shuffle), Some(Hit::Shuffle)), (Span::raw(" "), None)];
+        for (icon, primary, hit) in [
+            (g.prev, false, Hit::Prev),
+            (play_pause, true, Hit::PlayPause),
+            (g.stop, false, Hit::Stop),
+            (g.next, false, Hit::Next),
+        ] {
+            row.extend([(button(t, icon, primary), Some(hit)), (Span::raw(" "), None)]);
+        }
+        row.push((toggle(t, self.repeat_label(), self.repeat != Repeat::Off), Some(Hit::Repeat)));
+        if let Some(heart) = self.heart() {
+            row.extend([(Span::raw(" "), None), (heart, None)]);
+        }
+        row
+    }
+
+    /// How wide the volume is at the right of the track, its bar whole.
+    fn np_volume_width(&self) -> u16 {
+        let (_, _, label) = self.control_widths();
+        label + 14
+    }
+
+    /// How wide each side of the track has to be for its controls, with
+    /// the longest repeat label, so nothing moves as it changes.
+    fn np_side_width(&self) -> u16 {
+        let buttons: usize = self.np_buttons().iter().map(|(s, _)| s.width()).sum();
+        let longest = Span::raw(format!("{} OFF", self.g().repeat)).width();
+        let buttons = buttons + longest.saturating_sub(Span::raw(self.repeat_label()).width());
+        (buttons as u16).max(MINI_WIDTH + 2 + self.np_volume_width())
+    }
+
+    /// What plays, as two lines: the title, then the artist and album with
+    /// `sep` between. On the radio, the station and its state.
+    fn np_track_lines(&self, sep: &str) -> (Line<'static>, Line<'static>) {
+        let t = self.t();
+        if self.radio_resume.is_some() {
+            let state = self.radio_state();
+            let under = if state.is_empty() { String::new() } else { state.to_string() };
+            return (self.radio_track_line(), Line::from(under.fg(t.dim)));
+        }
+        match self.queue().current_entry() {
+            Some(e) => {
+                let by: Vec<&str> =
+                    [e.artist.as_str(), e.album.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
+                (Line::from(e.title.clone().bold()), Line::from(by.join(sep).fg(t.muted)))
+            }
+            None => (Line::from(t!("Nothing loaded: add tracks from the library with p").fg(t.dim)), Line::default()),
+        }
+    }
+
+    /// The rest about what plays, on one line: year, genre, format,
+    /// bitrate, sample rate, tempo, and speed and A-B when they're on.
+    fn np_details(&mut self) -> String {
+        let radio = self.radio_resume.is_some();
+        let path = if radio { None } else { self.queue().current_entry().map(|e| e.path.clone()) };
+        // Looked up once a track: the library is long to go through.
+        if let Some(path) = &path
+            && self.np_tags.as_ref().is_none_or(|(p, _)| p != path)
+        {
+            let track = self.lib.items.iter().map(|i| &i.track).find(|t| t.path == *path);
+            let mut tags = Vec::new();
+            if let Some(track) = track {
+                tags.extend(track.year.map(|y| y.to_string()));
+                tags.extend(track.genre.clone());
+            }
+            if crate::online::track_of(path).is_none()
+                && let Some(ext) = path.extension()
+            {
+                tags.push(ext.to_string_lossy().to_uppercase());
+            }
+            self.np_tags = Some((path.clone(), tags));
+        }
+        let mut parts = match &self.np_tags {
+            Some((p, tags)) if path.as_ref() == Some(p) => tags.clone(),
+            _ => Vec::new(),
+        };
+        let (bitrate, rate) = self.bitrate_rate();
+        parts.extend([bitrate, rate, self.bpm_label()]);
+        if !radio && self.speed != 1.0 {
+            parts.push(format!("{}x", self.speed));
+        }
+        if !radio && self.ab.is_some() {
+            parts.push("A-B".into());
+        }
+        parts.retain(|s| !s.is_empty());
+        parts.join(" · ")
     }
 
     /// Now Playing on a phone: see the module's notes.
@@ -295,15 +446,7 @@ impl App {
 
         // The track, centered: the title, then the artist and album.
         let radio = self.radio_resume.is_some();
-        let (top, under) = match if radio { None } else { self.queue().current_entry() } {
-            _ if radio => (self.radio_track_line(), Line::from(self.radio_state().fg(t.dim))),
-            Some(e) => {
-                let by: Vec<&str> =
-                    [e.artist.as_str(), e.album.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
-                (Line::from(e.title.clone().bold()), Line::from(by.join(" · ").fg(t.muted)))
-            }
-            None => (Line::from(t!("Nothing loaded: add tracks from the library with p").fg(t.dim)), Line::default()),
-        };
+        let (top, under) = self.np_track_lines(" · ");
         self.draw_centered(frame, title, top);
         self.draw_centered(frame, artist, under);
         self.draw_seek_or_live(frame, seek);

@@ -99,7 +99,7 @@ impl App {
         if beside {
             self.draw_track_controls(frame, controls, false);
         } else {
-            self.draw_track_line(frame, track, false);
+            self.draw_track_line(frame, track);
             self.draw_controls_row(frame, controls, false);
         }
     }
@@ -234,7 +234,7 @@ impl App {
         let track = if beside {
             self.draw_track_controls(frame, controls, true)
         } else {
-            self.draw_track_line(frame, track, false);
+            self.draw_track_line(frame, track);
             self.draw_controls_row(frame, controls, true);
             track
         };
@@ -274,7 +274,7 @@ impl App {
         let [track, controls] = Layout::horizontal([Constraint::Fill(1), Constraint::Length(right)])
             .spacing(2)
             .areas(area);
-        self.draw_track_line(frame, track, false);
+        self.draw_track_line(frame, track);
         line_hits(&mut self.hits, controls, &buttons, hits);
         frame.render_widget(buttons, controls);
         self.draw_volume_right(frame, controls, buttons_width);
@@ -367,9 +367,8 @@ impl App {
         frame.render_widget(Line::from(cells), bar);
     }
 
-    /// The track line in `track`, sliding when too long; `center` if it
-    /// fits (the wide Now Playing's, under the art).
-    pub(crate) fn draw_track_line(&mut self, frame: &mut Frame, track: Rect, center: bool) {
+    /// The track line in `track`, sliding when too long.
+    pub(crate) fn draw_track_line(&mut self, frame: &mut Frame, track: Rect) {
         let t = self.t();
         let radio = self.radio_resume.is_some();
         let entry = if radio { None } else { self.queue().current_entry() };
@@ -383,7 +382,6 @@ impl App {
         let overflow = track_line.width().saturating_sub(track.width as usize);
         let offset = marquee_offset(overflow, self.marquee_start.elapsed());
         let line = Paragraph::new(track_line).scroll((0, offset));
-        let line = if center && overflow == 0 { line.centered() } else { line };
         frame.render_widget(line, track);
         self.animating |= overflow > 0;
     }
