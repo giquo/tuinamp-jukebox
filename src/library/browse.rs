@@ -197,6 +197,9 @@ pub struct Browser {
     pub albums: Vec<AlbumEntry>,
     /// Indices into `Library::items`, in play order or as `track_sort` says.
     pub tracks: Vec<usize>,
+    /// Goes up each time `tracks` is made or reordered, so what's worked
+    /// out from them can be kept until then.
+    pub generation: u64,
     /// Selected row per pane. 0 is "All" in the artist and album panes;
     /// in the track pane it's the first track.
     pub sel: [usize; 3],
@@ -216,6 +219,7 @@ impl Browser {
             artists: Vec::new(),
             albums: Vec::new(),
             tracks: Vec::new(),
+            generation: 0,
             sel: [0; 3],
         }
     }
@@ -332,6 +336,8 @@ impl Browser {
     /// order, and the chosen order applies inside each album: that's what
     /// the album view draws.
     fn sort_tracks(&mut self, lib: &Library) {
+        // Every change to `tracks` ends here.
+        self.generation += 1;
         let (by, desc) = (self.track_sort, self.track_desc);
         let group: Option<HashMap<(&str, &str), usize>> = (!self.view.is_list() && self.sel[1] == 0).then(|| {
             self.albums

@@ -7,7 +7,9 @@
 //!   checked against the release's `SHA256SUMS`, then `sudo apt install` or
 //!   `sudo dnf install`.
 //! - The AppImage: the new one, checked, in place of this one.
-//! - crates.io (`~/.cargo/bin`): `cargo install tuinamp`.
+//! - Cargo's folder (`~/.cargo/bin`): get.sh too, which puts the built
+//!   binary there, where there is one (Linux, Termux); building takes long
+//!   on a phone or a small laptop. Elsewhere `cargo install tuinamp`.
 //! - winget: it says to run `winget upgrade`; the ZIP, where to get it.
 //!
 //! The About tab and the status line say to run `tuinamp update` (or the
@@ -139,7 +141,12 @@ pub fn run() -> Result<(), String> {
     eprintln!("Tuinamp {latest} is out.");
     match method {
         Method::Script(prefix) => script(&prefix),
-        Method::Cargo => run_cmd(Command::new("cargo").args(["install", "--locked", "tuinamp"])),
+        // ~/.cargo, the folder over its bin.
+        Method::Cargo if prebuilt() => match env::current_exe().ok().as_deref().and_then(Path::parent).and_then(Path::parent) {
+            Some(prefix) => script(prefix),
+            None => cargo_install(),
+        },
+        Method::Cargo => cargo_install(),
         Method::Deb => package(&latest, &deb_name(&latest)?, &["apt", "install", "-y"]),
         Method::Rpm => package(&latest, &rpm_name(&latest)?, &["dnf", "install", "-y"]),
         Method::AppImage(file) => appimage(&latest, &file),
@@ -147,12 +154,40 @@ pub fn run() -> Result<(), String> {
     }
 }
 
-/// get.sh again, into the same prefix; with sudo if this user can't write
-/// there.
+/// Whether `prefix` is one of the folders get.sh chooses between by itself:
+/// `~/.local`, cargo's, or Termux's `$PREFIX`.
+fn own(prefix: &Path) -> bool {
+    let cargo = env::var_os("CARGO_HOME").map(PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".cargo")));
+    let usual = if cfg!(target_os = "android") {
+        env::var_os("PREFIX").map(PathBuf::from)
+    } else {
+        dirs::home_dir().map(|h| h.join(".local"))
+    };
+    [cargo, usual].into_iter().flatten().any(|p| p == prefix)
+}
+
+/// Whether the releases have a binary for this system, as get.sh takes it.
+fn prebuilt() -> bool {
+    let linux = cfg!(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")));
+    let android = cfg!(all(target_os = "android", any(target_arch = "aarch64", target_arch = "arm")));
+    linux || android
+}
+
+fn cargo_install() -> Result<(), String> {
+    run_cmd(Command::new("cargo").args(["install", "--locked", "tuinamp"]))
+}
+
+/// get.sh again. In the user's own folders it chooses where (and leaves
+/// one copy); elsewhere, into the same prefix, with sudo if this user
+/// can't write there.
 fn script(prefix: &Path) -> Result<(), String> {
-    let prefix = prefix.to_string_lossy();
-    let sudo = if writable(&Path::new(&*prefix).join("bin")) { "" } else { "sudo " };
-    let line = format!("curl -fsSL {GET_SH} | {sudo}sh -s -- --prefix '{}'", prefix.replace('\'', r"'\''"));
+    let line = if own(prefix) {
+        format!("curl -fsSL {GET_SH} | sh")
+    } else {
+        let sudo = if writable(&prefix.join("bin")) { "" } else { "sudo " };
+        let prefix = prefix.to_string_lossy().replace('\'', r"'\''");
+        format!("curl -fsSL {GET_SH} | {sudo}sh -s -- --prefix '{prefix}'")
+    };
     eprintln!("Running: {line}");
     run_cmd(Command::new("sh").args(["-c", &line]))
 }

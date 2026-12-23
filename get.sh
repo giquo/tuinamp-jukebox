@@ -6,7 +6,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/giquo/tuinamp-jukebox/master/get.sh | sh
 #
 # Options, after `sh -s --` when piped:
-#   --prefix DIR   where to install (default ~/.local; Termux: $PREFIX)
+#   --prefix DIR   where to install (default: ~/.cargo if you have Rust,
+#                  else ~/.local or where it already is; Termux: $PREFIX)
 #   --version X    a given release (1.1.0) instead of the latest
 #   --uninstall    take it out again (same prefix)
 #
@@ -33,6 +34,7 @@ while [ $# -gt 0 ]; do
         --uninstall) uninstall=true ;;
         -h | --help)
             say "Usage: get.sh [--prefix DIR] [--version X] [--uninstall]"
+            say "Without --prefix, you end up with one Tuinamp: another copy of yours is removed."
             say "Installs Tuinamp from https://github.com/$repo/releases"
             exit 0 ;;
         *) die "unknown option: $1 (see --help)" ;;
@@ -56,24 +58,64 @@ if $termux; then
         arm | armv7* | armv8l) asset_arch=android-armv7 ;;
         *) die "Termux on $arch: there are only aarch64 and armv7 builds. Try: pkg install rust && cargo install tuinamp" ;;
     esac
-    [ -n "$prefix" ] || prefix=${PREFIX:?}
+    default=${PREFIX:?}
 elif [ "$os" = Linux ]; then
     case $arch in
         x86_64 | amd64) asset_arch=linux-x86_64 ;;
         aarch64 | arm64) asset_arch=linux-arm64 ;;
         *) die "no ready-made build for Linux on $arch. With Rust: cargo install tuinamp" ;;
     esac
-    [ -n "$prefix" ] || prefix=$HOME/.local
+    default=$HOME/.local
 elif [ "$os" = Darwin ]; then
     die "no ready-made build for macOS yet. With Rust (https://rustup.rs): cargo install tuinamp"
 else
     die "for $os, see https://github.com/$repo#installing"
 fi
 
+# Without --prefix there's one copy of yours, always: it goes where that
+# one belongs, and one found elsewhere is removed. With Rust that's
+# cargo's folder, so `cargo install tuinamp` and this write the same file.
+# Not on Termux, where building takes so long that downloading is the norm.
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+in_path() { case ":$PATH:" in *":$1:"*) return 0 ;; *) return 1 ;; esac }
+one_copy=false
+if [ -z "$prefix" ]; then
+    one_copy=true
+    if $termux; then
+        prefix=$default
+    elif command -v cargo >/dev/null 2>&1 && in_path "$cargo_home/bin"; then
+        prefix=$cargo_home
+    elif [ -x "$cargo_home/bin/tuinamp" ]; then
+        prefix=$cargo_home
+    else
+        prefix=$default
+    fi
+fi
+
 bin=$prefix/bin/tuinamp
-apps=$prefix/share/applications
-icons=$prefix/share/icons/hicolor
-doc=$prefix/share/doc/tuinamp
+# Cargo's folder has no share/ that the desktop looks in.
+if [ "$prefix" = "$cargo_home" ]; then
+    share=$HOME/.local/share
+else
+    share=$prefix/share
+fi
+apps=$share/applications
+icons=$share/icons/hicolor
+doc=$share/doc/tuinamp
+
+# The other copy of yours, if there is one: removed, or with --prefix,
+# where you chose what goes where, only mentioned.
+other_copies() {
+    for other in "$cargo_home/bin/tuinamp" "$default/bin/tuinamp"; do
+        [ "$other" != "$bin" ] && [ -x "$other" ] || continue
+        if $one_copy; then
+            rm -f "$other"
+            say "Removed the other copy, $other (if your shell still looks there: hash -r)"
+        else
+            say "Note: there's another Tuinamp at $other."
+        fi
+    done
+}
 
 # The menus and icon themes notice new files sooner when told.
 refresh() {
@@ -93,6 +135,7 @@ if $uninstall; then
         refresh
     fi
     say "Tuinamp uninstalled from $prefix."
+    other_copies
     exit 0
 fi
 
@@ -162,6 +205,7 @@ case ":$PATH:" in
     *":$prefix/bin:"*) ;;
     *) say "Note: $prefix/bin isn't on your PATH; add it to run tuinamp by name." ;;
 esac
+other_copies
 command -v yt-dlp >/dev/null 2>&1 ||
     say "For YouTube and SoundCloud, also install yt-dlp: https://github.com/yt-dlp/yt-dlp"
 say "Done. Run: tuinamp"

@@ -10,6 +10,19 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Fixed
+- Inside tmux with `allow-passthrough on`, the screen could stay blank at
+  start until a key was pressed, when no terminal answered the question
+  about kitty's images. It's only asked now with kitty or Ghostty attached.
+
+### Changed
+- The album view uses less CPU with a big library.
+- get.sh and `tuinamp update` leave you with one copy: in `~/.cargo/bin`
+  if you have Rust (not on Termux), else `~/.local/bin`. Another copy of
+  yours in these folders is removed.
+- `tuinamp update` of one in `~/.cargo/bin` downloads the built binary
+  instead of compiling it.
+
 ## [1.2.3] - 2026-12-23
 
 ### Added

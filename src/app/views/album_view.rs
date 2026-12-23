@@ -23,6 +23,8 @@
 //! The cursor is the Tracks pane's (`browser.sel[2]` over
 //! `browser.tracks`), so playing, queueing, tags and VISUAL work as they
 //! do there. `Browser::sort_tracks` keeps the tracks grouped by album.
+use std::rc::Rc;
+
 use crate::app::*;
 use crate::ui::widgets::*;
 use crate::util::*;
@@ -78,13 +80,29 @@ impl Group {
     }
 }
 
+/// The albums' blocks and their sums. Going through every track is too
+/// much to do for each frame, so they're kept until the tracks change.
+pub(crate) struct Groups {
+    /// The tracks (`Browser::generation`) and layout they were made for.
+    made_for: (u64, usize, usize),
+    groups: Vec<Group>,
+    /// Rows of the whole view.
+    rows: usize,
+    /// All the tracks' length.
+    ms: u64,
+}
+
 impl App {
     /// The albums' blocks, in order. A separator row goes under each.
     /// `min`: the rows the details beside the tracks take (narrow, they
     /// go over them instead).
-    fn album_groups(&self, min: usize) -> (Vec<Group>, usize) {
+    fn album_groups(&self, min: usize) -> Rc<Groups> {
         let (min, head) = if self.album_stacked { (0, STACKED_HEAD) } else { (min, 0) };
         let b = &self.browser;
+        let made_for = (b.generation, min, head);
+        if let Some(kept) = self.album_groups.borrow().as_ref().filter(|g| g.made_for == made_for) {
+            return kept.clone();
+        }
         let mut groups: Vec<Group> = Vec::new();
         let mut top = 0;
         for (n, &i) in b.tracks.iter().enumerate() {
@@ -119,14 +137,18 @@ impl App {
             g.top = top;
             top += g.height() + 1;
         }
-        let total = groups.last().map_or(0, |g| g.top + g.height());
-        (groups, total)
+        let rows = groups.last().map_or(0, |g| g.top + g.height());
+        let ms = b.tracks.iter().map(|&i| self.lib.items[i].track.duration_ms as u64).sum();
+        let made = Rc::new(Groups { made_for, groups, rows, ms });
+        *self.album_groups.borrow_mut() = Some(made.clone());
+        made
     }
 
     /// `}`: the next album's first track; `{`: this album's first track,
     /// or the one before's if already there. The album goes to the top.
     pub fn jump_album(&mut self, forward: bool) {
-        let (groups, _) = self.album_groups(INFO_ROWS);
+        let albums = self.album_groups(INFO_ROWS);
+        let groups = &albums.groups;
         let sel = self.browser.sel[2];
         // An album opened from the covers is alone: the next one opens.
         if self.browser.album_open && (forward || sel == 0) {
@@ -186,7 +208,8 @@ impl App {
             // The covers, or one of them opened.
             (self.browser.albums.iter().map(|a| a.name.clone()).collect(), self.browser.sel[1].saturating_sub(1))
         } else {
-            let (groups, _) = self.album_groups(INFO_ROWS);
+            let albums = self.album_groups(INFO_ROWS);
+            let groups = &albums.groups;
             let b = &self.browser;
             let at = groups.iter().rposition(|g| g.start <= b.sel[2]).unwrap_or(0);
             firsts = groups.iter().map(|g| g.start).collect();
@@ -308,12 +331,12 @@ impl App {
         let art = area.width >= ART_MIN_WIDTH;
         self.album_stacked = area.width < STACK_BELOW;
         let stacked = self.album_stacked;
-        let (groups, total) = self.album_groups(if art { ART_ROWS } else { INFO_ROWS });
+        let albums = self.album_groups(if art { ART_ROWS } else { INFO_ROWS });
+        let (groups, total) = (&albums.groups, albums.rows);
         let n_tracks = self.browser.tracks.len();
         let body = crumbed_pane(t, frame, area, self.body, focused, panel(t, "", focused));
         self.hits.push((area, Hit::Panel(Focus::Library(2))));
         let b = &self.browser;
-        let total_ms: u64 = b.tracks.iter().map(|&i| self.lib.items[i].track.duration_ms as u64).sum();
         let picked = self.visual.as_ref().map(|v| v.rows(b.sel[2])).unwrap_or_default();
         let [body, footer] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(body);
         bar(
@@ -326,7 +349,7 @@ impl App {
             None,
             {
                 let at = position((b.sel[2] + 1).min(n_tracks), n_tracks);
-                let time = hmmss((total_ms / 1000) as u32);
+                let time = hmmss((albums.ms / 1000) as u32);
                 let albums = if b.album_open { String::new() } else { format!("{} · ", t!("{n} albums", n = groups.len())) };
                 Line::from(format!("{albums}{}", t!("{n} tracks · {time} ", n = at, time = time)).fg(t.dim))
             },
@@ -372,7 +395,7 @@ impl App {
         let mut moving = false;
         let album_icon = self.g().t_album;
         let mut shown_albums = std::collections::HashSet::new();
-        for grp in &groups {
+        for grp in groups {
             if grp.top + grp.height() < offset || grp.top >= offset + height {
                 continue;
             }

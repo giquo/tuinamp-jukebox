@@ -120,7 +120,10 @@ curl -fsSL https://raw.githubusercontent.com/giquo/tuinamp-jukebox/master/get.sh
 ```
 
 It checks the download against the release's `SHA256SUMS`, and puts
-Tuinamp among your apps with its icon. For everyone on the computer:
+Tuinamp among your apps with its icon. You end up with one copy: in
+`~/.cargo/bin` if you have Rust, so `cargo install tuinamp` writes the
+same file, else in `~/.local/bin` (Termux: `$PREFIX/bin`). One of yours
+in another of these folders is removed. For everyone on the computer:
 `… | sudo sh -s -- --prefix /usr/local`; to take it out again,
 `… | sh -s -- --uninstall`.
 
@@ -133,7 +136,9 @@ tuinamp update
 It updates Tuinamp the way you installed it: get.sh's binary (Linux,
 Termux) again in the same folder, the `.deb` or `.rpm` (downloaded,
 checked, then `sudo apt install` / `sudo dnf install`), the AppImage in
-place, or `cargo install tuinamp`. Installed with winget:
+place. In `~/.cargo/bin` it downloads the built binary too, so nothing
+is compiled (`cargo install tuinamp` still works, and is what runs where
+there's no binary, like macOS). Installed with winget:
 `winget upgrade giquo.Tuinamp`.
 
 ### Requirements

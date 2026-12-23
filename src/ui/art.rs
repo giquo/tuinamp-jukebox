@@ -162,7 +162,8 @@ fn fit_sixel(source: (u32, u32), size: Size, (w, h): (u16, u16)) -> Option<((u32
 /// Only asked where the environment says kitty (or Ghostty, which speaks
 /// it too) or foot, or any TERM naming sixel. Elsewhere the wait for an
 /// answer could hold up the start. Inside tmux, kitty's only with
-/// `allow-passthrough` on, and sixel only if tmux draws it itself.
+/// `allow-passthrough` on and kitty attached (see `tmux_shows_kitty`), and
+/// sixel only if tmux draws it itself.
 pub fn detect_graphics() -> Option<Graphics> {
     let var = |k: &str| std::env::var(k).unwrap_or_default();
     let ask = || {
@@ -170,10 +171,10 @@ pub fn detect_graphics() -> Option<Graphics> {
         Picker::from_query_stdio_with_options(options).ok()
     };
     if in_tmux() {
-        if tmux_passthrough_on()
-            && let Some(picker) = ask().filter(|p| p.protocol_type() == ProtocolType::Kitty)
-        {
-            return Some(Graphics::Terminal(picker));
+        if tmux_passthrough_on() && tmux_shows_kitty() {
+            // No going on to sixel: kitty has none, and after a question
+            // without an answer stdin is still being read.
+            return ask().filter(|p| p.protocol_type() == ProtocolType::Kitty).map(Graphics::Terminal);
         }
         return if tmux_reads_sixel() { tmux_sixel() } else { None };
     }
@@ -189,6 +190,27 @@ pub fn detect_graphics() -> Option<Graphics> {
     ask()
         .filter(|p| matches!(p.protocol_type(), ProtocolType::Kitty | ProtocolType::Sixel))
         .map(Graphics::Terminal)
+}
+
+/// Whether kitty's question will be answered: it goes through tmux to the
+/// terminals attached to this session, so there must be some, all of them
+/// kitty or Ghostty. Unanswered, the thread that waits for the answer goes
+/// on reading stdin, and the start hangs until a key is pressed.
+fn tmux_shows_kitty() -> bool {
+    let Ok(pane) = std::env::var("TMUX_PANE") else { return false };
+    std::process::Command::new("tmux")
+        .args(["list-clients", "-t", &pane, "-F", "#{client_termname} #{client_termtype}"])
+        .output()
+        .is_ok_and(|o| all_kitty(&String::from_utf8_lossy(&o.stdout)))
+}
+
+/// `tmux_shows_kitty`, given a line for each terminal.
+fn all_kitty(clients: &str) -> bool {
+    let kitty = |line: &str| {
+        let line = line.to_ascii_lowercase();
+        line.contains("kitty") || line.contains("ghostty")
+    };
+    !clients.trim().is_empty() && clients.lines().all(kitty)
 }
 
 /// Look again at the terminals attached to tmux, after a resize: the
@@ -644,6 +666,14 @@ impl AlbumArt {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asks_about_kitty_only_where_it_is() {
+        assert!(all_kitty("xterm-kitty kitty(0.32.2)\n"));
+        assert!(all_kitty("xterm-256color ghostty 1.1.0\nxterm-kitty \n"));
+        assert!(!all_kitty(""), "nobody to answer");
+        assert!(!all_kitty("xterm-kitty kitty(0.32.2)\nfoot foot(1.16)\n"));
+    }
 
     fn cover() -> Cover {
         let img = RgbImage::from_fn(SOURCE, SOURCE, |x, y| image::Rgb([x as u8, y as u8, 128]));

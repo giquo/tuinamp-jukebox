@@ -451,6 +451,8 @@ pub(crate) struct App {
     pub(crate) side: Sidebar,
     /// How far the album view is scrolled, in rows.
     pub(crate) album_offset: usize,
+    /// The album view's blocks, kept between frames.
+    pub(crate) album_groups: std::cell::RefCell<Option<std::rc::Rc<views::album_view::Groups>>>,
     /// The grid of covers, as last drawn.
     pub(crate) album_grid: crate::app::views::album_grid::AlbumGrid,
     /// The album view is narrow: each album's details over its tracks
@@ -975,6 +977,7 @@ impl App {
             pl_searching: None,
             side,
             album_offset: 0,
+            album_groups: Default::default(),
             album_grid: Default::default(),
             album_stacked: false,
             np_tags: None,
