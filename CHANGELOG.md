@@ -10,6 +10,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-23
+
 ### Added
 - Lyrics in Now Playing, in Up next's place (`L`, or the toggle by EQ):
   from a `.lrc` or `.txt` next to the song, its tags, the cache, or
@@ -1080,7 +1082,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.4...v1.2.0
 [1.1.4]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.3...v1.1.4
