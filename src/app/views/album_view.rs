@@ -28,7 +28,6 @@ use crate::ui::widgets::*;
 use crate::util::*;
 
 use crate::ui::art::Cover;
-use crate::ui::glyphs::Glyphs;
 use crate::ui::theme::Theme;
 use ratatui::{
     Frame,
@@ -305,30 +304,13 @@ impl App {
     pub fn draw_album_view(&mut self, frame: &mut Frame, area: Rect) {
         let t = self.t();
         let focused = self.focus == Focus::Library(2);
-        let b = &self.browser;
-        let title = if b.artist_open {
-            b.selected_artist().map_or_else(|| t!("All albums").to_string(), str::to_owned)
-        } else if let Some(al) = b.selected_album().filter(|_| b.album_open) {
-            al.name.to_string()
-        } else {
-            Glyphs::title(self.g().t_album, t!("Albums"))
-        };
         // `area` less the borders and title, near enough to decide.
         let art = area.width >= ART_MIN_WIDTH;
         self.album_stacked = area.width < STACK_BELOW;
         let stacked = self.album_stacked;
         let (groups, total) = self.album_groups(if art { ART_ROWS } else { INFO_ROWS });
         let n_tracks = self.browser.tracks.len();
-        let body = titled_pane(
-            t,
-            frame,
-            area,
-            self.body,
-            focused,
-            panel(t, "", focused),
-            &title,
-            &if b.album_open { String::new() } else { t!("{n} albums", n = groups.len()) },
-        );
+        let body = crumbed_pane(t, frame, area, self.body, focused, panel(t, "", focused));
         self.hits.push((area, Hit::Panel(Focus::Library(2))));
         let b = &self.browser;
         let total_ms: u64 = b.tracks.iter().map(|&i| self.lib.items[i].track.duration_ms as u64).sum();
@@ -342,7 +324,12 @@ impl App {
                 None => Line::default(),
             },
             None,
-            Line::from(t!("{n} tracks · {time} ", n = n_tracks, time = hmmss((total_ms / 1000) as u32)).fg(t.dim)),
+            {
+                let at = position((b.sel[2] + 1).min(n_tracks), n_tracks);
+                let time = hmmss((total_ms / 1000) as u32);
+                let albums = if b.album_open { String::new() } else { format!("{} · ", t!("{n} albums", n = groups.len())) };
+                Line::from(format!("{albums}{}", t!("{n} tracks · {time} ", n = at, time = time)).fg(t.dim))
+            },
         );
         if n_tracks == 0 {
             return centered_message(t, frame, body, self.no_tracks_message());

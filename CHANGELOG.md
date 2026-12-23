@@ -10,6 +10,19 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- Lyrics in Now Playing, in Up next's place (`L`, or the toggle by EQ):
+  from a `.lrc` or `.txt` next to the song, its tags, the cache, or
+  lrclib.net, asked only while they're shown. Synced ones follow the song.
+
+### Changed
+- Now Playing on a wide screen: the waveform across the bottom, with the
+  track's details centered under it and a small visualizer next to them,
+  in place of the large one. Up next gets the whole right column.
+- The library, Online and Radio lists no longer repeat the view's name
+  under the breadcrumb, which gives them one more row. The "X/Y" count is
+  in the list's footer, or next to the breadcrumb.
+
 ## [1.2.1] - 2026-12-21
 
 ### Added

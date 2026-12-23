@@ -243,6 +243,14 @@ pub(crate) fn titled_pane(
     body
 }
 
+/// A panel under the breadcrumb row, which already names it: no title of
+/// its own, only a blank row, so the content gets the line.
+pub(crate) fn crumbed_pane(t: &Theme, frame: &mut Frame, area: Rect, bounds: Rect, focused: bool, block: Block) -> Rect {
+    let inner = draw_panel(t, frame, area, bounds, focused, block);
+    let [_, body] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
+    body
+}
+
 /// `title` in bold on the first row of `area` (`right` dimmed at its
 /// right edge) and a blank row under it, with no panel behind them: the
 /// wide Now Playing's. Returns the area left below.

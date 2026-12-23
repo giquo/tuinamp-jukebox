@@ -2,8 +2,6 @@ use crate::app::*;
 use crate::ui::widgets::*;
 use crate::util::*;
 
-use crate::ui::glyphs::Glyphs;
-use crate::library::browse::ArtistMode;
 use crate::ui::theme::Theme;
 use ratatui::{
     Frame,
@@ -47,16 +45,8 @@ impl App {
         } else if searching {
             block = block.border_style(Style::new().fg(t.search));
         }
-        let body = titled_pane(
-            t,
-            frame,
-            area,
-            self.body,
-            focused,
-            block,
-            &Glyphs::title(self.g().t_online, t!("Online")),
-            &position(sel.map_or(0, |i| i + 1), n),
-        );
+        let body = crumbed_pane(t, frame, area, self.body, focused, block);
+        self.crumb_count = Some(position(sel.map_or(0, |i| i + 1), n));
         let [query, _, body] =
             Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Fill(1)]).areas(body);
         let line = if self.yt_typing {
@@ -563,20 +553,8 @@ impl App {
         let b = &self.browser;
         let focused = |pane: usize| self.focus == Focus::Library(pane);
         // Artist pane
-        let artist_title = match b.mode {
-            ArtistMode::AlbumArtist => &Glyphs::title(self.g().t_album_artist, t!("Album Artist")),
-            ArtistMode::Artist => &Glyphs::title(self.g().t_artist, t!("Artist")),
-        };
-        let artist_body = titled_pane(
-            t,
-            frame,
-            artist_area,
-            self.body,
-            focused(0),
-            panel(t, "", focused(0)),
-            artist_title,
-            &position(b.sel[0], b.artists.len()),
-        );
+        let artist_body = crumbed_pane(t, frame, artist_area, self.body, focused(0), panel(t, "", focused(0)));
+        self.crumb_count = Some(position(b.sel[0], b.artists.len()));
         self.hits.push((artist_area, Hit::Panel(Focus::Library(0))));
         // Row 0 of both panes is "All", so the real entries start at 1.
         let sel = Some(b.sel[0]);
@@ -626,19 +604,9 @@ impl App {
             .iter()
             .map(|&i| self.lib.items[i].track.duration_ms as u64)
             .sum();
-        let track_body = titled_pane(
-            t,
-            frame,
-            track_area,
-            self.body,
-            focused(2),
-            panel(t, "", focused(2)),
-            &Glyphs::title(self.g().t_tracks, t!("Tracks")),
-            // Tracks has no "All" row, so row 0 is track 1.
-            &position((b.sel[2] + 1).min(b.tracks.len()), b.tracks.len()),
-        );
+        let track_body = crumbed_pane(t, frame, track_area, self.body, focused(2), panel(t, "", focused(2)));
         self.hits.push((track_area, Hit::Panel(Focus::Library(2))));
-        // Track count and total time on the last row inside the box; in
+        // The position, track count and total time on the last row inside the box; in
         // VISUAL, how many are selected on the left.
         let picked = self.visual.as_ref().map(|v| v.rows(b.sel[2])).unwrap_or_default();
         let [track_body, footer] =
@@ -652,7 +620,13 @@ impl App {
             },
             None,
             Line::from(
-                t!("{n} tracks · {time} ", n = b.tracks.len(), time = hmmss((total_ms / 1000) as u32)).fg(t.dim),
+                t!(
+                    "{n} tracks · {time} ",
+                    // Tracks has no "All" row, so row 0 is track 1.
+                    n = position((b.sel[2] + 1).min(b.tracks.len()), b.tracks.len()),
+                    time = hmmss((total_ms / 1000) as u32)
+                )
+                .fg(t.dim),
             ),
         );
         if b.tracks.is_empty() {

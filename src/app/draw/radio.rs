@@ -29,17 +29,9 @@ impl App {
         let focused = matches!(self.focus, Focus::Library(_));
         let n = self.stations.list.len();
         let sel = self.selected_station();
-        let body = titled_pane(
-            t,
-            frame,
-            list_area,
-            self.body,
-            focused,
-            panel(t, "", focused),
-            &Glyphs::title(self.g().t_stations, t!("Stations")),
-            &position(sel.map_or(0, |i| i + 1), n),
-        );
-        // The count footer only when there's room; the title has "x/n" anyway.
+        let body = crumbed_pane(t, frame, list_area, self.body, focused, panel(t, "", focused));
+        let at = position(sel.map_or(0, |i| i + 1), n);
+        // The count footer only when there's room; if not, by the breadcrumb.
         let body = if wide {
             let [body, footer] =
                 Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(body);
@@ -48,10 +40,11 @@ impl App {
                 footer,
                 Line::default(),
                 None,
-                Line::from(t!("{n} stations ", n = n).fg(t.dim)),
+                Line::from(t!("{n} stations ", n = at).fg(t.dim)),
             );
             body
         } else {
+            self.crumb_count = Some(at);
             body
         };
         if n == 0 {

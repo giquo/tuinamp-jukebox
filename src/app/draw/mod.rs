@@ -351,8 +351,6 @@ impl App {
         let [tab_bar, inner] =
             Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(inner);
         let tab_bar = if t.base.is_some() { tab_bar.inner(Margin::new(1, 0)) } else { tab_bar };
-        // The view's name, where the tabs were.
-        let tab_line = Line::from(Span::from(format!(" {} ", self.content_title())).fg(t.accent).bold());
         // The search box hugs the right edge.
         let search_width = (search.width() as u16).min(tab_bar.width);
         self.hits.push((
@@ -363,8 +361,23 @@ impl App {
             },
             Hit::Search,
         ));
+        self.crumb_count = None;
+        self.draw_crumb_view(frame, inner);
+        // After the view, which says where its cursor is if it has no
+        // footer for that.
+        let t = self.t();
+        let count = self.crumb_count.take().map_or(String::new(), |c| format!(" {c} "));
+        // A long path is cut, so the count shows left of the search box.
+        let room = (tab_bar.width - search_width) as usize;
+        let title = format!(" {} ", self.content_title());
+        let (title, _) = fit(&title, room.saturating_sub(count.len()), None);
+        let tab_line = Line::from(vec![title.fg(t.accent).bold(), count.fg(t.dim)]);
         bar(frame, tab_bar, tab_line, None, search);
+    }
 
+    /// The view under the breadcrumb row.
+    fn draw_crumb_view(&mut self, frame: &mut Frame, inner: Rect) {
+        let t = self.t();
         match self.main_tab {
             1 => return self.draw_radio(frame, inner),
             // The sidebar has My YouTube's lists: just the results.

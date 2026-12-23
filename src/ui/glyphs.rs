@@ -67,11 +67,7 @@ pub struct Glyphs {
     pub t_library: &'static str,
     pub t_radio: &'static str,
     pub t_online: &'static str,
-    pub t_album_artist: &'static str,
-    pub t_artist: &'static str,
     pub t_album: &'static str,
-    pub t_tracks: &'static str,
-    pub t_stations: &'static str,
     pub t_on_air: &'static str,
 
     // Player buttons.
@@ -127,11 +123,7 @@ pub const NERD: Glyphs = Glyphs {
     t_library: "\u{f0ba9}",     // md-library_shelves
     t_radio: "\u{f0439}",       // md-radio
     t_online: "\u{f059f}",      // md-web
-    t_album_artist: "\u{f0849}", // md-account_group
-    t_artist: "\u{f0803}",      // md-account_music
     t_album: "\u{f0025}",       // md-album
-    t_tracks: "\u{f0387}",      // md-music_note
-    t_stations: "\u{f0439}",    // md-radio
     t_on_air: "\u{f0bbb}",      // md-access_point
 
     prev: "\u{f048}",
@@ -168,11 +160,7 @@ pub const UNICODE: Glyphs = Glyphs {
     t_library: "",
     t_radio: "",
     t_online: "",
-    t_album_artist: "",
-    t_artist: "",
     t_album: "",
-    t_tracks: "",
-    t_stations: "",
     t_on_air: "",
 
     prev: "|◀",
@@ -208,11 +196,7 @@ pub const ASCII: Glyphs = Glyphs {
     t_library: "",
     t_radio: "",
     t_online: "",
-    t_album_artist: "",
-    t_artist: "",
     t_album: "",
-    t_tracks: "",
-    t_stations: "",
     t_on_air: "",
 
     prev: "|<",

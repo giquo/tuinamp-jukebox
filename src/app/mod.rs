@@ -598,6 +598,8 @@ pub(crate) struct App {
     /// a borderless panel leaves a free cell only toward a neighbour
     /// inside it, not at the screen's edge. See `draw_panel`.
     pub(crate) body: Rect,
+    /// "X/Y" for the breadcrumb row, set while drawing the view under it.
+    pub(crate) crumb_count: Option<String>,
     /// Library pane focused last (0 artist, 1 album, 2 tracks). On narrow
     /// screens it decides which panes are shown.
     pub(crate) last_lib_pane: usize,
@@ -1018,6 +1020,7 @@ impl App {
             graphics: None,
             hidden_focus: None,
             body: Rect::default(),
+            crumb_count: None,
             last_lib_pane: 0,
             last_was_playlist: false,
             db_path,

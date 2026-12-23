@@ -17,7 +17,6 @@ use crate::ui::widgets::*;
 use crate::util::*;
 
 use crate::app::views::album_view::{album_quality, draw_album_cover, plays_span, short_path};
-use crate::ui::glyphs::Glyphs;
 use ratatui::{
     Frame,
     crossterm::event::KeyCode,
@@ -121,16 +120,8 @@ impl App {
         let focused = self.focus == Focus::Library(1);
         let icon = self.g().t_album;
         let len = self.browser.albums.len();
-        let body = titled_pane(
-            t,
-            frame,
-            area,
-            self.body,
-            focused,
-            panel(t, "", focused),
-            &Glyphs::title(icon, t!("Albums")),
-            &t!("{n} albums", n = len),
-        );
+        let body = crumbed_pane(t, frame, area, self.body, focused, panel(t, "", focused));
+        self.crumb_count = Some(position((self.browser.sel[1].max(1)).min(len), len));
         self.hits.push((area, Hit::Panel(Focus::Library(1))));
         if len == 0 {
             return centered_message(t, frame, body, self.no_tracks_message());
