@@ -10,6 +10,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-23
+
 ### Added
 - `tuinamp import PLAYLIST...`: copy `.m3u` and `.m3u8` files from anywhere
   into your playlists. Relative paths and `file://` addresses are resolved,
@@ -1090,7 +1092,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.3...HEAD
+[1.2.3]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/giquo/tuinamp-jukebox/compare/v1.1.4...v1.2.0
