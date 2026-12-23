@@ -165,6 +165,151 @@ pub fn rename_paths(dir: &Path, moves: &HashMap<PathBuf, PathBuf>) -> usize {
     changed
 }
 
+/// What `import` did.
+#[derive(Debug)]
+pub struct Imported {
+    /// The new playlist's name.
+    pub name: String,
+    pub tracks: usize,
+    /// Tracks whose file isn't there.
+    pub missing: Vec<PathBuf>,
+    /// Web addresses, which playlists don't play.
+    pub web: usize,
+    /// A playlist of that name was written over (`--replace`).
+    pub replaced: bool,
+}
+
+/// `tuinamp import`: copy the playlist in `file` into `dir`. Relative paths
+/// are made absolute (they'd be read from `dir` otherwise), and an old
+/// Latin-1 file is rewritten as UTF-8. A playlist of the same name is kept
+/// and the new one gets a number, unless `replace` writes over it.
+pub fn import(file: &Path, dir: &Path, replace: bool) -> Result<Imported, String> {
+    if !file.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXT) || e.eq_ignore_ascii_case("m3u")) {
+        return Err(t!("Not a .m3u or .m3u8 file").into());
+    }
+    let bytes = fs::read(file).map_err(|e| e.to_string())?;
+    let text = String::from_utf8(bytes).unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect());
+    let file = std::path::absolute(file).map_err(|e| e.to_string())?;
+    let base = file.parent().unwrap_or(Path::new("/"));
+    let mut out = String::new();
+    let mut web = 0;
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            out.push_str(line);
+        } else if line.contains("://") && !line.starts_with("file://") {
+            web += 1;
+            out.push_str(line);
+        } else {
+            out.push_str(&resolve(line, base).to_string_lossy());
+        }
+        out.push('\n');
+    }
+    let items = parse(&out, dir);
+    if items.is_empty() {
+        return Err(t!("No tracks in it").into());
+    }
+    let stem = clean_name(&file.file_stem().unwrap_or_default().to_string_lossy())?;
+    // The file that has this name, if one does.
+    let taken = |name: &str| {
+        [file_for(dir, name), dir.join(format!("{name}.m3u"))].into_iter().find(|p| p.exists())
+    };
+    let mut name = stem.clone();
+    let existing = if replace { taken(&stem) } else { None };
+    let replaced = existing.is_some();
+    if !replace {
+        for n in 2.. {
+            if taken(&name).is_none() {
+                break;
+            }
+            name = format!("{stem} ({n})");
+        }
+    }
+    let target = existing.unwrap_or_else(|| file_for(dir, &name));
+    // Moved into place whole, as `write` does.
+    let tmp = dir.join(format!(".{name}.{EXT}.tmp"));
+    fs::create_dir_all(dir)
+        .and_then(|()| fs::write(&tmp, out))
+        .and_then(|()| fs::rename(&tmp, &target))
+        .map_err(|e| e.to_string())?;
+    let tracks = items.len();
+    let missing =
+        items.into_iter().map(|i| i.path).filter(|p| !p.exists() && !crate::online::is_online(p)).collect();
+    Ok(Imported { name, tracks, missing, web, replaced })
+}
+
+/// `tuinamp export`: copy the playlist called `name` into the folder `to`,
+/// without writing over a file there. Returns the copy's path.
+pub fn export(name: &str, dir: &Path, to: &Path) -> Result<PathBuf, String> {
+    let lists = list(dir);
+    // The file's name works too.
+    let found = lists
+        .iter()
+        .find(|l| l.name == name)
+        .or_else(|| lists.iter().find(|l| l.path.file_name().is_some_and(|f| f == name)))
+        .ok_or_else(|| t!("No playlist named {name}", name = name))?;
+    let ext = found.path.extension().unwrap_or_default().to_string_lossy().into_owned();
+    let mut copy = to.join(format!("{}.{ext}", found.name));
+    for n in 2.. {
+        if !copy.exists() {
+            break;
+        }
+        copy = to.join(format!("{} ({n}).{ext}", found.name));
+    }
+    fs::copy(&found.path, &copy).map_err(|e| e.to_string())?;
+    Ok(copy)
+}
+
+/// A playlist's line as an absolute path: a `file://` address decoded, a
+/// relative path taken from `base`, without `.` and `..` (the library
+/// knows each file by one path).
+fn resolve(line: &str, base: &Path) -> PathBuf {
+    let mut text = match line.strip_prefix("file://") {
+        Some(address) => percent_decode(address),
+        None => line.to_string(),
+    };
+    // Written on Windows: folders split with "\".
+    if cfg!(unix) && text.contains('\\') && !base.join(&text).exists() {
+        text = text.replace('\\', "/");
+    }
+    let mut out = PathBuf::new();
+    for part in base.join(text).components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            part => out.push(part),
+        }
+    }
+    out
+}
+
+/// "%20" and the like, back to the bytes they stand for.
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let code = (bytes[i] == b'%')
+            .then(|| bytes.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match code {
+            Some(b) => {
+                out.push(b);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 pub fn file_for(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.{EXT}"))
 }
@@ -203,6 +348,50 @@ pub fn split_label(label: &str) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_from_another_folder() {
+        let root = std::env::temp_dir().join(format!("tuinamp-import-{}", std::process::id()));
+        let (music, dir) = (root.join("music"), root.join("playlists"));
+        fs::create_dir_all(music.join("lists")).unwrap();
+        fs::write(music.join("Canción.mp3"), "").unwrap();
+        fs::write(music.join("a b.mp3"), "").unwrap();
+        let file = music.join("lists/mine.m3u");
+        // Latin-1, a relative path with "..", a file:// address, one that
+        // isn't there and a web one.
+        let mut text = b"#EXTM3U\r\n../Canci\xf3n.mp3\r\n".to_vec();
+        let address = music.join("a%20b.mp3");
+        text.extend(format!("file://{}\r\ngone.mp3\r\nhttp://x/y.mp3\r\n", address.display()).bytes());
+        fs::write(&file, text).unwrap();
+
+        let done = import(&file, &dir, false).unwrap();
+        assert_eq!((done.name.as_str(), done.tracks, done.web), ("mine", 3, 1));
+        assert_eq!(done.missing, [music.join("lists/gone.mp3")]);
+        let paths: Vec<PathBuf> = read(&file_for(&dir, "mine")).unwrap().into_iter().map(|i| i.path).collect();
+        assert_eq!(paths, [music.join("Canción.mp3"), music.join("a b.mp3"), music.join("lists/gone.mp3")]);
+        // Again: the first one stays.
+        assert_eq!(import(&file, &dir, false).unwrap().name, "mine (2)");
+        assert!(import(&music.join("a b.mp3"), &dir, false).is_err());
+        // --replace writes over it.
+        fs::write(&file, "../a b.mp3\n").unwrap();
+        let again = import(&file, &dir, true).unwrap();
+        assert_eq!((again.name.as_str(), again.tracks, again.replaced), ("mine", 1, true));
+        assert_eq!(read(&file_for(&dir, "mine")).unwrap().len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn exports_without_writing_over() {
+        let root = std::env::temp_dir().join(format!("tuinamp-export-{}", std::process::id()));
+        let (dir, to) = (root.join("playlists"), root.join("out"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        fs::write(dir.join("My mix.m3u8"), "#EXTM3U\n/a.mp3\n").unwrap();
+        assert_eq!(export("My mix", &dir, &to).unwrap(), to.join("My mix.m3u8"));
+        assert_eq!(export("My mix.m3u8", &dir, &to).unwrap(), to.join("My mix (2).m3u8"));
+        assert!(export("other", &dir, &to).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn entry(path: &str, title: &str, artist: &str, secs: u32) -> Entry {
         Entry {

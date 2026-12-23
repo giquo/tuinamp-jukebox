@@ -288,6 +288,10 @@ off.
 ```text
 tuinamp [FOLDER...]          open Tuinamp, scanning these folders
 tuinamp scan [FOLDER...]     scan only, print a report
+tuinamp import PLAYLIST...   copy .m3u/.m3u8 files into your playlists
+                             (--replace: over the one of the same name)
+tuinamp export [NAME...]     copy saved playlists to this folder (no NAME: list them)
+tuinamp completions bash     Tab completion: add `source <(tuinamp completions bash)` to ~/.bashrc
 tuinamp ctl play-pause|play|pause|stop|next|prev
                              control the running Tuinamp (for media keys)
 tuinamp update               update to the latest release, the way it was installed

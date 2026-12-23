@@ -10,6 +10,14 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- `tuinamp import PLAYLIST...`: copy `.m3u` and `.m3u8` files from anywhere
+  into your playlists. Relative paths and `file://` addresses are resolved,
+  old Latin-1 files are read, and the files it can't find are listed. A
+  playlist of the same name is kept, or written over with `--replace`.
+- `tuinamp export NAME...`: copy saved playlists to the current folder.
+- `tuinamp completions bash`: Tab completion, playlist names included.
+
 ## [1.2.2] - 2026-12-23
 
 ### Added

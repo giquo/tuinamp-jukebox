@@ -40,6 +40,10 @@ const USAGE: &str = n!("\
 Usage: tuinamp [OPTIONS] [FOLDER...]        open the TUI, scanning FOLDERs (default: the
                                             folders in Settings; at first ~/Music)
        tuinamp scan [FOLDER...]             scan only, print a report, no TUI
+       tuinamp import PLAYLIST...           copy .m3u/.m3u8 files into your playlists
+                                            (--replace: over the one of the same name)
+       tuinamp export [NAME...]             copy playlists to this folder; no NAME lists them
+       tuinamp completions bash             print Tab completion: source <(tuinamp completions bash)
        tuinamp ctl play-pause|play|pause|stop|next|prev
                                             control the running app (bind media keys to this)
        tuinamp update                       update to the latest release, the way it was installed
@@ -72,6 +76,76 @@ fn scan_only(db_path: PathBuf, roots: Vec<PathBuf>) -> Result<()> {
     Ok(())
 }
 
+/// `tuinamp import`: returns the exit code.
+fn import(args: &[PathBuf]) -> i32 {
+    /// Missing files listed by name; the rest are only counted.
+    const SHOWN: usize = 5;
+    let replace = args.iter().any(|a| a.as_os_str() == "--replace");
+    let files: Vec<&PathBuf> = args.iter().filter(|a| a.as_os_str() != "--replace").collect();
+    if files.is_empty() {
+        eprintln!("{}", t!("Usage: tuinamp import [--replace] PLAYLIST..."));
+        return 2;
+    }
+    let dir = playlist::saved::default_dir(&library::default_db_path());
+    let mut code = 0;
+    for file in files {
+        match playlist::saved::import(file, &dir, replace) {
+            Ok(done) => {
+                let line = if done.replaced {
+                    t!("Replaced {name}: {n} tracks", name = done.name, n = done.tracks)
+                } else {
+                    t!("Imported {name}: {n} tracks", name = done.name, n = done.tracks)
+                };
+                println!("{line}");
+                if !done.missing.is_empty() {
+                    println!("  {}", t!("{n} not found:", n = done.missing.len()));
+                    for path in done.missing.iter().take(SHOWN) {
+                        println!("    {}", path.display());
+                    }
+                    if done.missing.len() > SHOWN {
+                        println!("    …");
+                    }
+                }
+                if done.web > 0 {
+                    println!("  {}", t!("{n} web addresses left out", n = done.web));
+                }
+            }
+            Err(e) => {
+                eprintln!("{}: {e}", file.display());
+                code = 1;
+            }
+        }
+    }
+    code
+}
+
+/// `tuinamp export`: returns the exit code.
+fn export(names: &[String]) -> i32 {
+    let dir = playlist::saved::default_dir(&library::default_db_path());
+    // The names alone, one a line: Tab completion reads them.
+    if names.is_empty() {
+        let lists = playlist::saved::list(&dir);
+        if lists.is_empty() {
+            eprintln!("{}", t!("No saved playlists yet"));
+        }
+        for list in lists {
+            println!("{}", list.name);
+        }
+        return 0;
+    }
+    let mut code = 0;
+    for name in names {
+        match playlist::saved::export(name, &dir, std::path::Path::new(".")) {
+            Ok(copy) => println!("{}", t!("Exported to {path}", path = copy.display())),
+            Err(e) => {
+                eprintln!("{e}");
+                code = 1;
+            }
+        }
+    }
+    code
+}
+
 fn main() -> Result<()> {
     // Before any thread starts (color_eyre's doesn't spawn any).
     system::memory::limit_arenas();
@@ -99,6 +173,15 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
+    // `tuinamp completions bash`: the script, for the shell to read.
+    if args.next_if(|a| a == "completions").is_some() {
+        if args.next().as_deref() != Some("bash") {
+            eprintln!("Usage: tuinamp completions bash");
+            std::process::exit(2);
+        }
+        print!("{}", include_str!("system/completion.bash"));
+        return Ok(());
+    }
     let scan_mode = args.next_if(|a| a == "scan").is_some();
     let settings_files = config::settings::Files::new();
     // Your themes first, so config.toml's theme can be one of them.
@@ -107,6 +190,15 @@ fn main() -> Result<()> {
     i18n::set(settings.language);
     let (keys, key_problems) =
         config::keymap::Keymap::from_config(&std::fs::read_to_string(&settings_files.config).unwrap_or_default());
+    // `tuinamp import`: playlists from elsewhere, into yours.
+    if !scan_mode && args.next_if(|a| a == "import").is_some() {
+        let files: Vec<PathBuf> = args.map(PathBuf::from).collect();
+        std::process::exit(import(&files));
+    }
+    if !scan_mode && args.next_if(|a| a == "export").is_some() {
+        let names: Vec<String> = args.collect();
+        std::process::exit(export(&names));
+    }
     let mut roots = Vec::new();
     while let Some(arg) = args.next() {
         match arg.as_str() {
