@@ -16,6 +16,7 @@ mod app;
 mod audio;
 mod config;
 mod library;
+mod lyrics;
 mod playlist;
 mod radio;
 mod system;

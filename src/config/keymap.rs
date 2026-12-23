@@ -229,6 +229,7 @@ actions! {
     YoutubeClearFilter: Youtube "clear_filter" ["Esc"] "clear filter";
 
     // The rest.
+    ToggleLyrics: Global "lyrics" ["L", "Space l"] "lyrics";
     NextVisualizer: Global "next_visualizer" ["Space v"] "visualizer";
     BpmColumn: Global "bpm_column" ["Space b"] "BPM column";
     Settings: Global "settings" ["Space ,"] "settings";
@@ -801,7 +802,7 @@ mod tests {
         assert!(matches!(p.1, Next::Group("playlist…")));
         assert!(next.iter().any(|(k, n)| *k == Key::parse(",").unwrap() && matches!(n, Next::Action(Action::Settings))));
         let order: Vec<String> = next.iter().map(|(k, _)| k.label(true)).collect();
-        assert_eq!(order, ["p", "s", "t", "y", "v", "b", ","]);
+        assert_eq!(order, ["p", "s", "t", "y", "l", "v", "b", ","]);
         assert_eq!(map.badge(&seq("Space y")), " ONLINE ");
         assert_eq!(map.badge(&seq("z")), " KEYS ");
     }

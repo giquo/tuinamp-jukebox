@@ -313,7 +313,16 @@ impl App {
             spans.push(toggle(t, text, on));
             hits.push(Some(hit));
         }
+        if modes && self.side.now_playing {
+            spans.push(self.lyrics_chip());
+            hits.push(Some(Hit::LyricsToggle));
+        }
         (Line::from(spans), hits)
+    }
+
+    /// Now Playing's lyrics toggle.
+    pub(crate) fn lyrics_chip(&self) -> Span<'static> {
+        toggle(self.t(), t!("Lyrics").to_string(), self.lyrics.on)
     }
 
     /// The heart next to `>|`, for a YouTube song once your likes are

@@ -65,6 +65,7 @@ impl App {
             dirty |= self.album_art.poll();
             dirty |= self.thumbs.poll();
             self.sync_waveform();
+            dirty |= self.sync_lyrics();
             dirty |= self.sync_bpm_column();
             self.poll_tag_save();
             dirty |= self.poll_update();
@@ -96,6 +97,7 @@ impl App {
             || self.cover_rx.is_some()
             || self.album_art.busy()
             || self.wave_job.is_some()
+            || self.lyrics.job.is_some()
             || self.live.is_some()
             || self.yt_stream.is_some()
             || self.yt_searching

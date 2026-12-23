@@ -27,6 +27,7 @@ impl App {
             sc_user: self.sc_user.clone(),
             visualizer: self.vis.mode,
             bpm_column: self.bpm_column,
+            lyrics: self.lyrics.on,
             glyphs: self.glyphs,
             language: crate::i18n::current(),
             eq_on: self.eq.on,

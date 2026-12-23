@@ -125,6 +125,7 @@ impl App {
                 1 => move_table(&mut self.saved_state, self.saved.len(), delta),
                 _ => move_table(&mut self.queue_state, self.play_queue.len(), delta),
             },
+            Focus::Player if self.side.now_playing && self.lyrics.on => self.scroll_lyrics(delta),
             Focus::Player => {}
         }
     }
@@ -288,6 +289,8 @@ impl App {
             Hit::Visualizer => self.next_visualizer(),
             Hit::Larry => self.larry_hop(),
             Hit::NowPlaying => self.go_now_playing(),
+            Hit::LyricsToggle => self.toggle_lyrics(),
+            Hit::Lyrics => {}
             Hit::SideRow { first } => self.tap_side(first + (pos.y - rect.y) as usize, pos.x - rect.x),
             Hit::Album(i) => self.tap_album(i),
             Hit::NextKey(k) => self.tap_next_key(k),
@@ -444,6 +447,7 @@ impl App {
                 RowList::Stations => Focus::Library(self.last_lib_pane),
                 RowList::Youtube => Focus::Library(self.last_lib_pane),
             },
+            Hit::Lyrics => return self.scroll_lyrics(delta),
             Hit::Panel(f) => f,
             Hit::Album(_) => Focus::Library(1),
             _ => return,
@@ -820,6 +824,7 @@ impl App {
 
             A::Settings => self.open_settings(),
             A::NextVisualizer => self.next_visualizer(),
+            A::ToggleLyrics => self.toggle_lyrics(),
             A::BpmColumn => self.toggle_bpm_column(),
             A::NextTheme => self.cycle_theme(),
             A::Help => self.open_help(),

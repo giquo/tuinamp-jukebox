@@ -264,9 +264,10 @@ impl App {
                 .areas(right);
                 self.draw_volume_right(frame, row(controls, 1), 0);
                 let eq = toggle(t, self.eq_label(), self.eq.on);
-                let width = (eq.width() as u16).min(controls.width);
+                let lyrics = self.lyrics_chip();
+                let width = ((lyrics.width() + eq.width()) as u16).min(controls.width);
                 let at = Rect { x: controls.right() - width, width, ..row(controls, 2) };
-                self.draw_hit_line(frame, at, vec![(eq, Some(Hit::Eq))], false);
+                self.draw_hit_line(frame, at, vec![(lyrics, Some(Hit::LyricsToggle)), (eq, Some(Hit::Eq))], false);
                 (info, viz)
             }
             None => {
@@ -628,6 +629,9 @@ impl App {
     }
 
     fn draw_up_next(&mut self, frame: &mut Frame, area: Rect, wide: bool) {
+        if self.lyrics.on {
+            return self.draw_lyrics(frame, area, wide);
+        }
         let t = self.t();
         let (len, current) = {
             let (items, at) = self.up_next();

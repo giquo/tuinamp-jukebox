@@ -276,6 +276,9 @@ pub(crate) enum Hit {
     Visualizer,
     /// The transport bar's track: Now Playing.
     NowPlaying,
+    /// Now Playing's "Lyrics" toggle, and the lyrics themselves.
+    LyricsToggle,
+    Lyrics,
     /// The sidebar's rows; `first` is the row at the top.
     SideRow { first: usize },
     /// An album in the grid of covers.
@@ -456,6 +459,8 @@ pub(crate) struct App {
     /// The year, genre and format of the track with that path, for the
     /// wide Now Playing.
     pub(crate) np_tags: Option<(PathBuf, Vec<String>)>,
+    /// Now Playing's lyrics.
+    pub(crate) lyrics: crate::app::views::lyrics::LyricsView,
     /// How far Now Playing's Up next is scrolled.
     pub(crate) np_offset: usize,
     /// The last frame had the whole Player on top (a tall screen), not
@@ -946,6 +951,7 @@ impl App {
             theme: settings.theme,
             glyphs: settings.glyphs,
             settings_files,
+            lyrics: crate::app::views::lyrics::LyricsView::new(settings.lyrics),
             saved_settings: settings,
             lib,
             browser,
