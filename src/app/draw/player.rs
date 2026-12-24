@@ -162,10 +162,14 @@ impl App {
     }
 
     /// The album art filling `cover`; where there's none (or on the
-    /// radio), Larry in a box as big.
+    /// radio), Larry in a box as big. In Now Playing, the radio itself
+    /// while a station is on, if it fits.
     pub(crate) fn draw_art(&mut self, frame: &mut Frame, cover: Rect) {
         let t = self.t();
         let radio = self.radio_resume.is_some();
+        if radio && self.side.now_playing && self.draw_radio_cover(frame, cover) {
+            return;
+        }
         // Larry, when there's no art: asleep without music, else going
         // round his looks (so the screen keeps being drawn).
         let hop = self.larry_lift();

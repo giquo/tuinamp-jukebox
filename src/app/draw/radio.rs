@@ -99,8 +99,8 @@ impl App {
         self.draw_radio_art(frame, inner);
     }
 
-    /// The tabletop radio, animated while it plays, and what's on under it.
-    pub(crate) fn draw_radio_art(&mut self, frame: &mut Frame, area: Rect) {
+    /// The tabletop radio, `rows` tall at most, animated while it plays.
+    fn radio_lines(&mut self, rows: u16) -> Vec<Line<'static>> {
         let t = self.t();
         let live = self.live.as_ref();
         let sounding = live.is_some_and(|l| l.attached && !l.stream.buffering());
@@ -160,6 +160,35 @@ impl App {
             on: live.is_some(),
             recording: recording.is_some(),
         };
+        // Pad each row to the full width so they line up when centered.
+        crate::radio::art::fit(crate::radio::art::lines(t, &scene), rows)
+            .into_iter()
+            .map(|l| {
+                let pad = (crate::radio::art::WIDTH as usize).saturating_sub(l.width());
+                let mut spans = l.spans;
+                spans.push(Span::raw(" ".repeat(pad)));
+                Line::from(spans)
+            })
+            .collect()
+    }
+
+    /// The radio in the album art's place, in Now Playing. Returns whether
+    /// it fits there.
+    pub(crate) fn draw_radio_cover(&mut self, frame: &mut Frame, area: Rect) -> bool {
+        if !crate::radio::art::fits(area.width, area.height) {
+            return false;
+        }
+        let lines = self.radio_lines(area.height);
+        let [mid] = Layout::vertical([Constraint::Length(lines.len() as u16)]).flex(Flex::Center).areas(area);
+        frame.render_widget(Paragraph::new(lines).centered(), mid);
+        true
+    }
+
+    /// The radio, and what's on under it.
+    pub(crate) fn draw_radio_art(&mut self, frame: &mut Frame, area: Rect) {
+        let t = self.t();
+        let live = self.live.as_ref();
+        let recording = live.and_then(|l| l.stream.recording());
 
         // Under the radio: the song, details, and recording.
         let mut info = Vec::new();
@@ -201,17 +230,9 @@ impl App {
 
         let info_rows = info.len() as u16;
         let art_rows = area.height.saturating_sub(info_rows + 1).min(crate::radio::art::HEIGHT);
-        let show_art = area.width >= crate::radio::art::WIDTH && art_rows + 3 >= crate::radio::art::HEIGHT;
         let mut lines = Vec::new();
-        if show_art {
-            let art = crate::radio::art::fit(crate::radio::art::lines(t, &scene), art_rows);
-            // Pad each row to the full width so they line up when centered.
-            lines.extend(art.into_iter().map(|l| {
-                let pad = (crate::radio::art::WIDTH as usize).saturating_sub(l.width());
-                let mut spans = l.spans;
-                spans.push(Span::raw(" ".repeat(pad)));
-                Line::from(spans)
-            }));
+        if crate::radio::art::fits(area.width, art_rows) {
+            lines = self.radio_lines(art_rows);
             lines.push(Line::default());
         }
         lines.extend(info);

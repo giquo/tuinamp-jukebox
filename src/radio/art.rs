@@ -1,4 +1,5 @@
-//! The tabletop radio in the Radio tab:
+//! The tabletop radio in the Radio tab, and in Now Playing in the album
+//! art's place while a station plays:
 //!
 //! ```text
 //!            ·)))          ← signal waves, growing while it plays
@@ -146,6 +147,11 @@ pub fn lines(t: &Theme, s: &Scene) -> Vec<Line<'static>> {
         body,
     )));
     out
+}
+
+/// Whether the radio fits, with its antenna or without it.
+pub fn fits(width: u16, rows: u16) -> bool {
+    width >= WIDTH && rows + ANTENNA_ROWS >= HEIGHT
 }
 
 /// Drop the antenna (top rows) to fit `rows`.

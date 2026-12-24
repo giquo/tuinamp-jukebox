@@ -288,6 +288,8 @@ impl App {
         };
         // The small visualizer: always the same look, so no tap on it.
         let bars = self.spectrum_bars(MINI_BARS);
+        // The radio's grille lights up with them.
+        self.viz_bars = bars.iter().map(|&v| (v * 100.0) as u64).collect();
         self.animating |= self.vis.draw_mini(t, frame.buffer_mut(), viz, &bars);
 
         // The track, on a box a step off the screen's background (bordered
@@ -443,6 +445,11 @@ impl App {
         let [_, cover, _] =
             Layout::horizontal([Constraint::Fill(1), Constraint::Length(cols), Constraint::Fill(1)]).areas(art);
         let cover = Rect { y: cover.y + (art.height - rows) / 2, height: rows, ..cover };
+        // No visualizer here to work out the radio's grille.
+        if self.radio_resume.is_some() {
+            let bars = self.spectrum_bars(MINI_BARS);
+            self.viz_bars = bars.iter().map(|&v| (v * 100.0) as u64).collect();
+        }
         self.draw_art(frame, cover);
 
         // The track, centered: the title, then the artist and album.

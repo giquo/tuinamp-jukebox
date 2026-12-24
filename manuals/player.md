@@ -160,6 +160,9 @@ top, the title and the artist centered under it, the seek bar, the
 buttons with shuffle and repeat either side, and a row with EQ, the
 quality and the volume. Up next goes under all that when there's room.
 
+While a station plays, the radio from the Radio view takes the album art's
+place, with the station on its dial; where it doesn't fit, it's Larry.
+
 ### Lyrics
 
 `L` (or the toggle by EQ) shows the lyrics in Up next's place: from a

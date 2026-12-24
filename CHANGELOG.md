@@ -15,6 +15,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
   paste them or read them from a file, see how they start and keep them.
   Or say none is right, and go back to the automatic ones. What you keep
   wins over the song's files and tags, which aren't touched.
+- Now Playing shows the radio, dial and all, while a station plays, in the
+  album art's place. Where it doesn't fit, Larry stays.
 
 ### Fixed
 - Inside tmux with `allow-passthrough on`, the screen could stay blank at
