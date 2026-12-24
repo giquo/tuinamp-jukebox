@@ -10,6 +10,8 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-23
+
 ### Added
 - Correct a song's lyrics (`Space L`): search lrclib.net with other words,
   paste them or read them from a file, see how they start and keep them.
@@ -1113,7 +1115,8 @@ playback, ReplayGain, a history of what the queue played,
 file watching, station discovery,
 scrobbling, lyrics and desktop notifications.
 
-[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.3...HEAD
+[Unreleased]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.4...HEAD
+[1.2.4]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.3...v1.2.4
 [1.2.3]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.2...v1.2.3
 [1.2.2]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/giquo/tuinamp-jukebox/compare/v1.2.0...v1.2.1
