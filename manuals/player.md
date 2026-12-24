@@ -160,6 +160,24 @@ top, the title and the artist centered under it, the seek bar, the
 buttons with shuffle and repeat either side, and a row with EQ, the
 quality and the volume. Up next goes under all that when there's room.
 
+### Lyrics
+
+`L` (or the toggle by EQ) shows the lyrics in Up next's place: from a
+`.lrc` or `.txt` file next to the song, its tags, or lrclib.net.
+
+If they're another song's, `Space L` corrects them. It looks on
+lrclib.net for the song playing; `/` changes the artist or title to look
+for (with no artist, the words are looked for anywhere). Move with `j` /
+`k` to see each one's lyrics, and `Enter` keeps them for this song. Also:
+
+- `p` pastes the lyrics from the clipboard, and `f` reads them from a
+  file. You see them first; `Enter` keeps them.
+- `n`: none is right, so the song shows no lyrics.
+- `a`: back to the automatic ones, looked up again.
+
+What you pick is kept in Tuinamp's data folder (`lyrics/picked/`). Your
+music files aren't changed.
+
 While a YouTube song plays, a heart sits next to `>|`: red if you
 haven't liked the song on YouTube, white on red if you have. It only
 shows; liking is done on YouTube. See [Online](online.md#the-heart).

@@ -66,6 +66,7 @@ impl App {
             dirty |= self.thumbs.poll();
             self.sync_waveform();
             dirty |= self.sync_lyrics();
+            dirty |= self.lyrics_dialog.as_mut().is_some_and(|d| d.poll());
             dirty |= self.sync_bpm_column();
             self.poll_tag_save();
             dirty |= self.poll_update();
@@ -98,6 +99,7 @@ impl App {
             || self.album_art.busy()
             || self.wave_job.is_some()
             || self.lyrics.job.is_some()
+            || self.lyrics_dialog.as_ref().is_some_and(|d| d.job.is_some())
             || self.live.is_some()
             || self.yt_stream.is_some()
             || self.yt_searching

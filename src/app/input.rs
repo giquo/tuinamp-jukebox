@@ -65,6 +65,9 @@ impl App {
         {
             ed.insert(text.trim());
         }
+        if let Some(d) = &mut self.lyrics_dialog {
+            d.on_paste(text);
+        }
         if let Some(d) = &mut self.name_dialog
             && d.replace.is_none()
         {
@@ -193,6 +196,20 @@ impl App {
             return;
         }
         let pos = Position::new(m.column, m.row);
+        if let Some(d) = &mut self.lyrics_dialog {
+            match m.kind {
+                MouseEventKind::ScrollDown => d.step(1),
+                MouseEventKind::ScrollUp => d.step(-1),
+                MouseEventKind::Down(MouseButton::Left) => {
+                    let hit = self.hits.iter().rev().find(|(r, _)| r.contains(pos)).map(|&(_, h)| h);
+                    if let Some(Hit::LyricsFound(i)) = hit {
+                        d.on_tap(i);
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         if self.eq_dialog.is_some() {
             let found = self.hits.iter().rev().find(|(r, _)| r.contains(pos)).copied();
             let Some(d) = &mut self.eq_dialog else { return };
@@ -333,6 +350,7 @@ impl App {
             | Hit::SettingsRow(_)
             | Hit::SettingsGlyphs(_)
             | Hit::TagRow(_)
+            | Hit::LyricsFound(_)
             | Hit::EqSlider(_)
             | Hit::EqOnOff
             | Hit::EqPresets
@@ -492,6 +510,7 @@ impl App {
             || self.tag_edit.is_some()
             || self.name_dialog.is_some()
             || self.ab_dialog.is_some()
+            || self.lyrics_dialog.is_some()
             || self.eq_dialog.is_some()
             || self.confirm.is_some()
             || self.station_edit.is_some()
@@ -574,6 +593,9 @@ impl App {
         }
         if self.ab_dialog.is_some() {
             return self.on_ab_key(key);
+        }
+        if self.lyrics_dialog.is_some() {
+            return self.on_lyrics_dialog_key(key);
         }
         if self.eq_dialog.is_some() {
             return self.on_eq_key(key);
@@ -825,6 +847,7 @@ impl App {
             A::Settings => self.open_settings(),
             A::NextVisualizer => self.next_visualizer(),
             A::ToggleLyrics => self.toggle_lyrics(),
+            A::CorrectLyrics => self.open_lyrics_dialog(),
             A::BpmColumn => self.toggle_bpm_column(),
             A::NextTheme => self.cycle_theme(),
             A::Help => self.open_help(),
@@ -843,6 +866,7 @@ impl App {
             || self.tag_edit.is_some()
             || self.name_dialog.is_some()
             || self.ab_dialog.is_some()
+            || self.lyrics_dialog.is_some()
             || self.eq_dialog.is_some()
             || self.confirm.is_some()
             || self.station_edit.is_some()

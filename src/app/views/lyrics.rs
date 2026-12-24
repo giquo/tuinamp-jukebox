@@ -11,6 +11,7 @@ use std::{
 
 use ratatui::{
     Frame,
+    crossterm::event::KeyEvent,
     layout::{Margin, Rect},
     style::Style,
     text::{Line, Span},
@@ -18,6 +19,7 @@ use ratatui::{
 
 use crate::app::*;
 use crate::lyrics::{Lyrics, Song};
+use crate::ui::lyrics_dialog::{LyricsDialog, Outcome};
 use crate::ui::widgets::*;
 
 /// How long after scrolling synced lyrics follow the song again.
@@ -79,18 +81,57 @@ impl App {
         if self.lyrics.found.as_ref().is_some_and(|(p, _)| *p == e.path) {
             return came;
         }
-        let song = Song {
-            path: e.path.clone(),
-            title: e.title.clone(),
-            artist: e.artist.clone(),
-            album: e.album.clone(),
-            secs: e.secs(),
-        };
+        let song = song_of(e);
         self.lyrics.top = 0;
         self.lyrics.scrolled = None;
-        let cache = self.session_dir().join("lyrics");
+        let cache = self.lyrics_dir();
         self.lyrics.job = Some((song.path.clone(), crate::lyrics::spawn(song, cache)));
         came
+    }
+
+    fn lyrics_dir(&self) -> PathBuf {
+        self.session_dir().join("lyrics")
+    }
+
+    /// `Space L`: find the right lyrics for the song playing.
+    pub(crate) fn open_lyrics_dialog(&mut self) {
+        if self.radio_resume.is_some() {
+            self.status = t!("No lyrics for live radio").into();
+            return;
+        }
+        match self.queue().current_entry().map(song_of) {
+            Some(song) => self.lyrics_dialog = Some(LyricsDialog::new(song)),
+            None => self.status = t!("Nothing playing").into(),
+        }
+    }
+
+    pub(crate) fn on_lyrics_dialog_key(&mut self, key: KeyEvent) {
+        let dir = self.lyrics_dir();
+        let Some(d) = &mut self.lyrics_dialog else { return };
+        let (done, status) = match d.on_key(key) {
+            Outcome::Nothing => return,
+            Outcome::Close => return self.lyrics_dialog = None,
+            Outcome::Paste => {
+                match crate::system::clipboard::paste() {
+                    Ok(text) => d.on_paste(&text),
+                    Err(e) => d.error = Some(e),
+                }
+                return;
+            }
+            Outcome::Keep(text) => (crate::lyrics::pick(&d.song, &dir, Some(&text)), t!("Lyrics kept for this song")),
+            Outcome::NoLyrics => (crate::lyrics::pick(&d.song, &dir, None), t!("No lyrics for this song from now on")),
+            Outcome::Automatic => (crate::lyrics::unpick(&d.song, &dir), t!("Looking for its lyrics again")),
+        };
+        match done {
+            Ok(()) => {
+                self.status = status.into();
+                self.lyrics_dialog = None;
+                // Read again, now with what was picked.
+                self.lyrics.found = None;
+                self.lyrics.job = None;
+            }
+            Err(e) => d.error = Some(e.to_string()),
+        }
     }
 
     /// j/k, the wheel and the like over the lyrics.
@@ -169,6 +210,16 @@ impl App {
             let row = Rect { y: body.y + k as u16, height: 1, ..body };
             frame.render_widget(Line::from(Span::styled(text, style)).centered(), row);
         }
+    }
+}
+
+fn song_of(e: &crate::playlist::Entry) -> Song {
+    Song {
+        path: e.path.clone(),
+        title: e.title.clone(),
+        artist: e.artist.clone(),
+        album: e.album.clone(),
+        secs: e.secs(),
     }
 }
 

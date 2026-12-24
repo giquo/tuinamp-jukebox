@@ -215,6 +215,8 @@ impl App {
             draw_name_dialog(t, frame, area, d, self.playlist.len());
         } else if let Some(d) = &self.ab_dialog {
             draw_ab_dialog(t, frame, area, d);
+        } else if let Some(d) = &mut self.lyrics_dialog {
+            crate::ui::lyrics_dialog::draw(t, frame, area, d, &mut self.hits);
         } else if let Some(d) = &self.eq_dialog {
             crate::ui::eq_dialog::draw(t, frame, area, d, &self.eq, &mut self.hits);
         } else if let Some(c) = &self.confirm {

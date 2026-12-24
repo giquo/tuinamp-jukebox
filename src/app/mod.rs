@@ -279,6 +279,8 @@ pub(crate) enum Hit {
     /// Now Playing's "Lyrics" toggle, and the lyrics themselves.
     LyricsToggle,
     Lyrics,
+    /// Correcting the lyrics: one of the results.
+    LyricsFound(usize),
     /// The sidebar's rows; `first` is the row at the top.
     SideRow { first: usize },
     /// An album in the grid of covers.
@@ -582,6 +584,8 @@ pub(crate) struct App {
     pub(crate) ab: Option<(f64, Option<f64>)>,
     /// `B`: typing A and B.
     pub(crate) ab_dialog: Option<AbDialog>,
+    /// Correcting the lyrics (`Space L`).
+    pub(crate) lyrics_dialog: Option<crate::ui::lyrics_dialog::LyricsDialog>,
     /// The equalizer's curve and presets, and its dialog (`E`).
     pub(crate) eq: crate::ui::eq_dialog::Eq,
     pub(crate) eq_dialog: Option<crate::ui::eq_dialog::EqDialog>,
@@ -1016,6 +1020,7 @@ impl App {
             speed: 1.0,
             ab: None,
             ab_dialog: None,
+            lyrics_dialog: None,
             eq_dialog: None,
             screen: Screen::Wide,
             frame_width: 0,

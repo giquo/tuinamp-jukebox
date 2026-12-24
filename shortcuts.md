@@ -73,6 +73,7 @@ do it.
 | `o` / `O` (albums, track lists) | Sort by the next column / the other way | In the albums, within each one |
 | `T` | Next theme (stays light or dark) | |
 | `␣ s t` / `␣ s y` | Sort albums by title / year | |
+| `␣ L` | Correct the lyrics of the song playing | Search, paste, read a file, or none |
 | `␣ ,` | Settings | |
 | `F1` / `?` | Help: sections that fold (`h` `l`), `/` searches every key, `Enter` does it | `?` for keyboards without F1 (Termux) |
 | `q`, `Ctrl+c` | Quit | Asks while playing |

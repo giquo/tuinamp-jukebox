@@ -8,6 +8,7 @@ pub mod dialogs;
 pub mod eq_dialog;
 pub mod glyphs;
 pub mod larry;
+pub mod lyrics_dialog;
 pub mod settings_dialog;
 pub mod tag_edit;
 pub mod theme;

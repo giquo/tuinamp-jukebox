@@ -81,6 +81,7 @@
 - `␣ t b` - bulk edit: in Tracks starts VISUAL to pick tracks; in Artist / Album, all their tracks
 - `␣ s t` - sort albums by title
 - `␣ s y` - sort albums by year
+- `␣ L` - correct the lyrics of the song playing
 - `␣ ,` - settings
 
 #### tags (`i`)

@@ -97,6 +97,7 @@ pub(crate) const HELP: &[(&str, &[(&str, &str)])] = &[
         &[
             ("@go_now_playing", n!("Now Playing · again, or Esc: back")),
             ("@lyrics", n!("lyrics in Now Playing, on / off")),
+            ("@correct_lyrics", n!("wrong lyrics: search, paste or read others")),
             ("@go_current", n!("current track")),
             ("@go_artists", n!("artists (a: artist / album artist)")),
             ("@go_albums", n!("albums")),

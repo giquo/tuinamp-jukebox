@@ -1,5 +1,7 @@
 //! A song's lyrics, from the first of these that has them:
 //!
+//! 0. the ones picked by hand (`<data dir>/lyrics/picked/`, see
+//!    `ui::lyrics_dialog`), or that there are none;
 //! 1. a `.lrc` or `.txt` file next to it, with its name;
 //! 2. the lyrics in its tags;
 //! 3. the cache: what was found online before (`<data dir>/lyrics/`);
@@ -62,7 +64,98 @@ pub fn spawn(song: Song, cache: PathBuf) -> Receiver<Lyrics> {
     rx
 }
 
+/// Picked by hand: none of the lyrics found are the song's.
+const NONE: &str = "[none]";
+
+/// Where the lyrics picked by hand for a song are. Apart from the cache,
+/// which only has what can be found again.
+fn picked_file(song: &Song, cache: &Path) -> PathBuf {
+    let (artist, title) = search_names(song);
+    let name = if title.is_empty() { crate::util::file_name(&song.path) } else { title };
+    cache.join("picked").join(cache_name(&artist, &name, song.secs))
+}
+
+/// Keep `text` as the song's lyrics; `None`, that it has none.
+pub fn pick(song: &Song, cache: &Path, text: Option<&str>) -> std::io::Result<()> {
+    let file = picked_file(song, cache);
+    fs::create_dir_all(cache.join("picked"))?;
+    fs::write(file, text.unwrap_or(NONE))
+}
+
+/// Forget the ones picked, and the cached ones, so they're looked up again.
+pub fn unpick(song: &Song, cache: &Path) -> std::io::Result<()> {
+    let (artist, title) = search_names(song);
+    for file in [picked_file(song, cache), cache.join(cache_name(&artist, &title, song.secs))] {
+        match fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The artist and title a song is looked up with.
+pub fn search_names(song: &Song) -> (String, String) {
+    names(&song.artist, &song.title, crate::online::track_of(&song.path).is_some())
+}
+
+/// Lyrics to pick from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// 0 when it isn't known.
+    pub secs: f64,
+    /// As kept: LRC only when it fits the song's length.
+    pub text: String,
+}
+
+/// Every lyrics LRCLIB has for these words, on a thread of its own. With
+/// no artist, the title's words are looked for anywhere.
+pub fn search(artist: String, title: String, secs: f64) -> Receiver<Result<Vec<Found>, ()>> {
+    let (tx, rx) = channel();
+    thread::spawn(move || {
+        let request = agent().get(&format!("{SERVER}/search"));
+        let request = if artist.is_empty() || title.is_empty() {
+            request.query("q", format!("{artist} {title}").trim())
+        } else {
+            request.query("artist_name", &artist).query("track_name", &title)
+        };
+        let found = get(request).map(|r| r.map_or(Vec::new(), |r| candidates(&r, secs)));
+        let _ = tx.send(found);
+    });
+    rx
+}
+
+/// The search's results that have lyrics, the same ones only once.
+fn candidates(found: &serde_json::Value, secs: f64) -> Vec<Found> {
+    let mut out: Vec<Found> = Vec::new();
+    for r in found.as_array().into_iter().flatten() {
+        let length = r["duration"].as_f64().unwrap_or(0.0);
+        let text = text_of(r, (length - secs).abs() <= SAME_LENGTH_SECS).or_else(|| text_of(r, true).map(|t| untimed(&t)));
+        let Some(text) = text else { continue };
+        let of = |name: &str| r[name].as_str().unwrap_or_default().to_string();
+        let one = Found { title: of("trackName"), artist: of("artistName"), album: of("albumName"), secs: length, text };
+        if !out.contains(&one) {
+            out.push(one);
+        }
+    }
+    out
+}
+
+/// LRC lyrics without their times, for a recording of another length.
+fn untimed(text: &str) -> String {
+    match parse(text) {
+        Lyrics::Words { lines, .. } => lines.into_iter().map(|l| l.text).collect::<Vec<_>>().join("\n"),
+        _ => text.to_string(),
+    }
+}
+
 fn load(song: &Song, cache: &Path) -> Lyrics {
+    if let Some(text) = read_text(&picked_file(song, cache)) {
+        return if text.trim() == NONE { Lyrics::NotFound } else { parse(&text) };
+    }
     let online = crate::online::track_of(&song.path).is_some();
     if !online {
         let beside = ["lrc", "txt"].iter().find_map(|ext| read_text(&song.path.with_extension(ext)));
@@ -90,7 +183,7 @@ fn load(song: &Song, cache: &Path) -> Lyrics {
 }
 
 /// A text file, UTF-8 or else Latin-1 (old .lrc files often are).
-fn read_text(path: &Path) -> Option<String> {
+pub fn read_text(path: &Path) -> Option<String> {
     let bytes = fs::read(path).ok()?;
     let text = String::from_utf8(bytes).unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect());
     (!text.trim().is_empty()).then_some(text)
@@ -148,13 +241,16 @@ fn cache_name(artist: &str, title: &str, secs: f64) -> String {
     format!("{safe} ({}).lrc", secs.round() as u64)
 }
 
-/// The lyrics' text on LRCLIB: the exact song first, else a search.
-fn fetch(artist: &str, title: &str, album: &str, secs: f64) -> Result<Option<String>, ()> {
-    let agent = ureq::AgentBuilder::new()
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
         .user_agent(concat!("tuinamp/", env!("CARGO_PKG_VERSION")))
-        .build();
-    let get = |request: ureq::Request| match request.call() {
+        .build()
+}
+
+/// The server's answer; `None` when it has nothing.
+fn get(request: ureq::Request) -> Result<Option<serde_json::Value>, ()> {
+    match request.call() {
         Ok(r) => r
             .into_string()
             .ok()
@@ -163,7 +259,12 @@ fn fetch(artist: &str, title: &str, album: &str, secs: f64) -> Result<Option<Str
             .ok_or(()),
         Err(ureq::Error::Status(404, _)) => Ok(None),
         Err(_) => Err(()),
-    };
+    }
+}
+
+/// The lyrics' text on LRCLIB: the exact song first, else a search.
+fn fetch(artist: &str, title: &str, album: &str, secs: f64) -> Result<Option<String>, ()> {
+    let agent = agent();
     if !album.is_empty() && secs > 0.0 {
         let exact = agent
             .get(&format!("{SERVER}/get"))
@@ -315,6 +416,43 @@ mod tests {
             ("Who".into(), "Song".into())
         );
         assert_eq!(names("Who - Topic", "Song", true), ("Who".into(), "Song".into()));
+    }
+
+    #[test]
+    fn picked_lyrics_win_until_forgotten() {
+        let dir = std::env::temp_dir().join(format!("tuinamp-picked-{}", std::process::id()));
+        let cache = dir.join("lyrics");
+        fs::create_dir_all(&cache).unwrap();
+        let song = Song {
+            path: dir.join("song.mp3"),
+            title: "Santo".into(),
+            artist: "Someone".into(),
+            album: String::new(),
+            secs: 200.0,
+        };
+        // Beside the song, so nothing here asks the network.
+        fs::write(dir.join("song.txt"), "wrong").unwrap();
+        assert_eq!(load(&song, &cache), parse("wrong"));
+        pick(&song, &cache, Some("right")).unwrap();
+        assert_eq!(load(&song, &cache), parse("right"));
+        pick(&song, &cache, None).unwrap();
+        assert_eq!(load(&song, &cache), Lyrics::NotFound);
+        unpick(&song, &cache).unwrap();
+        unpick(&song, &cache).unwrap();
+        assert_eq!(load(&song, &cache), parse("wrong"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn times_only_fit_a_song_as_long() {
+        let r = serde_json::json!([
+            { "trackName": "a", "duration": 200.0, "syncedLyrics": "[00:01.00]one", "plainLyrics": "one" },
+            { "trackName": "a", "duration": 200.0, "syncedLyrics": "[00:01.00]one", "plainLyrics": "one" },
+            { "trackName": "b", "duration": 300.0, "syncedLyrics": "[00:01.00]two", "plainLyrics": null },
+            { "trackName": "c", "duration": 200.0, "syncedLyrics": null, "plainLyrics": null },
+        ]);
+        let texts: Vec<String> = candidates(&r, 201.0).into_iter().map(|f| f.text).collect();
+        assert_eq!(texts, ["[00:01.00]one", "two"]);
     }
 
     #[test]

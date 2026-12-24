@@ -10,6 +10,12 @@ without it. What's still missing is listed under [Road to 1.0.0](#road-to-100).
 
 ## [Unreleased]
 
+### Added
+- Correct a song's lyrics (`Space L`): search lrclib.net with other words,
+  paste them or read them from a file, see how they start and keep them.
+  Or say none is right, and go back to the automatic ones. What you keep
+  wins over the song's files and tags, which aren't touched.
+
 ### Fixed
 - Inside tmux with `allow-passthrough on`, the screen could stay blank at
   start until a key was pressed, when no terminal answered the question
